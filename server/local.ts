@@ -1,14 +1,17 @@
-import type { Session } from "../shared/expenses.ts";
+import type { Parent, Session } from "../shared/expenses.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
 import { expenseResponse, type Env, json, jsonBody, problem, sameOrigin } from "./http.ts";
 
 const cookie = "masroufna-local";
 const testIdentities = new Map([["mom", "local-mom"], ["dad", "local-dad"]]);
 const cookieAttributes = "; Path=/; HttpOnly; SameSite=Strict";
+const clearCookie = { "Set-Cookie": `${cookie}=${cookieAttributes}; Max-Age=0` };
 
-async function localSession(db: D1Database, identity: string | null): Promise<Session> {
-  const { parent, parents } = await householdExpenses(db, identity ?? "local-mom").viewer();
-  return { parent: identity ? parent : null, parents, localSignIn: true };
+async function signedOutSession(db: D1Database): Promise<Session> {
+  const { results: parents } = await db.prepare(`SELECT id, name, name_ar AS nameAr FROM household_members
+    WHERE identity_id IN (?, ?) AND active = 1 AND role = 'parent' ORDER BY id`)
+    .bind(...testIdentities.values()).all<Parent>();
+  return { parent: null, parents, localSignIn: true };
 }
 
 export default {
@@ -20,18 +23,29 @@ export default {
       .find(value => value.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
     const identity = cookieValue ? testIdentities.get(cookieValue) ?? null : null;
     try {
-      if (url.pathname === "/api/session" && request.method === "GET") return json(await localSession(env.DB, identity));
+      if (url.pathname === "/api/session" && request.method === "GET") {
+        if (identity !== null) {
+          try {
+            return json({ ...await householdExpenses(env.DB, identity).viewer(), localSignIn: true });
+          } catch (error) {
+            if (!(error instanceof ExpenseError && error.code === "forbidden")) throw error;
+          }
+        }
+        return json(await signedOutSession(env.DB), 200, cookieValue ? clearCookie : undefined);
+      }
       if (url.pathname === "/api/local/sign-in" && request.method === "POST") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         const body = await jsonBody(request);
         const parentId = body && typeof body === "object" && "parentId" in body ? body.parentId : null;
         const selected = typeof parentId === "string" ? testIdentities.get(parentId) : undefined;
         if (!selected) return problem("forbidden", 403);
-        return json(await localSession(env.DB, selected), 200, { "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}` });
+        return json({ ...await householdExpenses(env.DB, selected).viewer(), localSignIn: true }, 200, {
+          "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}`,
+        });
       }
       if (url.pathname === "/api/local/sign-out" && request.method === "POST") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
-        return json(await localSession(env.DB, null), 200, { "Set-Cookie": `${cookie}=${cookieAttributes}; Max-Age=0` });
+        return json({ parent: null, parents: [], localSignIn: true } satisfies Session, 200, clearCookie);
       }
       return expenseResponse(request, householdExpenses(env.DB, identity));
     } catch (error) {

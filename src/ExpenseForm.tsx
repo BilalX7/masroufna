@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { categories, suggestedRate, type Category, type Currency, type Expense, type Language, type Parent } from "../shared/expenses.ts";
-import { positiveDecimal, usdEquivalent } from "../shared/money.ts";
+import { parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
 import { api, ApiError } from "./api.ts";
 import { copy, dateToday, errorMessage, numberText, parentName } from "./copy.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
@@ -19,13 +19,18 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
   });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const activeForm = useRef(false);
+  useEffect(() => {
+    activeForm.current = true;
+    return () => { activeForm.current = false; };
+  }, []);
   const set = <K extends keyof typeof draft>(key: K, value: typeof draft[K]) => {
     setDraft(previous => ({ ...previous, [key]: value }));
     setError(null);
   };
   const lbp = draft.currency === "LBP";
-  const amount = positiveDecimal(draft.amount, 2);
-  const rate = lbp ? positiveDecimal(draft.rate, 6) : null;
+  const amount = parseAmount(draft.amount);
+  const rate = lbp ? parsePaymentRate(draft.rate) : null;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,11 +42,11 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
     setError(null);
     try {
       const expense = await api.record({ ...draft, category: draft.category, amount, rate: rate ?? undefined });
-      onSaved(expense);
+      if (activeForm.current) onSaved(expense);
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.code : "unavailable");
+      if (activeForm.current) setError(failure instanceof ApiError ? failure.code : "unavailable");
     } finally {
-      setBusy(false);
+      if (activeForm.current) setBusy(false);
     }
   }
 
@@ -71,7 +76,7 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
       <Field label={t.date}><Input type="date" dir="ltr" className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>
       <fieldset className="min-w-0 border-t border-border pt-3">
         <legend className="pe-2 text-sm font-semibold">{t.billingMonths} <span className="font-normal text-muted-foreground">({t.optional})</span></legend>
-        <div className="field-grid">
+        <div className="grid gap-3 min-[420px]:grid-cols-2">
           <Field label={t.from}><Input type="month" dir="ltr" className="date-control" value={draft.billingFrom} onChange={e => set("billingFrom", e.target.value)} aria-invalid={error === "billing-months" || undefined} /></Field>
           <Field label={t.through}><Input type="month" dir="ltr" className="date-control" value={draft.billingThrough} onChange={e => set("billingThrough", e.target.value)} aria-invalid={error === "billing-months" || undefined} /></Field>
         </div>
@@ -80,7 +85,7 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
       {error !== null && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-destructive">{errorMessage(error, lang)}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy} className="flex-1">{busy ? t.saving : t.save}</Button>
-        <Button variant="outline" onClick={onBack}>{t.back}</Button>
+        <Button variant="outline" disabled={busy} onClick={onBack}>{t.back}</Button>
       </div>
     </form>
   </section>;

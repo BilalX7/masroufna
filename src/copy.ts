@@ -31,7 +31,10 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
   "not-found": { en: "This expense could not be found.", ar: "تعذّر العثور على هذا المصروف." },
   amount: { en: "Enter an amount greater than zero, with up to two decimal places.", ar: "أدخل مبلغًا أكبر من صفر مع منزلتين عشريتين كحدّ أقصى." },
   currency: { en: "Choose USD or LBP.", ar: "اختر الدولار أو الليرة." },
-  rate: { en: "Enter a positive payment rate in LBP per USD.", ar: "أدخل سعر صرف أكبر من صفر بالليرة لكل دولار." },
+  rate: {
+    en: "Enter a rate above zero in LBP per USD, with up to 12 digits before the decimal point and 6 after it.",
+    ar: "أدخل سعر صرف أكبر من صفر بالليرة لكل دولار، مع ١٢ خانة قبل الفاصلة و٦ بعدها كحدّ أقصى.",
+  },
   category: { en: "Choose an expense category.", ar: "اختر فئة المصروف." },
   payer: { en: "Choose who paid from your household.", ar: "اختر من دفع من أفراد البيت." },
   "payment-date": { en: "Enter a valid payment date.", ar: "أدخل تاريخ دفع صحيحًا." },

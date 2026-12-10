@@ -3,6 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
+import localWorker from "./wrangler.local.json" with { type: "json" };
+
+const [database] = localWorker.d1_databases;
 
 export default defineConfig(({ command, isPreview }) => ({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
@@ -16,10 +19,10 @@ export default defineConfig(({ command, isPreview }) => ({
           ...config,
           worker: {
             ...config.worker!,
-            entrypoint: fileURLToPath(new URL("./server/local.ts", import.meta.url)),
+            entrypoint: fileURLToPath(new URL(localWorker.main, import.meta.url)),
             env: {
               ...config.worker?.env,
-              DB: { type: "d1", name: "masroufna-local", id: "4d05ff07-83f4-487c-9923-373ab4f1b533" },
+              [database.binding]: { type: "d1", name: database.database_name, id: database.database_id },
             },
           },
         }),

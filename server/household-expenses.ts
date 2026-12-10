@@ -1,5 +1,5 @@
 import { categories, type Category, type Currency, type ErrorCode, type Expense, type Parent } from "../shared/expenses.ts";
-import { positiveDecimal, usdEquivalent } from "../shared/money.ts";
+import { parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
   readonly code: ErrorCode;
@@ -77,9 +77,9 @@ function validateExpense(input: unknown) {
   if (currency !== "USD" && currency !== "LBP") throw new ExpenseError("currency");
   if (!isPaymentDate(paidOn)) throw new ExpenseError("payment-date");
   if (typeof payerId !== "string" || !payerId) throw new ExpenseError("payer");
-  const amount = positiveDecimal(data.amount, 2);
+  const amount = parseAmount(data.amount);
   if (amount === null) throw new ExpenseError("amount");
-  const rate = currency === "LBP" ? positiveDecimal(data.rate, 6) : null;
+  const rate = currency === "LBP" ? parsePaymentRate(data.rate) : null;
   if (currency === "LBP" && rate === null) throw new ExpenseError("rate");
   const from = data.billingFrom === "" || data.billingFrom === undefined ? null : data.billingFrom;
   const through = data.billingThrough === "" || data.billingThrough === undefined ? from : data.billingThrough;

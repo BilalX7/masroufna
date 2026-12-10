@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { householdExpenses } from "../server/household-expenses.ts";
+import localWorker from "../server/local.ts";
 
 async function testHousehold(t: TestContext) {
   const worker = new Miniflare(convertV4MiniflareOptions({
@@ -71,6 +72,7 @@ test("invalid expenses leave the parent’s payment month unchanged", async t =>
   const invalid = [
     [{ amount: "0" }, "amount"],
     [{ rate: "0" }, "rate"],
+    [{ rate: "90000.0000001" }, "rate"],
     [{ currency: "EUR" }, "currency"],
     [{ category: "" }, "category"],
     [{ payerId: "visitor" }, "payer"],
@@ -79,4 +81,31 @@ test("invalid expenses leave the parent’s payment month unchanged", async t =>
   ] as const;
   for (const [changes, code] of invalid) await assert.rejects(service.record({ ...input, ...changes }), { code });
   assert.deepEqual(await service.reviewMonth("2026-11"), []);
+});
+
+test("an inactive local parent has their cookie cleared and the other parent can sign in", async t => {
+  const db = await testHousehold(t);
+  await db.prepare("UPDATE household_members SET active = 0 WHERE identity_id = ?").bind("local-mom").run();
+  const origin = "http://localhost:5173";
+  const env = {
+    DB: db,
+    ASSETS: {
+      async fetch() { assert.fail("Session requests must go to the Worker"); },
+      connect() { assert.fail("Session requests should not open sockets"); },
+    },
+  };
+  const session = await localWorker.fetch(new Request(`${origin}/api/session`, {
+    headers: { Cookie: "masroufna-local=mom" },
+  }), env);
+  assert.equal(session.status, 200);
+  assert.match(session.headers.get("Set-Cookie") ?? "", /Max-Age=0/);
+  const signedOut = await session.json();
+  assert.deepEqual(signedOut, {
+    parent: null, parents: [{ id: "dad", name: "Dad", nameAr: "بابا" }], localSignIn: true,
+  });
+  const signedIn = await localWorker.fetch(new Request(`${origin}/api/local/sign-in`, {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ parentId: "dad" }),
+  }), env);
+  assert.equal(signedIn.status, 200);
+  assert.match(signedIn.headers.get("Set-Cookie") ?? "", /^masroufna-local=dad;/);
 });

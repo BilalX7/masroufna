@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, Plus } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { categories, type Expense, type Language, type Session } from "../shared/expenses.ts";
+import { maxPaymentRateDecimals } from "../shared/money.ts";
 import { api, ApiError } from "./api.ts";
 import { adjacentMonth, copy, dateToday, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
 import { Button, Input } from "./components/ui.tsx";
@@ -114,7 +115,7 @@ function ExpenseDetails({ id, lang }: { id: string; lang: Language }) {
     <dl className="money-entry grid gap-3">
       <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="text-3xl font-bold"><bdi dir="ltr" className="numerals">{numberText(payment.originalAmount, lang)} {payment.currency}</bdi></dd></div>
       {payment.rate && <>
-        <div><dt className="text-sm">{t.rate}</dt><dd><bdi dir="ltr" className="numerals">{numberText(payment.rate, lang, { maximumFractionDigits: 6 })}</bdi></dd></div>
+        <div><dt className="text-sm">{t.rate}</dt><dd><bdi dir="ltr" className="numerals">{numberText(payment.rate, lang, { maximumFractionDigits: maxPaymentRateDecimals })}</bdi></dd></div>
         <div><dt className="text-sm">{t.usdEquivalent}</dt><dd><bdi dir="ltr" className="numerals font-semibold">{numberText(payment.usdEquivalent, lang, { minimumFractionDigits: 2 })} USD</bdi></dd></div>
       </>}
     </dl>
@@ -155,7 +156,12 @@ export function App() {
     catch (failure) { setError(failureCode(failure)); }
   }
   async function signOut() {
-    try { setSession(await api.signOut()); setError(null); toMonth(); }
+    try {
+      await api.signOut();
+      setSession(null);
+      toMonth();
+      await loadSession();
+    }
     catch (failure) { setError(failureCode(failure)); }
   }
 
