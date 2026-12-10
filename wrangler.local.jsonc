@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "masroufna-local",
+  "main": "server/local.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": { "run_worker_first": ["/api/*"] },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "masroufna-local",
+    "database_id": "4d05ff07-83f4-487c-9923-373ab4f1b533",
+    "migrations_dir": "db/migrations"
+  }]
+}

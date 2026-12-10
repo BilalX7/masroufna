@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.wrangler/
+.cloudflare/
+*.local
+.dev.vars*
+.env*
+npm-debug.log*

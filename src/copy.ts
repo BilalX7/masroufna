@@ -1,0 +1,70 @@
+import type { ErrorCode, Language, Parent } from "../shared/expenses.ts";
+
+export const copy = {
+  en: {
+    app: "Masroufna", language: "العربية", landingTitle: "Household expenses",
+    landingBody: "Record everyday purchases and bills in USD or LBP.", signIn: "Sign in", signOut: "Sign out",
+    chooseParent: "Choose a local test account", back: "Back", loading: "Loading…", retry: "Try again",
+    addExpense: "Add expense", monthView: "Monthly expenses", month: "Payment month", empty: "No expenses this month yet.",
+    amount: "Amount paid", currency: "Currency", rate: "Payment rate (LBP per USD)", usdEquivalent: "USD equivalent",
+    category: "Category", chooseCategory: "Choose a category", payer: "Payer", recorder: "Recorded by",
+    date: "Payment date", billingMonths: "Billing months", optional: "Optional", from: "From", through: "Through",
+    billingHint: "Use the months the bill covers, if any.", save: "Save expense", saving: "Saving…",
+    details: "Expense details", previousMonth: "Previous month", nextMonth: "Next month", original: "Original amount",
+  },
+  ar: {
+    app: "مصروفنا", language: "English", landingTitle: "مصاريف البيت",
+    landingBody: "سجّل مشتريات البيت وفواتيره بالدولار أو بالليرة.", signIn: "تسجيل الدخول", signOut: "تسجيل الخروج",
+    chooseParent: "اختر حسابًا للتجربة المحلية", back: "رجوع", loading: "جاري التحميل…", retry: "أعد المحاولة",
+    addExpense: "إضافة مصروف", monthView: "مصروف الشهر", month: "شهر الدفع", empty: "ما في مصاريف مسجّلة لهذا الشهر بعد.",
+    amount: "المبلغ المدفوع", currency: "العملة", rate: "سعر الصرف (ليرة لكل دولار)", usdEquivalent: "المعادل بالدولار",
+    category: "الفئة", chooseCategory: "اختر الفئة", payer: "دفع بواسطة", recorder: "سجّل بواسطة",
+    date: "تاريخ الدفع", billingMonths: "أشهر الفاتورة", optional: "اختياري", from: "من", through: "إلى",
+    billingHint: "أدخل الأشهر التي تغطّيها الفاتورة إذا وُجدت.", save: "حفظ المصروف", saving: "جاري الحفظ…",
+    details: "تفاصيل المصروف", previousMonth: "الشهر السابق", nextMonth: "الشهر التالي", original: "المبلغ الأصلي",
+  },
+};
+
+const errors: Record<ErrorCode, Record<Language, string>> = {
+  "sign-in": { en: "Sign in to see your household expenses.", ar: "سجّل الدخول لعرض مصاريف البيت." },
+  forbidden: { en: "This account cannot access household expenses.", ar: "هذا الحساب لا يستطيع الوصول إلى مصاريف البيت." },
+  "not-found": { en: "This expense could not be found.", ar: "تعذّر العثور على هذا المصروف." },
+  amount: { en: "Enter an amount greater than zero, with up to two decimal places.", ar: "أدخل مبلغًا أكبر من صفر مع منزلتين عشريتين كحدّ أقصى." },
+  currency: { en: "Choose USD or LBP.", ar: "اختر الدولار أو الليرة." },
+  rate: { en: "Enter a positive payment rate in LBP per USD.", ar: "أدخل سعر صرف أكبر من صفر بالليرة لكل دولار." },
+  category: { en: "Choose an expense category.", ar: "اختر فئة المصروف." },
+  payer: { en: "Choose who paid from your household.", ar: "اختر من دفع من أفراد البيت." },
+  "payment-date": { en: "Enter a valid payment date.", ar: "أدخل تاريخ دفع صحيحًا." },
+  "billing-months": { en: "Enter a starting month and a valid ending month if needed.", ar: "أدخل شهر البداية وشهر نهاية صحيحًا إذا لزم الأمر." },
+  month: { en: "Choose a valid month.", ar: "اختر شهرًا صحيحًا." },
+  request: { en: "This request could not be processed.", ar: "تعذّر تنفيذ هذا الطلب." },
+  unavailable: { en: "Masroufna is unavailable right now. Try again.", ar: "مصروفنا غير متاح حاليًا. حاول مرة أخرى." },
+};
+
+export function errorMessage(code: unknown, lang: Language) {
+  return typeof code === "string" && Object.hasOwn(errors, code)
+    ? errors[code as ErrorCode][lang] : errors.unavailable[lang];
+}
+
+export const parentName = (parent: Parent, lang: Language) => lang === "ar" ? parent.nameAr : parent.name;
+export const numberText = (value: string, lang: Language, options: Intl.NumberFormatOptions = {}) =>
+  new Intl.NumberFormat(lang === "ar" ? "ar-LB" : "en-LB", { maximumFractionDigits: 2, ...options }).format(value as `${number}`);
+
+export function dateToday() {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Beirut", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  return ["year", "month", "day"].map(kind => parts.find(part => part.type === kind)?.value).join("-");
+}
+
+export function readableDate(value: string, lang: Language, month = false) {
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-LB" : "en-LB", {
+    timeZone: "UTC", year: "numeric", month: "long", ...(!month ? { day: "numeric" } : {}),
+  }).format(new Date(`${month ? `${value}-01` : value}T00:00:00Z`));
+}
+
+export function adjacentMonth(value: string, offset: number) {
+  const date = new Date(`${value}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.toISOString().slice(0, 7);
+}

@@ -1,0 +1,57 @@
+export const categories = {
+  electricity: { en: "Electricity (EDL)", ar: "كهرباء لبنان" },
+  water: { en: "Water", ar: "المياه" },
+  internet: { en: "Internet", ar: "الإنترنت" },
+  rent: { en: "Rent", ar: "الإيجار" },
+  "school-fees": { en: "School fees", ar: "الأقساط المدرسية" },
+  "school-bus": { en: "School bus", ar: "باص المدرسة" },
+  tutoring: { en: "Tutoring", ar: "دروس خصوصية" },
+  fuel: { en: "Fuel", ar: "الوقود" },
+  groceries: { en: "Groceries", ar: "مشتريات البقالة" },
+  "eating-out": { en: "Eating out", ar: "أكل برا البيت" },
+  health: { en: "Health", ar: "الصحة" },
+  other: { en: "Other", ar: "أخرى" },
+} as const;
+
+export const suggestedRate = "90000";
+export type Category = keyof typeof categories;
+export type Currency = "USD" | "LBP";
+export type Language = "en" | "ar";
+export type Parent = { id: string; name: string; nameAr: string };
+export type BillingMonths = { from: string; through: string };
+
+export type Expense = {
+  id: string;
+  category: Category;
+  recorder: Parent;
+  billingMonths: BillingMonths | null;
+  payment: {
+    id: string;
+    payer: Parent;
+    paidOn: string;
+    originalAmount: string;
+    currency: Currency;
+    rate: string | null;
+    usdEquivalent: string;
+  };
+};
+
+export type ExpenseInput = {
+  amount: string;
+  currency: Currency;
+  rate?: string;
+  category: Category;
+  payerId: string;
+  paidOn: string;
+  billingFrom?: string;
+  billingThrough?: string;
+};
+
+export type Session = {
+  parent: Parent | null;
+  parents: Parent[];
+  localSignIn: boolean;
+};
+
+export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
+  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "month" | "request" | "unavailable";

@@ -1,0 +1,87 @@
+import { useState, type FormEvent, type ReactNode } from "react";
+import { categories, suggestedRate, type Category, type Currency, type Expense, type Language, type Parent } from "../shared/expenses.ts";
+import { positiveDecimal, usdEquivalent } from "../shared/money.ts";
+import { api, ApiError } from "./api.ts";
+import { copy, dateToday, errorMessage, numberText, parentName } from "./copy.ts";
+import { Button, Input, Select } from "./components/ui.tsx";
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
+}
+
+export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
+  lang: Language; parent: Parent; parents: Parent[]; onSaved: (expense: Expense) => void; onBack: () => void;
+}) {
+  const t = copy[lang];
+  const [draft, setDraft] = useState({
+    amount: "", currency: "USD" as Currency, rate: suggestedRate, category: "" as Category | "",
+    payerId: parent.id, paidOn: dateToday(), billingFrom: "", billingThrough: "",
+  });
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const set = <K extends keyof typeof draft>(key: K, value: typeof draft[K]) => {
+    setDraft(previous => ({ ...previous, [key]: value }));
+    setError(null);
+  };
+  const lbp = draft.currency === "LBP";
+  const amount = positiveDecimal(draft.amount, 2);
+  const rate = lbp ? positiveDecimal(draft.rate, 6) : null;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (!amount) { setError("amount"); return; }
+    if (lbp && !rate) { setError("rate"); return; }
+    if (!draft.category) { setError("category"); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const expense = await api.record({ ...draft, category: draft.category, amount, rate: rate ?? undefined });
+      onSaved(expense);
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.code : "unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
+    <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.addExpense}</h1>
+    <form className="grid gap-5" onSubmit={save} noValidate>
+      <div className="money-entry grid gap-3">
+        <div className="field-grid amount-controls">
+          <Field label={t.amount}><Input autoComplete="off" dir="ltr" className="numerals text-xl! font-semibold!" inputMode="decimal" value={draft.amount} onChange={e => set("amount", e.target.value)} aria-invalid={error === "amount" || undefined} required maxLength={32} /></Field>
+          <Field label={t.currency}><Select dir="ltr" value={draft.currency} onChange={e => set("currency", e.target.value === "LBP" ? "LBP" : "USD")}><option value="USD">USD</option><option value="LBP">LBP</option></Select></Field>
+        </div>
+        {lbp && <>
+          <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", e.target.value)} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>
+          {amount && rate && <div className="flex items-baseline justify-between gap-2 rounded-lg bg-[#e2f3e6] px-3 py-2 text-primary" role="status">
+            <span className="text-sm">{t.usdEquivalent}</span><bdi dir="ltr" className="numerals font-bold">{numberText(usdEquivalent(amount, rate), lang, { minimumFractionDigits: 2 })} USD</bdi>
+          </div>}
+        </>}
+      </div>
+      <div className="field-grid">
+        <Field label={t.category}><Select value={draft.category} onChange={e => set("category", e.target.value as Category | "")} aria-invalid={error === "category" || undefined} required>
+          <option value="">{t.chooseCategory}</option>{Object.entries(categories).map(([id, name]) => <option key={id} value={id}>{name[lang]}</option>)}
+        </Select></Field>
+        <Field label={t.payer}><Select value={draft.payerId} onChange={e => set("payerId", e.target.value)} aria-invalid={error === "payer" || undefined} required>
+          {parents.map(person => <option key={person.id} value={person.id}>{parentName(person, lang)}</option>)}
+        </Select></Field>
+      </div>
+      <Field label={t.date}><Input type="date" dir="ltr" className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>
+      <fieldset className="min-w-0 border-t border-border pt-3">
+        <legend className="pe-2 text-sm font-semibold">{t.billingMonths} <span className="font-normal text-muted-foreground">({t.optional})</span></legend>
+        <div className="field-grid">
+          <Field label={t.from}><Input type="month" dir="ltr" className="date-control" value={draft.billingFrom} onChange={e => set("billingFrom", e.target.value)} aria-invalid={error === "billing-months" || undefined} /></Field>
+          <Field label={t.through}><Input type="month" dir="ltr" className="date-control" value={draft.billingThrough} onChange={e => set("billingThrough", e.target.value)} aria-invalid={error === "billing-months" || undefined} /></Field>
+        </div>
+        <p className="mt-2 text-sm text-muted-foreground">{t.billingHint}</p>
+      </fieldset>
+      {error !== null && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-destructive">{errorMessage(error, lang)}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy} className="flex-1">{busy ? t.saving : t.save}</Button>
+        <Button variant="outline" onClick={onBack}>{t.back}</Button>
+      </div>
+    </form>
+  </section>;
+}
