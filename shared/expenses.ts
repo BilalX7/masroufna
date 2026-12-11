@@ -36,6 +36,13 @@ export type Expense = {
   };
 };
 
+export type MonthReview = {
+  convertedTotal: string;
+  originalTotals: Record<Currency, string>;
+  byCategory: { category: Category; convertedTotal: string }[];
+  expenses: Expense[];
+};
+
 export type ExpenseInput = {
   amount: string;
   currency: Currency;

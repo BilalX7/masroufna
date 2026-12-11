@@ -1,6 +1,6 @@
 # Masroufna
 
-A private, mobile-first household expense app for USD and LBP. The first working slice has an English and Arabic RTL landing page, manual expense entry, and a list and details view grouped by Payment Date.
+A private, mobile-first household expense app for USD and LBP. The app has an English and Arabic RTL landing page, manual expense entry, and a monthly dashboard with a combined USD total and breakdowns by original currency and Category.
 
 ## Run locally
 
@@ -12,9 +12,9 @@ npm run db:local
 npm run dev
 ```
 
-On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Open `http://127.0.0.1:5173`, choose **Sign in**, then select **Mom** or **Dad**. For a quick walkthrough, record a 20 USD grocery purchase and a 900,000 LBP electricity bill. The electricity form previews 10 USD at the suggested rate. Use the month selector to find entries by Payment Date.
+On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Open `http://127.0.0.1:5173`, choose **Sign in**, then select **Mom** or **Dad**. For a quick walkthrough with an empty month, record a 20 USD grocery purchase and a 900,000 LBP electricity bill paid in that same month. The electricity form previews 10 USD at the suggested rate. Use the month selector to find both entries by Payment Date and see a 30 USD combined total.
 
-The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup, the combined USD monthly summary, corrections, and voids are separate tickets.
+The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup, corrections, and voids are separate tickets.
 
 ## Verify
 

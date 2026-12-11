@@ -43,14 +43,24 @@ test("an LBP EDL bill appears in its payment month with its original and convert
     rate: "90000", billingFrom: "2026-01", billingThrough: "2026-03",
   });
   await service.record({ category: "groceries", payerId: "mom", paidOn: "2026-11-17", currency: "USD", amount: "20" });
-  const november = await service.reviewMonth("2026-11");
-  assert.equal(november.length, 2);
-  assert.equal(november[0].id, bill.id);
-  assert.deepEqual(november[0].billingMonths, { from: "2026-01", through: "2026-03" });
-  assert.equal(november[0].payment.originalAmount, "900000");
-  assert.equal(november[0].payment.rate, "90000");
-  assert.equal(november[0].payment.usdEquivalent, "10.00");
-  assert.deepEqual(await service.reviewMonth("2026-03"), []);
+  const november = await householdExpenses(db, "local-dad").reviewMonth("2026-11");
+  assert.equal(november.convertedTotal, "30.00");
+  assert.deepEqual(november.originalTotals, { USD: "20.00", LBP: "900000" });
+  assert.deepEqual(november.byCategory, [
+    { category: "groceries", convertedTotal: "20.00" },
+    { category: "electricity", convertedTotal: "10.00" },
+  ]);
+  assert.equal(november.expenses.length, 2);
+  assert.equal(november.expenses[0].id, bill.id);
+  assert.deepEqual(november.expenses[0].billingMonths, { from: "2026-01", through: "2026-03" });
+  assert.equal(november.expenses[0].payment.originalAmount, "900000");
+  assert.equal(november.expenses[0].payment.rate, "90000");
+  assert.equal(november.expenses[0].payment.usdEquivalent, "10.00");
+  const march = await service.reviewMonth("2026-03");
+  assert.equal(march.convertedTotal, "0.00");
+  assert.deepEqual(march.originalTotals, { USD: "0.00", LBP: "0" });
+  assert.deepEqual(march.byCategory, []);
+  assert.deepEqual(march.expenses, []);
 });
 
 test("signed-out visitors, unapproved identities, and a child cannot access household Expenses", async t => {
@@ -63,6 +73,20 @@ test("signed-out visitors, unapproved identities, and a child cannot access hous
     await assert.rejects(service.lookup(recorded.id), { status });
     await assert.rejects(service.reviewMonth("2026-11"), { status });
   }
+});
+
+test("monthly and Category totals use the saved rates and round once at the exact half-cent", async t => {
+  const db = await testHousehold(t);
+  const service = householdExpenses(db, "local-mom");
+  const payment = { category: "electricity", payerId: "mom", paidOn: "2026-11-22", currency: "LBP" } as const;
+  for (let count = 0; count < 3; count++) {
+    await service.record({ ...payment, amount: "100", rate: "120000" });
+    await service.record({ ...payment, amount: "200", rate: "240000" });
+  }
+  const november = await service.reviewMonth("2026-11");
+  assert.equal(november.convertedTotal, "0.01");
+  assert.deepEqual(november.byCategory, [{ category: "electricity", convertedTotal: "0.01" }]);
+  assert.deepEqual(november.originalTotals, { USD: "0.00", LBP: "900" });
 });
 
 test("invalid expenses leave the parent’s payment month unchanged", async t => {
@@ -80,7 +104,7 @@ test("invalid expenses leave the parent’s payment month unchanged", async t =>
     [{ billingFrom: "2026-03", billingThrough: "2026-01" }, "billing-months"],
   ] as const;
   for (const [changes, code] of invalid) await assert.rejects(service.record({ ...input, ...changes }), { code });
-  assert.deepEqual(await service.reviewMonth("2026-11"), []);
+  assert.deepEqual((await service.reviewMonth("2026-11")).expenses, []);
 });
 
 test("an inactive local parent has their cookie cleared and the other parent can sign in", async t => {

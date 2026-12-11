@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, Plus } from "lucide-react";
+import { ArrowLeft, CircleUserRound } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { categories, type Expense, type Language, type Session } from "../shared/expenses.ts";
 import { maxPaymentRateDecimals } from "../shared/money.ts";
 import { api, ApiError } from "./api.ts";
-import { adjacentMonth, copy, dateToday, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
-import { Button, Input } from "./components/ui.tsx";
+import { copy, dateToday, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
+import { Button } from "./components/ui.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
+import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 
 type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string };
 const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
@@ -48,45 +49,6 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
       </div>
     </main>
   </div>;
-}
-
-function MonthView({ lang, month, setMonth, onAdd, onOpen }: {
-  lang: Language; month: string; setMonth: (month: string) => void; onAdd: () => void; onOpen: (id: string) => void;
-}) {
-  const t = copy[lang];
-  const [entries, setEntries] = useState<Expense[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setEntries(null);
-    setError(null);
-    api.reviewMonth(month).then(result => { if (live) setEntries(result); }, failure => { if (live) setError(failureCode(failure)); });
-    return () => { live = false; };
-  }, [month, attempt]);
-
-  return <section aria-labelledby="month-title">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 id="month-title" className="text-3xl font-bold">{t.monthView}</h1>
-      <Button onClick={onAdd}><Plus size={18} aria-hidden />{t.addExpense}</Button>
-    </div>
-    <div className="page-card mt-5 flex flex-wrap items-center gap-2 p-3 sm:px-4">
-      <Button variant="ghost" aria-label={t.previousMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>
-      <Input aria-label={t.month} type="month" dir="ltr" className="date-control w-auto flex-1" value={month} onChange={e => { if (e.target.value) setMonth(e.target.value); }} />
-      <Button variant="ghost" aria-label={t.nextMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
-    </div>
-    {error != null ? <div className="mt-5 grid gap-2"><p role="alert">{errorMessage(error, lang)}</p><Button variant="outline" className="justify-self-start" onClick={() => setAttempt(attempt + 1)}>{t.retry}</Button></div>
-      : entries === null ? <p role="status" className="mt-5 text-muted-foreground">{t.loading}</p>
-      : entries.length === 0 ? <div className="page-card mt-4 flex items-center gap-3 p-5 text-muted-foreground"><CalendarDays size={20} aria-hidden /><p>{t.empty}</p></div>
-      : <ul className="page-card mt-4 divide-y divide-border">
-        {entries.map(entry => <li key={entry.id}>
-          <button onClick={() => onOpen(entry.id)} className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-start hover:bg-muted/40">
-            <span className="grid min-w-0 gap-0.5"><strong>{categories[entry.category][lang]}</strong><small className="text-muted-foreground">{readableDate(entry.payment.paidOn, lang)} · {parentName(entry.payment.payer, lang)}</small></span>
-            <bdi dir="ltr" className="numerals text-end font-semibold">{numberText(entry.payment.originalAmount, lang)} {entry.payment.currency}</bdi>
-          </button>
-        </li>)}
-      </ul>}
-  </section>;
 }
 
 function ExpenseDetails({ id, lang }: { id: string; lang: Language }) {
@@ -176,7 +138,7 @@ export function App() {
     <main className="frame py-6 sm:py-9">
       {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
       {screen.type !== "month" && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
-      {screen.type === "month" && <MonthView lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={id => setScreen({ type: "detail", id })} />}
+      {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={id => setScreen({ type: "detail", id })} />}
       {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} onSaved={entry => {
         setMonth(entry.payment.paidOn.slice(0, 7));
         setScreen({ type: "detail", id: entry.id });

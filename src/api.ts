@@ -1,4 +1,4 @@
-import type { Expense, ExpenseInput, Session } from "../shared/expenses.ts";
+import type { Expense, ExpenseInput, MonthReview, Session } from "../shared/expenses.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -21,5 +21,5 @@ export const api = {
   signOut: () => request<Session>("/api/local/sign-out", {}),
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
   lookup: (id: string) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`),
-  reviewMonth: (month: string) => request<Expense[]>(`/api/expenses?month=${encodeURIComponent(month)}`),
+  reviewMonth: (month: string) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`),
 };

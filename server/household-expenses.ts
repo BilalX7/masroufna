@@ -1,5 +1,5 @@
-import { categories, type Category, type Currency, type ErrorCode, type Expense, type Parent } from "../shared/expenses.ts";
-import { parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
+import { categories, type Category, type Currency, type ErrorCode, type Expense, type MonthReview, type Parent } from "../shared/expenses.ts";
+import { parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
   readonly code: ErrorCode;
@@ -132,14 +132,24 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const actor = await requireParent();
       return getExpense(actor.householdId, id);
     },
-    async reviewMonth(month: unknown) {
+    async reviewMonth(month: unknown): Promise<MonthReview> {
       const actor = await requireParent();
       if (!isMonth(month)) throw new ExpenseError("month");
       const { results } = await db.prepare(`${expenseDetails}
         WHERE e.household_id = ? AND p.paid_on BETWEEN ? AND ?
         ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC`)
         .bind(actor.householdId, `${month}-01`, `${month}-31`).all<ExpenseRow>();
-      return results.map(asExpense);
+      const expenses = results.map(asExpense);
+      const paymentsByCategory = new Map<Category, Expense["payment"][]>();
+      for (const { category, payment } of expenses) {
+        const payments = paymentsByCategory.get(category) ?? [];
+        payments.push(payment);
+        paymentsByCategory.set(category, payments);
+      }
+      const byCategory = Array.from(paymentsByCategory, ([category, payments]) => ({
+        category, convertedTotal: sumPayments(payments).convertedTotal,
+      })).sort((left, right) => Number(right.convertedTotal) - Number(left.convertedTotal));
+      return { ...sumPayments(expenses.map(expense => expense.payment)), byCategory, expenses };
     },
   };
 }
