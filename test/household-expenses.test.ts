@@ -40,6 +40,55 @@ test("a parent can look up the other parent's USD groceries without a receipt", 
   assert.equal(found.note, null);
 });
 
+test("private Expense history pages across months, including Paid and Voided Expenses", async t => {
+  const db = await testHousehold(t);
+  const mom = householdExpenses(db, "local-mom");
+  const dad = householdExpenses(db, "local-dad");
+  const grocery = { category: "groceries", payerId: "dad", currency: "USD", amount: "20" };
+  const december = await mom.record({ ...grocery, paidOn: "2026-12-01" });
+  for (let day = 1; day <= 22; day += 1) {
+    await mom.record({ ...grocery, paidOn: `2026-11-${String(day).padStart(2, "0")}` });
+  }
+  const sameDay = { ...grocery, paidOn: "2026-10-05" };
+  const newer = await mom.record(sameDay);
+  const tied = [await mom.record(sameDay), await mom.record(sameDay)].map(expense => expense.id).sort().reverse();
+  const august = await mom.record({ ...grocery, paidOn: "2026-08-01" });
+  await db.prepare("UPDATE expenses SET created_at = ? WHERE id IN (?, ?)")
+    .bind("2026-10-05T09:00:00.000Z", ...tied).run();
+  await db.prepare("UPDATE expenses SET created_at = ? WHERE id = ?")
+    .bind("2026-10-05T10:00:00.000Z", newer.id).run();
+  await dad.void(tied[1], { revision: 0, reason: "Duplicate" });
+
+  const first = await dad.history();
+  assert.equal(first.expenses[0].id, december.id);
+  assert.deepEqual(first.expenses.slice(1, -2).map(expense => expense.payment.paidOn),
+    Array.from({ length: 22 }, (_, index) => `2026-11-${String(22 - index).padStart(2, "0")}`));
+  assert.deepEqual(first.expenses.slice(-2).map(expense => expense.id), [newer.id, tied[0]]);
+  assert.ok(first.nextCursor);
+  const last = await dad.history(first.nextCursor);
+  assert.deepEqual(last.expenses.map(expense => expense.id), [tied[1], august.id]);
+  assert.equal(last.expenses[0].voided?.reason, "Duplicate");
+  assert.equal(last.nextCursor, null);
+});
+
+test("private Expense history only reads records for the active parent's household", async t => {
+  const db = await testHousehold(t);
+  await db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar)
+    VALUES ('other-parent', 'other-household', 'local-other-parent', 'parent', 'Other parent', 'والد آخر')`).run();
+  const mom = householdExpenses(db, "local-mom");
+  const other = householdExpenses(db, "local-other-parent");
+  const input = { category: "groceries", currency: "USD", amount: "20", paidOn: "2026-11-11" };
+  assert.deepEqual(await mom.history(), { expenses: [], nextCursor: null });
+  const owned = await mom.record({ ...input, payerId: "mom" });
+  const foreign = await other.record({ ...input, payerId: "other-parent" });
+  assert.deepEqual((await mom.history()).expenses.map(expense => expense.id), [owned.id]);
+  assert.deepEqual((await other.history()).expenses.map(expense => expense.id), [foreign.id]);
+  for (const [identity, status] of [[null, 401], ["visitor", 403], ["local-child", 403]] as const) {
+    await assert.rejects(householdExpenses(db, identity).history(), { status });
+  }
+  await assert.rejects(mom.history("invalid-cursor"), { code: "request" });
+});
+
 test("parents can record Expenses in the added Categories and review their monthly totals", async t => {
   const db = await testHousehold(t);
   const service = householdExpenses(db, "local-mom");

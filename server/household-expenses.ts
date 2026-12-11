@@ -1,4 +1,4 @@
-import { categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseVoid, type MonthReview, type Parent } from "../shared/expenses.ts";
+import { categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseHistoryPage, type ExpenseVoid, type MonthReview, type Parent } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
@@ -15,6 +15,7 @@ export class ExpenseError extends Error {
 type HouseholdParent = Parent & { householdId: string };
 type ExpenseRow = {
   id: string;
+  createdAt: string;
   revision: number;
   category: Category;
   recorderId: string;
@@ -35,7 +36,7 @@ type ExpenseRow = {
 };
 
 const expenseDetails = `
-  SELECT e.id, e.revision, e.category, e.note, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
+  SELECT e.id, e.created_at AS createdAt, e.revision, e.category, e.note, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
     r.id AS recorderId, r.name AS recorderName, r.name_ar AS recorderNameAr,
     p.id AS paymentId, p.paid_on AS paidOn, p.original_amount AS originalAmount, p.currency, p.rate,
     a.id AS payerId, a.name AS payerName, a.name_ar AS payerNameAr,
@@ -51,6 +52,8 @@ const expenseDetails = `
   LEFT JOIN household_members m ON m.id = v.voided_by`;
 
 const expenseById = `${expenseDetails} WHERE e.household_id = ? AND e.id = ?`;
+const expenseOrder = "ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC";
+const historyPageSize = 25;
 
 function asExpense(row: ExpenseRow): Expense {
   return {
@@ -77,6 +80,20 @@ function isPaymentDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function parseHistoryCursor(value: string | null) {
+  if (value === null) return [];
+  if (value.length > 256) throw new ExpenseError("request");
+  let parts: unknown;
+  try { parts = JSON.parse(value); }
+  catch { throw new ExpenseError("request"); }
+  if (!Array.isArray(parts) || parts.length !== 3) throw new ExpenseError("request");
+  const [paidOn, createdAt, id] = parts;
+  if (!isPaymentDate(paidOn) || typeof createdAt !== "string" || !createdAt || typeof id !== "string" || !id) {
+    throw new ExpenseError("request");
+  }
+  return [paidOn, createdAt, id];
 }
 
 function validateExpense(input: unknown, current?: Expense) {
@@ -238,12 +255,26 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       if (savedVoid.meta.changes === 0) throw new ExpenseError("conflict", 409);
       return asExpense(updated.results[0]);
     },
+    async history(after: string | null = null): Promise<ExpenseHistoryPage> {
+      const actor = await requireParent();
+      const cursor = parseHistoryCursor(after);
+      const olderThanCursor = cursor.length ? "AND (p.paid_on, e.created_at, e.id) < (?, ?, ?)" : "";
+      const { results } = await db.prepare(`${expenseDetails}
+        WHERE e.household_id = ? ${olderThanCursor}
+        ${expenseOrder} LIMIT ?`).bind(actor.householdId, ...cursor, historyPageSize + 1).all<ExpenseRow>();
+      const page = results.slice(0, historyPageSize);
+      const last = page.at(-1);
+      return {
+        expenses: page.map(asExpense),
+        nextCursor: last && results.length > page.length ? JSON.stringify([last.paidOn, last.createdAt, last.id]) : null,
+      };
+    },
     async reviewMonth(month: unknown): Promise<MonthReview> {
       const actor = await requireParent();
       if (!isMonth(month)) throw new ExpenseError("month");
       const { results } = await db.prepare(`${expenseDetails}
         WHERE e.household_id = ? AND p.paid_on BETWEEN ? AND ?
-        ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC`)
+        ${expenseOrder}`)
         .bind(actor.householdId, `${month}-01`, `${month}-31`).all<ExpenseRow>();
       const expenses: Expense[] = [];
       const voidedExpenses: Expense[] = [];

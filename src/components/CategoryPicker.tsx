@@ -1,38 +1,13 @@
 import * as Select from "@radix-ui/react-select";
-import {
-  BookOpen, BusFront, Check, ChevronDown, ChevronUp, Droplets, Fuel, Gift, GraduationCap,
-  HeartPulse, Home, PiggyBank, Shapes, Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wifi, Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { useId } from "react";
 import { categories, type Category, type Language } from "../../shared/expenses.ts";
 import { copy } from "../copy.ts";
-
-const educationTint = "oklch(0.55 0.08 200)";
-const categoryAppearance: Record<Category, { icon: LucideIcon; color: string }> = {
-  electricity: { icon: Zap, color: "oklch(0.75 0.13 85)" },
-  water: { icon: Droplets, color: "oklch(0.65 0.09 225)" },
-  internet: { icon: Wifi, color: "oklch(0.58 0.1 290)" },
-  rent: { icon: Home, color: "oklch(0.5 0.07 250)" },
-  "school-fees": { icon: GraduationCap, color: educationTint },
-  "school-bus": { icon: BusFront, color: educationTint },
-  tutoring: { icon: BookOpen, color: educationTint },
-  fuel: { icon: Fuel, color: "oklch(0.64 0.12 45)" },
-  groceries: { icon: ShoppingBasket, color: "oklch(0.62 0.1 150)" },
-  "eating-out": { icon: UtensilsCrossed, color: "oklch(0.68 0.12 60)" },
-  health: { icon: HeartPulse, color: "oklch(0.63 0.12 15)" },
-  education: { icon: GraduationCap, color: educationTint },
-  clothing: { icon: Shirt, color: "oklch(0.6 0.11 330)" },
-  home: { icon: Sofa, color: "oklch(0.55 0.06 110)" },
-  family: { icon: Gift, color: "oklch(0.7 0.1 0)" },
-  savings: { icon: PiggyBank, color: "oklch(0.45 0.07 172)" },
-  other: { icon: Shapes, color: "oklch(0.6 0.02 250)" },
-};
+import { CategoryIcon } from "./CategoryMark.tsx";
 
 function CategoryLabel({ category, lang }: { category: Category; lang: Language }) {
-  const { icon: Icon, color } = categoryAppearance[category];
   return <span className="flex min-w-0 items-center gap-2">
-    <span className="expense-category-icon shrink-0" style={{ color }} aria-hidden="true"><Icon size={16} strokeWidth={1.8} /></span>
+    <CategoryIcon category={category} />
     <span className="truncate">{categories[category][lang]}</span>
   </span>;
 }

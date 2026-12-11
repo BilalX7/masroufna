@@ -6,12 +6,14 @@ import { api, failureCode, hostedSessionExpired } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
+import { AppNavigation, type Destination } from "./components/AppNavigation.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
+import { ExpensesHistory } from "./ExpensesHistory.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { VoidExpenseAction } from "./VoidExpenseAction.tsx";
 
-type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; id: string };
+type Screen = { type: Destination } | { type: "form" } | { type: "detail" | "edit"; id: string; backTo: Destination };
 const localDemo = import.meta.env.DEV;
 const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
 
@@ -165,18 +167,18 @@ export function App() {
     localStorage.setItem("masroufna-language", lang);
   }, [lang]);
   const toggle = () => setLang(lang === "en" ? "ar" : "en");
-  const toMonth = () => setScreen({ type: "month" });
-  const openExpense = (id: string) => setScreen({ type: "detail", id });
-  const showSavedExpense = (entry: Expense) => {
-    setMonth(entry.payment.paidOn.slice(0, 7));
-    openExpense(entry.id);
+  const navigate = (type: Destination) => setScreen({ type });
+  const openExpense = (id: string, backTo: Destination) => setScreen({ type: "detail", id, backTo });
+  const showSavedExpense = (entry: Expense, backTo: Destination) => {
+    if (backTo === "month") setMonth(entry.payment.paidOn.slice(0, 7));
+    openExpense(entry.id, backTo);
   };
 
   async function signIn(id: string) {
     try {
       setSession(await api.localSignIn(id));
       setMonth(dateToday().slice(0, 7));
-      toMonth();
+      navigate("month");
       setError(null);
     }
     catch (failure) { setError(failureCode(failure)); }
@@ -190,28 +192,38 @@ export function App() {
     try {
       await api.signOut();
       setSession(null);
-      toMonth();
+      navigate("month");
       await loadSession();
     }
     catch (failure) { setError(failureCode(failure)); }
   }
 
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
-  return <>
-    <header className="border-b border-border bg-card">
-      <div className="frame flex min-h-17 flex-wrap items-center justify-between gap-2 py-2">
-        <button onClick={toMonth} className="flex items-center gap-2 rounded-md font-bold text-primary"><img src={logo} alt="" width="32" height="32" className="rounded-md" />{t.app}</button>
-        <div className="flex items-center gap-2"><LanguageSwitch lang={lang} toggle={toggle} /><Button variant="ghost" onClick={signOut}>{t.signOut}</Button></div>
-      </div>
-    </header>
-    <main className="frame py-6 sm:py-9">
-      {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
-      {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
-      {(screen.type === "month" || screen.type === "form") && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={openExpense} />}
-      {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} onSaved={showSavedExpense} onBack={toMonth} />}
-      {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
-        onSaved={showSavedExpense} onBack={() => openExpense(screen.id)} />}
-      {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang} onEdit={() => setScreen({ type: "edit", id: screen.id })} />}
-    </main>
-  </>;
+  const destination = screen.type === "detail" || screen.type === "edit" ? screen.backTo : screen.type === "history" ? "history" : "month";
+  return <div className="signed-in-shell min-h-dvh" data-destination={destination}>
+    <AppNavigation lang={lang} current={destination} onNavigate={navigate} />
+    <div className="app-surface">
+      <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
+        <div className="flex min-h-15 flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-10">
+          <button onClick={() => navigate("month")} className="flex items-center gap-2 rounded-md font-bold text-primary lg:hidden">
+            <img src={logo} alt="" width="32" height="32" className="rounded-md" />{t.app}
+          </button>
+          <div className="ms-auto flex items-center gap-2"><LanguageSwitch lang={lang} toggle={toggle} /><Button variant="ghost" onClick={signOut}>{t.signOut}</Button></div>
+        </div>
+      </header>
+      <main className={screen.type === "history" ? "history-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8" : "frame py-6 sm:py-9"}>
+        {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
+        {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
+        {(screen.type === "month" || screen.type === "form") && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
+          onAdd={() => setScreen({ type: "form" })} onOpen={id => openExpense(id, "month")} />}
+        {screen.type === "history" && <ExpensesHistory lang={lang} onOpen={id => openExpense(id, "history")} />}
+        {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents}
+          onSaved={entry => showSavedExpense(entry, "month")} onBack={() => navigate("month")} />}
+        {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
+          onSaved={entry => showSavedExpense(entry, screen.backTo)} onBack={() => openExpense(screen.id, screen.backTo)} />}
+        {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang}
+          onEdit={() => setScreen({ type: "edit", id: screen.id, backTo: screen.backTo })} />}
+      </main>
+    </div>
+  </div>;
 }

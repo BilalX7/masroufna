@@ -36,6 +36,10 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       }
       return problem("request", 405);
     }
+    if (url.pathname === "/api/expenses/history") {
+      if (request.method === "GET") return json(await domain.history(url.searchParams.get("after")));
+      return problem("request", 405);
+    }
     const expenseRoute = /^\/api\/expenses\/([0-9a-f-]{36})(\/void)?$/i.exec(url.pathname);
     if (!expenseRoute) return problem("not-found", 404);
     const [, expenseId, voidSuffix] = expenseRoute;

@@ -74,6 +74,11 @@ export type Correction = {
 
 export type ExpenseDetails = Expense & { corrections: Correction[] };
 
+export type ExpenseHistoryPage = {
+  expenses: Expense[];
+  nextCursor: string | null;
+};
+
 export type MonthReview = {
   convertedTotal: string;
   originalTotals: Record<Currency, string>;
