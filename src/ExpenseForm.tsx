@@ -10,13 +10,21 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
 }
 
-export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
-  lang: Language; parent: Parent; parents: Parent[]; onSaved: (expense: Expense) => void; onBack: () => void;
+export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack }: {
+  lang: Language; parent: Parent; parents: Parent[]; expense?: Expense;
+  onSaved: (expense: Expense) => void; onBack: () => void;
 }) {
   const t = copy[lang];
+  const originalPayment = expense?.payment;
   const [draft, setDraft] = useState({
-    amount: "", currency: "USD" as Currency, rate: suggestedRate, category: "" as Category | "",
-    payerId: parent.id, paidOn: dateToday(), billingFrom: "", billingThrough: "",
+    amount: originalPayment?.originalAmount ?? "",
+    currency: originalPayment?.currency ?? ("USD" as Currency),
+    rate: originalPayment?.rate ?? suggestedRate,
+    category: expense?.category ?? ("" as Category | ""),
+    payerId: originalPayment?.payer.id ?? parent.id,
+    paidOn: originalPayment?.paidOn ?? dateToday(),
+    billingFrom: expense?.billingMonths?.from ?? "",
+    billingThrough: expense?.billingMonths?.through ?? "",
   });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -32,6 +40,9 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
   const lbp = draft.currency === "LBP";
   const amount = parseAmount(draft.amount);
   const rate = lbp ? parsePaymentRate(draft.rate) : null;
+  const originalPayer = originalPayment?.payer;
+  const payerOptions = originalPayer && !parents.some(person => person.id === originalPayer.id)
+    ? [...parents, originalPayer] : parents;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,8 +53,11 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
     setBusy(true);
     setError(null);
     try {
-      const expense = await api.record({ ...draft, category: draft.category, amount, rate: rate ?? undefined });
-      if (activeForm.current) onSaved(expense);
+      const input = { ...draft, category: draft.category, amount, rate: rate ?? undefined };
+      const saved = expense
+        ? await api.correct(expense.id, { ...input, revision: expense.revision })
+        : await api.record(input);
+      if (activeForm.current) onSaved(saved);
     } catch (failure) {
       if (activeForm.current) setError(failureCode(failure));
     } finally {
@@ -52,7 +66,7 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
   }
 
   return <section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
-    <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.addExpense}</h1>
+    <h1 id="expense-title" className="mb-5 text-3xl font-bold">{expense ? t.editExpense : t.addExpense}</h1>
     <form className="grid gap-5" onSubmit={save} noValidate>
       <div className="money-entry grid gap-3">
         <div className="field-grid amount-controls">
@@ -71,7 +85,7 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
           <option value="">{t.chooseCategory}</option>{Object.entries(categories).map(([id, name]) => <option key={id} value={id}>{name[lang]}</option>)}
         </Select></Field>
         <Field label={t.payer}><Select value={draft.payerId} onChange={e => set("payerId", e.target.value)} aria-invalid={error === "payer" || undefined} required>
-          {parents.map(person => <option key={person.id} value={person.id}>{parentName(person, lang)}</option>)}
+          {payerOptions.map(person => <option key={person.id} value={person.id}>{parentName(person, lang)}</option>)}
         </Select></Field>
       </div>
       <Field label={t.date}><Input type="date" dir="ltr" className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>
@@ -85,8 +99,8 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
       </fieldset>
       {error !== null && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-destructive">{errorMessage(error, lang)}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={busy} className="flex-1">{busy ? t.saving : t.save}</Button>
-        <Button variant="outline" disabled={busy} onClick={onBack}>{t.back}</Button>
+        <Button type="submit" disabled={busy} className="flex-1">{busy ? t.saving : expense ? t.saveCorrection : t.save}</Button>
+        <Button variant="outline" disabled={busy} onClick={onBack}>{expense ? t.cancel : t.back}</Button>
       </div>
     </form>
   </section>;

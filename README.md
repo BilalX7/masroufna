@@ -14,7 +14,9 @@ npm run dev
 
 On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Open `http://127.0.0.1:5173`, choose **Sign in**, then select **Mom** or **Dad**. For a quick walkthrough with an empty month, record a 20 USD grocery purchase and a 900,000 LBP electricity bill paid in that same month. The electricity form previews 10 USD at the suggested rate. Use the month selector to find both entries by Payment Date and see a 30 USD combined total.
 
-The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup, corrections, and voids are separate tickets.
+Open any entry to correct it. Expense details show the original Recorder and a Correction history with the previous values, editor, and time. If you correct the Payment Date, the dashboard counts it in the corrected month.
+
+The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup and voids are separate tickets.
 
 ## Verify
 

@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, CircleUserRound } from "lucide-react";
+import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
-import { categories, type Expense, type Language, type Session } from "../shared/expenses.ts";
+import { categories, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Session } from "../shared/expenses.ts";
 import { maxPaymentRateDecimals } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
-import { copy, dateToday, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
+import { copy, dateToday, errorMessage, numberText, parentName, readableBillingMonths, readableDate } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
+import { CorrectionHistory } from "./CorrectionHistory.tsx";
 
-type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string };
+type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; expense: Expense };
 
 function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
   return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
@@ -51,9 +52,9 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
   </div>;
 }
 
-function ExpenseDetails({ id, lang }: { id: string; lang: Language }) {
+function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEdit: (expense: Expense) => void }) {
   const t = copy[lang];
-  const [entry, setEntry] = useState<Expense | null>(null);
+  const [entry, setEntry] = useState<ExpenseDetailsData | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
     let live = true;
@@ -68,12 +69,13 @@ function ExpenseDetails({ id, lang }: { id: string; lang: Language }) {
     { label: t.date, value: readableDate(payment.paidOn, lang) },
     { label: t.payer, value: parentName(payment.payer, lang) },
     { label: t.recorder, value: parentName(entry.recorder, lang) },
-    ...(billingMonths ? [{ label: t.billingMonths, value: billingMonths.from === billingMonths.through
-      ? readableDate(billingMonths.from, lang, true)
-      : `${readableDate(billingMonths.from, lang, true)} – ${readableDate(billingMonths.through, lang, true)}` }] : []),
+    ...(billingMonths ? [{ label: t.billingMonths, value: readableBillingMonths(billingMonths, lang) }] : []),
   ];
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
-    <h1 id="details-title" className="mb-5 text-3xl font-bold">{t.details}</h1>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+      <h1 id="details-title" className="text-3xl font-bold">{t.details}</h1>
+      <Button variant="outline" onClick={() => onEdit(entry)}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
+    </div>
     <dl className="money-entry grid gap-3">
       <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="font-bold"><Amount value={payment.originalAmount} currency={payment.currency} lang={lang} className={payment.originalAmount.length > 11 ? "text-base" : "text-3xl"} /></dd></div>
       {payment.rate && <>
@@ -84,6 +86,7 @@ function ExpenseDetails({ id, lang }: { id: string; lang: Language }) {
     <dl className="mt-4 grid divide-y divide-border">
       {fields.map(field => <div key={field.label} className="flex justify-between gap-4 py-3"><dt className="text-sm text-muted-foreground">{field.label}</dt><dd className="text-end font-semibold">{field.value}</dd></div>)}
     </dl>
+    <CorrectionHistory corrections={entry.corrections} lang={lang} />
   </section>;
 }
 
@@ -107,6 +110,11 @@ export function App() {
   }, [lang]);
   const toggle = () => setLang(lang === "en" ? "ar" : "en");
   const toMonth = () => setScreen({ type: "month" });
+  const openExpense = (id: string) => setScreen({ type: "detail", id });
+  const showSavedExpense = (entry: Expense) => {
+    setMonth(entry.payment.paidOn.slice(0, 7));
+    openExpense(entry.id);
+  };
 
   async function signIn(id: string) {
     try {
@@ -137,13 +145,12 @@ export function App() {
     </header>
     <main className="frame py-6 sm:py-9">
       {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
-      {screen.type !== "month" && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
-      {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={id => setScreen({ type: "detail", id })} />}
-      {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} onSaved={entry => {
-        setMonth(entry.payment.paidOn.slice(0, 7));
-        setScreen({ type: "detail", id: entry.id });
-      }} onBack={toMonth} />}
-      {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang} />}
+      {(screen.type === "form" || screen.type === "detail") && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
+      {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={openExpense} />}
+      {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} onSaved={showSavedExpense} onBack={toMonth} />}
+      {screen.type === "edit" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents}
+        expense={screen.expense} onSaved={showSavedExpense} onBack={() => openExpense(screen.expense.id)} />}
+      {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang} onEdit={expense => setScreen({ type: "edit", expense })} />}
     </main>
   </>;
 }

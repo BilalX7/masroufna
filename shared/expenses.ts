@@ -29,6 +29,7 @@ export type BillingMonths = { from: string; through: string };
 
 export type Expense = {
   id: string;
+  revision: number;
   category: Category;
   recorder: Parent;
   billingMonths: BillingMonths | null;
@@ -42,6 +43,22 @@ export type Expense = {
     usdEquivalent: string;
   };
 };
+
+export type Correction = {
+  id: string;
+  correctedBy: Parent;
+  correctedAt: string;
+  previousValues: Partial<{
+    category: Category;
+    paidOn: string;
+    payer: Parent;
+    original: { amount: string; currency: Currency };
+    rate: string | null;
+    billingMonths: BillingMonths | null;
+  }>;
+};
+
+export type ExpenseDetails = Expense & { corrections: Correction[] };
 
 export type MonthReview = {
   convertedTotal: string;
@@ -61,6 +78,8 @@ export type ExpenseInput = {
   billingThrough?: string;
 };
 
+export type CorrectionInput = ExpenseInput & { revision: number };
+
 export type Session = {
   parent: Parent | null;
   parents: Parent[];
@@ -68,4 +87,4 @@ export type Session = {
 };
 
 export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
-  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "month" | "request" | "unavailable";
+  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "month" | "request" | "unavailable" | "conflict";

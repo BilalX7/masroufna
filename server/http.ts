@@ -38,6 +38,10 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
     }
     const expenseId = /^\/api\/expenses\/([0-9a-f-]{36})$/i.exec(url.pathname)?.[1];
     if (expenseId && request.method === "GET") return json(await domain.lookup(expenseId));
+    if (expenseId && request.method === "PATCH") {
+      if (!sameOrigin(request, url)) return problem("forbidden", 403);
+      return json(await domain.correct(expenseId, await jsonBody(request)));
+    }
     return problem("not-found", 404);
   } catch (error) {
     return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);

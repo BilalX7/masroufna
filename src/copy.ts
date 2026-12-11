@@ -1,4 +1,4 @@
-import type { ErrorCode, Language, Parent } from "../shared/expenses.ts";
+import type { BillingMonths, ErrorCode, Language, Parent } from "../shared/expenses.ts";
 
 export const copy = {
   en: {
@@ -14,6 +14,8 @@ export const copy = {
     date: "Payment date", billingMonths: "Billing months", optional: "Optional", from: "From", through: "Through",
     billingHint: "Use the months the bill covers, if any.", save: "Save expense", saving: "Saving…",
     details: "Expense details", previousMonth: "Previous month", nextMonth: "Next month", original: "Original amount",
+    editExpense: "Correct expense", saveCorrection: "Save correction", cancel: "Cancel",
+    correctionHistory: "Correction history", previousValues: "Previous values", none: "None",
   },
   ar: {
     app: "مصروفنا", language: "English", landingTitle: "مصاريف البيت",
@@ -28,6 +30,8 @@ export const copy = {
     date: "تاريخ الدفع", billingMonths: "أشهر الفاتورة", optional: "اختياري", from: "من", through: "إلى",
     billingHint: "أدخل الأشهر التي تغطّيها الفاتورة إذا وُجدت.", save: "حفظ المصروف", saving: "جاري الحفظ…",
     details: "تفاصيل المصروف", previousMonth: "الشهر السابق", nextMonth: "الشهر التالي", original: "المبلغ الأصلي",
+    editExpense: "تصحيح المصروف", saveCorrection: "حفظ التصحيح", cancel: "إلغاء",
+    correctionHistory: "سجلّ التصحيحات", previousValues: "القيم السابقة", none: "لا يوجد",
   },
 };
 
@@ -48,6 +52,10 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
   month: { en: "Choose a valid month.", ar: "اختر شهرًا صحيحًا." },
   request: { en: "This request could not be processed.", ar: "تعذّر تنفيذ هذا الطلب." },
   unavailable: { en: "Masroufna is unavailable right now. Try again.", ar: "مصروفنا غير متاح حاليًا. حاول مرة أخرى." },
+  conflict: {
+    en: "This expense was updated while you were editing. Cancel and reopen the correction to see the latest values.",
+    ar: "تعدّل هذا المصروف خلال التصحيح. اضغط إلغاء وافتح التصحيح من جديد لعرض القيم الأحدث.",
+  },
 };
 
 export function errorMessage(code: unknown, lang: Language) {
@@ -70,6 +78,11 @@ export function readableDate(value: string, lang: Language, month = false) {
   return new Intl.DateTimeFormat(lang === "ar" ? "ar-LB" : "en-LB", {
     timeZone: "UTC", year: "numeric", month: "long", ...(!month ? { day: "numeric" } : {}),
   }).format(new Date(`${month ? `${value}-01` : value}T00:00:00Z`));
+}
+
+export function readableBillingMonths({ from, through }: BillingMonths, lang: Language) {
+  const start = readableDate(from, lang, true);
+  return from === through ? start : `${start} – ${readableDate(through, lang, true)}`;
 }
 
 export function adjacentMonth(value: string, offset: number) {
