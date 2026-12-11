@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
-import { categories, hostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
-import { api, failureCode } from "./api.ts";
+import { categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
+import { api, failureCode, hostedSessionExpired } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableBillingMonths, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
@@ -13,15 +13,15 @@ import { VoidExpenseAction } from "./VoidExpenseAction.tsx";
 
 type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; id: string };
 const localDemo = import.meta.env.DEV;
-const onHostedLanding = !localDemo && ![hostedAppPath, `${hostedAppPath}/`].includes(window.location.pathname);
+const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
 
 function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
   return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
 }
 
-function Landing({ lang, session, error, toggle, onSignIn, retry }: {
+function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
   lang: Language; session: Session | null; error: unknown; toggle: () => void;
-  onSignIn: (id: string) => Promise<void>; retry: () => void;
+  onSignIn: (id: string) => Promise<void>; onSignOut: () => void; retry: () => void;
 }) {
   const t = copy[lang];
   const [choosing, setChoosing] = useState(false);
@@ -37,7 +37,8 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
       <h1>{t.landingTitle}</h1>
       <p className="mx-auto mt-3 max-w-72 leading-relaxed">{t.landingBody}</p>
       <div className="mt-7 grid gap-2">
-        {!localDemo && (onHostedLanding || error != null) && <Button className="landing-action min-h-12" onClick={() => window.location.assign(hostedAppPath)}>{t.signIn}</Button>}
+        {!localDemo && (onHostedLanding || error === "sign-in") && <Button className="landing-action min-h-12" onClick={() => window.location.assign(hostedAppPath)}>{t.signIn}</Button>}
+        {!localDemo && error === "forbidden" && <Button className="landing-action min-h-12" onClick={onSignOut}>{t.signOut}</Button>}
         {localDemo && !choosing && <Button className="landing-action min-h-12" disabled={!session} onClick={() => setChoosing(true)}>{t.signIn}</Button>}
         {localDemo && choosing && session?.localSignIn && <div className="grid gap-2">
           <p className="mb-1 text-sm">{t.chooseParent}</p>
@@ -48,7 +49,7 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
           </div>
         </div>}
         {!onHostedLanding && !session && !error && <p role="status" className="text-sm">{t.loading}</p>}
-        {error != null && <><p role="alert" className="text-sm">{errorMessage(error, lang)}</p>{!session && <Button variant="outline" onClick={retry}>{t.retry}</Button>}</>}
+        {error != null && <><p role="alert" className="text-sm">{errorMessage(error, lang)}</p>{!session && (localDemo || (error !== "sign-in" && error !== "forbidden")) && <Button variant="outline" onClick={retry}>{t.retry}</Button>}</>}
       </div>
     </main>
   </div>;
@@ -147,6 +148,15 @@ export function App() {
   }
   useEffect(() => { if (!onHostedLanding) void loadSession(); }, []);
   useEffect(() => {
+    function askForSignIn() {
+      setSession(null);
+      setError("sign-in");
+      setScreen({ type: "month" });
+    }
+    window.addEventListener(hostedSessionExpired, askForSignIn);
+    return () => window.removeEventListener(hostedSessionExpired, askForSignIn);
+  }, []);
+  useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
     localStorage.setItem("masroufna-language", lang);
@@ -183,7 +193,7 @@ export function App() {
     catch (failure) { setError(failureCode(failure)); }
   }
 
-  if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} retry={loadSession} />;
+  if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
   return <>
     <header className="border-b border-border bg-card">
       <div className="frame flex min-h-17 flex-wrap items-center justify-between gap-2 py-2">

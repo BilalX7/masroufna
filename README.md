@@ -22,13 +22,13 @@ The local database and demo sign-in are for test data. The dev server binds to l
 
 ## Private release
 
-Before deployment, enable email one-time PIN in Cloudflare Zero Trust Free. Configure one self-hosted Access application for the Worker hostname at `/app`, `/api`, and `/api/*`. Allow the two parents' exact email addresses and leave the landing page at `/` public. Keep the Access cookie path setting disabled so the same session covers the app and API. [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) · [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
+Confirm the account is on Workers Free and the owner approves the payment-details step for Zero Trust Free before provisioning. Enable email one-time PIN in Zero Trust. Configure one self-hosted Access application for the Worker hostname at `/app`, `/api`, and `/api/*`. Select **One-time PIN** as the application's only login method. Allow the two parents' exact email addresses and leave the landing page at `/` public. Keep the Access cookie path setting disabled so the same session covers the app and API. [Cloudflare Zero Trust setup](https://developers.cloudflare.com/cloudflare-one/setup/) · [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) · [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
 
 Use a dedicated hosted D1 database and apply the migrations in `db/migrations`. Create two active parent memberships for the same household using stable member IDs and identity IDs of the form `access:<lowercase email>`. Keep those email addresses in Cloudflare and D1.
 
-Set `MASROUFNA_D1_ID`, `MASROUFNA_ACCESS_ISSUER` (the HTTPS Access team domain), and `MASROUFNA_ACCESS_AUDIENCE` (the application's AUD tag) together in the deployment shell. Deploy with `npx.cmd cf deploy` on Windows, or `npx cf deploy` elsewhere. The configuration disables preview URLs. [Worker deployment](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) · [Access audience and identity validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+Use Node.js 24.22 or a later 24.x LTS release for the Cloudflare CLI. Set `MASROUFNA_D1_ID`, `MASROUFNA_ACCESS_ISSUER` (the HTTPS Access team domain), and `MASROUFNA_ACCESS_AUDIENCE` (the application's AUD tag) together in the deployment shell. Deploy with `npm.cmd run deploy` on Windows, or `npm run deploy` elsewhere. Deployment requires all three settings and disables preview URLs. [Worker deployment](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) · [Access audience and identity validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 
-See [Masroufna data recovery](docs/recovery.md) for keeping a private export and testing a restore.
+Use sample records until both parents have verified separate sign-in on their phones, an unapproved address is denied, and a hosted export has been restored into a separate database. See [Masroufna data recovery](docs/recovery.md).
 
 ## Verify
 

@@ -1,4 +1,4 @@
-import { hostedAppPath, type Session } from "../shared/expenses.ts";
+import { isHostedAppPath, type Session } from "../shared/expenses.ts";
 import { accessIdentity } from "./access-identity.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
 import { expenseResponse, type Env, json, problem } from "./http.ts";
@@ -8,7 +8,7 @@ type HostedEnv = Env & { DB?: D1Database; ACCESS_ISSUER?: string; ACCESS_AUDIENC
 export default {
   async fetch(request: Request, env: HostedEnv): Promise<Response> {
     const url = new URL(request.url);
-    const appPage = url.pathname === hostedAppPath || url.pathname === `${hostedAppPath}/`;
+    const appPage = isHostedAppPath(url.pathname);
     const apiRoute = url.pathname === "/api" || url.pathname.startsWith("/api/");
     if (!appPage && !apiRoute) return env.ASSETS.fetch(request);
 

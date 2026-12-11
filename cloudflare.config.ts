@@ -16,7 +16,7 @@ const hosting = d1Id && issuer && audience ? {
 
 export default defineConfig({
   worker: {
-    name: "masroufna",
+    name: d1Id ? "masroufna" : "masroufna-local",
     entrypoint: "server/index.ts",
     compatibilityDate: "2026-11-01",
     workersDev: !!d1Id,

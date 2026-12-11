@@ -5,15 +5,21 @@ export class ApiError extends Error {
 }
 
 export const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
+export const hostedSessionExpired = "masroufna-session-expired";
 
 async function request<T>(path: string, body?: object, method: "POST" | "PATCH" = "POST"): Promise<T> {
-  const response = await fetch(path, body === undefined ? undefined : {
-    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new ApiError(data && typeof data === "object" && "error" in data ? data.error : "request");
+  const headers = new Headers({ Accept: "application/json", "X-Requested-With": "XMLHttpRequest" });
+  if (body !== undefined) headers.set("Content-Type", "application/json");
+  const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: JSON.stringify(body) });
+  if (response.status === 401) {
+    if (!import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
+    throw new ApiError("sign-in");
   }
+  const data = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : null;
+  if (!response.ok) {
+    throw new ApiError(data && typeof data === "object" && "error" in data ? data.error : response.status === 403 ? "forbidden" : "unavailable");
+  }
+  if (data === null) throw new ApiError("unavailable");
   return data as T;
 }
 

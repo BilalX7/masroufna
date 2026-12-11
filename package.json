@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1 --strictPort",
     "db:local": "wrangler d1 migrations apply DB --local --config wrangler.local.json --persist-to .wrangler/state/v3 && wrangler d1 execute DB --local --config wrangler.local.json --persist-to .wrangler/state/v3 --file db/local-parents.sql",
     "build": "vite build",
+    "deploy": "node scripts/deploy.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/household-expenses.test.ts"
   },
