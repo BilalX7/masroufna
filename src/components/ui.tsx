@@ -11,6 +11,7 @@ const buttonVariants = cva(
         default: "bg-primary text-primary-foreground hover:bg-primary/90",
         outline: "border border-current/25 hover:bg-current/5",
         ghost: "hover:bg-current/5",
+        destructive: "bg-destructive text-white hover:bg-destructive/90",
       },
     },
     defaultVariants: { variant: "default" },
@@ -34,4 +35,8 @@ export function Input({ className, type, ...props }: ComponentProps<"input">) {
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
   return <select data-slot="native-select" className={cn(controlClass, className)} {...props} />;
+}
+
+export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
+  return <textarea data-slot="textarea" className={cn(controlClass, className)} {...props} />;
 }

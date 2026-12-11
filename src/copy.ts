@@ -16,6 +16,12 @@ export const copy = {
     details: "Expense details", previousMonth: "Previous month", nextMonth: "Next month", original: "Original amount",
     editExpense: "Correct expense", saveCorrection: "Save correction", cancel: "Cancel",
     correctionHistory: "Correction history", previousValues: "Previous values", none: "None",
+    voidExpense: "Void expense", voidConfirm: "Void this expense?",
+    voidEffect: "This removes the payment from spending totals and keeps the expense in your records.",
+    voidReason: "Reason for voiding", voidedExpense: "Voided expense",
+    voidedBy: "Voided by", voidedAt: "Voided on", voidedExpenses: "Voided expenses",
+    noActiveExpenses: "No active expenses this month.",
+    voidConflict: "This expense has changed. Close this dialog to see its current details.",
   },
   ar: {
     app: "مصروفنا", language: "English", landingTitle: "مصاريف البيت",
@@ -32,6 +38,12 @@ export const copy = {
     details: "تفاصيل المصروف", previousMonth: "الشهر السابق", nextMonth: "الشهر التالي", original: "المبلغ الأصلي",
     editExpense: "تصحيح المصروف", saveCorrection: "حفظ التصحيح", cancel: "إلغاء",
     correctionHistory: "سجلّ التصحيحات", previousValues: "القيم السابقة", none: "لا يوجد",
+    voidExpense: "إبطال المصروف", voidConfirm: "إبطال هيدا المصروف؟",
+    voidEffect: "بعد الإبطال، ما بينحسب الدفع ضمن المصروف، وبيضلّ سجلّ المصروف محفوظ.",
+    voidReason: "سبب الإبطال", voidedExpense: "مصروف مُبطل",
+    voidedBy: "أبطل المصروف", voidedAt: "تاريخ الإبطال", voidedExpenses: "المصاريف المُبطلة",
+    noActiveExpenses: "ما في مصاريف فعّالة بهالشهر.",
+    voidConflict: "تعدّل هيدا المصروف. سكّر النافذة لتشوف تفاصيله الحالية.",
   },
 };
 
@@ -56,6 +68,8 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
     en: "This expense was updated while you were editing. Cancel and reopen the correction to see the latest values.",
     ar: "تعدّل هذا المصروف خلال التصحيح. اضغط إلغاء وافتح التصحيح من جديد لعرض القيم الأحدث.",
   },
+  "void-reason": { en: "Enter a reason for voiding this expense.", ar: "أدخل سبب إبطال هيدا المصروف." },
+  voided: { en: "This expense has already been voided.", ar: "هيدا المصروف مبطل من قبل." },
 };
 
 export function errorMessage(code: unknown, lang: Language) {
@@ -83,6 +97,12 @@ export function readableDate(value: string, lang: Language, month = false) {
 export function readableBillingMonths({ from, through }: BillingMonths, lang: Language) {
   const start = readableDate(from, lang, true);
   return from === through ? start : `${start} – ${readableDate(through, lang, true)}`;
+}
+
+export function readableDateTime(value: string, lang: Language) {
+  return new Intl.DateTimeFormat(lang === "ar" ? "ar-LB" : "en-LB", {
+    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Beirut",
+  }).format(new Date(value));
 }
 
 export function adjacentMonth(value: string, offset: number) {

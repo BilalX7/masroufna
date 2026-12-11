@@ -1,10 +1,24 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { categories, firstMonth, isMonth, lastMonth, type Language, type MonthReview } from "../shared/expenses.ts";
+import { categories, firstMonth, isMonth, lastMonth, type Expense, type Language, type MonthReview } from "../shared/expenses.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
+
+function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Language; onOpen: (id: string) => void }) {
+  return <ul className="page-card divide-y divide-border">
+    {entries.map(({ id, category, payment }) => <li key={id}>
+      <button onClick={() => onOpen(id)} className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-start hover:bg-muted/40">
+        <span className="grid min-w-0 gap-0.5">
+          <strong>{categories[category][lang]}</strong>
+          <small className="text-muted-foreground">{readableDate(payment.paidOn, lang)} · {parentName(payment.payer, lang)}</small>
+        </span>
+        <Amount value={payment.originalAmount} currency={payment.currency} lang={lang} minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="text-end font-semibold" />
+      </button>
+    </li>)}
+  </ul>;
+}
 
 function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string; onOpen: (id: string) => void }) {
   const t = copy[lang];
@@ -55,16 +69,13 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
     <section aria-labelledby="recent-expenses">
       <h2 id="recent-expenses" className="mb-2 font-semibold">{t.recentExpenses}</h2>
       {review.expenses.length === 0
-        ? <div className="page-card flex items-center gap-3 p-5 text-muted-foreground"><CalendarDays className="shrink-0" size={20} aria-hidden /><p>{t.empty}</p></div>
-        : <ul className="page-card divide-y divide-border">
-          {review.expenses.map(entry => <li key={entry.id}>
-            <button onClick={() => onOpen(entry.id)} className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-start hover:bg-muted/40">
-              <span className="grid min-w-0 gap-0.5"><strong>{categories[entry.category][lang]}</strong><small className="text-muted-foreground">{readableDate(entry.payment.paidOn, lang)} · {parentName(entry.payment.payer, lang)}</small></span>
-              <Amount value={entry.payment.originalAmount} currency={entry.payment.currency} lang={lang} minimumFractionDigits={entry.payment.currency === "USD" ? 2 : 0} className="text-end font-semibold" />
-            </button>
-          </li>)}
-        </ul>}
+        ? <div className="page-card flex items-center gap-3 p-5 text-muted-foreground"><CalendarDays className="shrink-0" size={20} aria-hidden /><p>{review.voidedExpenses.length ? t.noActiveExpenses : t.empty}</p></div>
+        : <ExpenseList entries={review.expenses} lang={lang} onOpen={onOpen} />}
     </section>
+    {review.voidedExpenses.length > 0 && <details>
+      <summary className="mb-2 cursor-pointer py-2 font-semibold text-muted-foreground">{t.voidedExpenses}</summary>
+      <ExpenseList entries={review.voidedExpenses} lang={lang} onOpen={onOpen} />
+    </details>}
   </div>;
 }
 

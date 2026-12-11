@@ -1,4 +1,4 @@
-import { categories, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type MonthReview, type Parent } from "../shared/expenses.ts";
+import { categories, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseVoid, type MonthReview, type Parent } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
@@ -30,17 +30,24 @@ type ExpenseRow = {
   originalAmount: string;
   currency: Currency;
   rate: string | null;
+  voided: string | null;
 };
 
 const expenseDetails = `
   SELECT e.id, e.revision, e.category, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
     r.id AS recorderId, r.name AS recorderName, r.name_ar AS recorderNameAr,
     p.id AS paymentId, p.paid_on AS paidOn, p.original_amount AS originalAmount, p.currency, p.rate,
-    a.id AS payerId, a.name AS payerName, a.name_ar AS payerNameAr
+    a.id AS payerId, a.name AS payerName, a.name_ar AS payerNameAr,
+    CASE WHEN v.expense_id IS NOT NULL THEN json_object(
+      'voidedBy', json_object('id', m.id, 'name', m.name, 'nameAr', m.name_ar),
+      'voidedAt', v.voided_at, 'reason', v.reason
+    ) END AS voided
   FROM expenses e
   JOIN payments p ON p.expense_id = e.id
   JOIN household_members r ON r.id = e.recorder_id
-  JOIN household_members a ON a.id = p.payer_id`;
+  JOIN household_members a ON a.id = p.payer_id
+  LEFT JOIN expense_voids v ON v.expense_id = e.id
+  LEFT JOIN household_members m ON m.id = v.voided_by`;
 
 function asExpense(row: ExpenseRow): Expense {
   return {
@@ -49,6 +56,7 @@ function asExpense(row: ExpenseRow): Expense {
     category: row.category,
     recorder: { id: row.recorderId, name: row.recorderName, nameAr: row.recorderNameAr },
     billingMonths: row.billingFrom && row.billingThrough ? { from: row.billingFrom, through: row.billingThrough } : null,
+    voided: row.voided ? JSON.parse(row.voided) as ExpenseVoid : null,
     payment: {
       id: row.paymentId,
       payer: { id: row.payerId, name: row.payerName, nameAr: row.payerNameAr },
@@ -101,6 +109,14 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
     previous.billingMonths = billingMonths;
   }
   return previous;
+}
+
+function requireCurrentRevision(input: unknown, current: Expense): number {
+  if (current.voided) throw new ExpenseError("voided", 409);
+  const revision = input && typeof input === "object" && "revision" in input ? input.revision : undefined;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new ExpenseError("request");
+  if (revision !== current.revision) throw new ExpenseError("conflict", 409);
+  return revision;
 }
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
@@ -164,9 +180,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const actor = await requireParent();
       const current = await getExpense(actor.householdId, id);
       const next = validateExpense(input);
-      const revision = input && typeof input === "object" && "revision" in input ? input.revision : undefined;
-      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new ExpenseError("request");
-      if (revision !== current.revision) throw new ExpenseError("conflict", 409);
+      const revision = requireCurrentRevision(input, current);
       if (current.payment.payer.id !== next.payerId) await requirePayer(actor.householdId, next.payerId);
       const previousValues = previousValuesOfCorrection(current, next);
       if (Object.keys(previousValues).length === 0) return current;
@@ -176,7 +190,8 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const [history, , , updated] = await db.batch<ExpenseRow>([
         db.prepare(`INSERT INTO expense_corrections (id, expense_id, revision, corrected_by, corrected_at, previous_values)
           SELECT ?, id, revision + 1, ?, ?, ? FROM expenses
-          WHERE id = ? AND household_id = ? AND revision = ?`).bind(correctionId, actor.id, new Date().toISOString(),
+          WHERE id = ? AND household_id = ? AND revision = ?
+            AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)`).bind(correctionId, actor.id, new Date().toISOString(),
           JSON.stringify(previousValues), id, actor.householdId, revision),
         db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, revision = revision + 1
           WHERE id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
@@ -189,6 +204,23 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       if (history.meta.changes === 0) throw new ExpenseError("conflict", 409);
       return asExpense(updated.results[0]);
     },
+    async void(id: string, input: unknown): Promise<Expense> {
+      const { householdId, ...parent } = await requireParent();
+      const current = await getExpense(householdId, id);
+      const revision = requireCurrentRevision(input, current);
+      const providedReason = input && typeof input === "object" && "reason" in input ? input.reason : undefined;
+      const reason = typeof providedReason === "string" ? providedReason.trim() : "";
+      if (!reason) throw new ExpenseError("void-reason");
+      const voidedAt = new Date().toISOString();
+
+      const result = await db.prepare(`INSERT INTO expense_voids (expense_id, voided_by, voided_at, reason)
+        SELECT id, ?, ?, ? FROM expenses
+        WHERE id = ? AND household_id = ? AND revision = ?
+        ON CONFLICT (expense_id) DO NOTHING`)
+        .bind(parent.id, voidedAt, reason, id, householdId, revision).run();
+      if (result.meta.changes === 0) throw new ExpenseError("conflict", 409);
+      return { ...current, voided: { voidedBy: parent, voidedAt, reason } };
+    },
     async reviewMonth(month: unknown): Promise<MonthReview> {
       const actor = await requireParent();
       if (!isMonth(month)) throw new ExpenseError("month");
@@ -196,9 +228,17 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         WHERE e.household_id = ? AND p.paid_on BETWEEN ? AND ?
         ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC`)
         .bind(actor.householdId, `${month}-01`, `${month}-31`).all<ExpenseRow>();
-      const expenses = results.map(asExpense);
+      const expenses: Expense[] = [];
+      const voidedExpenses: Expense[] = [];
       const paymentsByCategory = new Map<Category, Expense["payment"][]>();
-      for (const { category, payment } of expenses) {
+      for (const row of results) {
+        const expense = asExpense(row);
+        if (expense.voided) {
+          voidedExpenses.push(expense);
+          continue;
+        }
+        expenses.push(expense);
+        const { category, payment } = expense;
         const payments = paymentsByCategory.get(category) ?? [];
         payments.push(payment);
         paymentsByCategory.set(category, payments);
@@ -206,7 +246,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const byCategory = Array.from(paymentsByCategory, ([category, payments]) => ({
         category, convertedTotal: sumPayments(payments).convertedTotal,
       })).sort((left, right) => compareAmounts(right.convertedTotal, left.convertedTotal));
-      return { ...sumPayments(expenses.map(expense => expense.payment)), byCategory, expenses };
+      return { ...sumPayments(expenses.map(expense => expense.payment)), byCategory, expenses, voidedExpenses };
     },
   };
 }

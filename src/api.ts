@@ -1,4 +1,4 @@
-import type { CorrectionInput, Expense, ExpenseDetails, ExpenseInput, MonthReview, Session } from "../shared/expenses.ts";
+import type { CorrectionInput, Expense, ExpenseDetails, ExpenseInput, MonthReview, Session, VoidInput } from "../shared/expenses.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -24,5 +24,6 @@ export const api = {
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
+  voidExpense: (id: string, input: VoidInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}/void`, input),
   reviewMonth: (month: string) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`),
 };

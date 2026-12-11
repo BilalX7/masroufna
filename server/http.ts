@@ -42,6 +42,11 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
       return json(await domain.correct(expenseId, await jsonBody(request)));
     }
+    const voidExpenseId = /^\/api\/expenses\/([0-9a-f-]{36})\/void$/i.exec(url.pathname)?.[1];
+    if (voidExpenseId && request.method === "POST") {
+      if (!sameOrigin(request, url)) return problem("forbidden", 403);
+      return json(await domain.void(voidExpenseId, await jsonBody(request)));
+    }
     return problem("not-found", 404);
   } catch (error) {
     return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);

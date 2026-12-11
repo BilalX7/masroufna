@@ -27,12 +27,15 @@ export type Language = "en" | "ar";
 export type Parent = { id: string; name: string; nameAr: string };
 export type BillingMonths = { from: string; through: string };
 
+export type ExpenseVoid = { voidedBy: Parent; voidedAt: string; reason: string };
+
 export type Expense = {
   id: string;
   revision: number;
   category: Category;
   recorder: Parent;
   billingMonths: BillingMonths | null;
+  voided: ExpenseVoid | null;
   payment: {
     id: string;
     payer: Parent;
@@ -65,6 +68,7 @@ export type MonthReview = {
   originalTotals: Record<Currency, string>;
   byCategory: { category: Category; convertedTotal: string }[];
   expenses: Expense[];
+  voidedExpenses: Expense[];
 };
 
 export type ExpenseInput = {
@@ -79,6 +83,7 @@ export type ExpenseInput = {
 };
 
 export type CorrectionInput = ExpenseInput & { revision: number };
+export type VoidInput = { revision: number; reason: string };
 
 export type Session = {
   parent: Parent | null;
@@ -87,4 +92,5 @@ export type Session = {
 };
 
 export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
-  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "month" | "request" | "unavailable" | "conflict";
+  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "month" | "request" | "unavailable" | "conflict" |
+  "void-reason" | "voided";

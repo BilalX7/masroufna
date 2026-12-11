@@ -1,13 +1,10 @@
 import { categories, type Correction, type Language } from "../shared/expenses.ts";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
-import { copy, parentName, readableBillingMonths, readableDate } from "./copy.ts";
+import { copy, parentName, readableBillingMonths, readableDate, readableDateTime } from "./copy.ts";
 
 export function CorrectionHistory({ corrections, lang }: { corrections: Correction[]; lang: Language }) {
   if (corrections.length === 0) return null;
   const t = copy[lang];
-  const dateTime = new Intl.DateTimeFormat(lang === "ar" ? "ar-LB" : "en-LB", {
-    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Beirut",
-  });
   return <details className="mt-4 rounded-xl border border-border px-4">
     <summary className="cursor-pointer py-3 font-semibold">{t.correctionHistory}</summary>
     <ol className="divide-y divide-border border-t border-border">
@@ -24,7 +21,7 @@ export function CorrectionHistory({ corrections, lang }: { corrections: Correcti
         return <li key={id} className="py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p className="font-semibold">{parentName(correctedBy, lang)}</p>
-            <time dateTime={correctedAt} className="text-sm text-muted-foreground">{dateTime.format(new Date(correctedAt))}</time>
+            <time dateTime={correctedAt} className="text-sm text-muted-foreground">{readableDateTime(correctedAt, lang)}</time>
           </div>
           <p className="mt-2 text-sm font-semibold">{t.previousValues}</p>
           <dl className="mt-1 grid gap-1 text-sm">

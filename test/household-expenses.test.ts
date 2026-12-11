@@ -72,6 +72,7 @@ test("signed-out visitors, unapproved identities, and a child cannot access hous
     const service = householdExpenses(db, identity);
     await assert.rejects(service.record(input), { status });
     await assert.rejects(service.correct(recorded.id, { ...input, amount: "25", revision: recorded.revision }), { status });
+    await assert.rejects(service.void(recorded.id, { revision: recorded.revision, reason: "Duplicate" }), { status });
     await assert.rejects(service.lookup(recorded.id), { status });
     await assert.rejects(service.reviewMonth("2026-11"), { status });
   }
@@ -161,6 +162,91 @@ test("simultaneous Corrections do not overwrite each other, and unchanged values
   assert.equal(latest.revision, current.revision);
   assert.equal(latest.corrections.length, 1);
   assert.deepEqual(latest.corrections[0].previousValues, { original: { amount: "20", currency: "USD" } });
+});
+
+test("the other parent can Void a duplicate and reopen it without counting it in spending", async t => {
+  const db = await testHousehold(t);
+  const mom = householdExpenses(db, "local-mom");
+  const dad = householdExpenses(db, "local-dad");
+  const input = {
+    category: "electricity", payerId: "dad", paidOn: "2026-11-22", currency: "LBP", amount: "900000",
+    rate: "90000", billingFrom: "2026-01", billingThrough: "2026-03",
+  };
+  const valid = await mom.record(input);
+  const duplicate = await mom.record(input);
+  const groceries = await dad.record({ category: "groceries", payerId: "mom", paidOn: "2026-11-18", currency: "USD", amount: "20" });
+  assert.equal((await mom.reviewMonth("2026-11")).convertedTotal, "40.00");
+
+  const beforeVoid = Date.now();
+  await dad.void(duplicate.id, { revision: duplicate.revision, reason: "  Recorded the EDL payment twice.  " });
+  const retained = await mom.lookup(duplicate.id);
+  assert.deepEqual(retained.payment, duplicate.payment);
+  assert.deepEqual(retained.billingMonths, duplicate.billingMonths);
+  assert.equal(retained.recorder.id, "mom");
+  assert.equal(retained.voided?.reason, "Recorded the EDL payment twice.");
+  assert.equal(retained.voided?.voidedBy.id, "dad");
+  assert.ok(Date.parse(retained.voided?.voidedAt ?? "") >= beforeVoid);
+
+  const november = await mom.reviewMonth("2026-11");
+  assert.equal(november.convertedTotal, "30.00");
+  assert.deepEqual(november.originalTotals, { USD: "20.00", LBP: "900000" });
+  assert.deepEqual(november.byCategory, [
+    { category: "groceries", convertedTotal: "20.00" },
+    { category: "electricity", convertedTotal: "10.00" },
+  ]);
+  assert.deepEqual(november.expenses.map(expense => expense.id), [valid.id, groceries.id]);
+  assert.deepEqual(november.voidedExpenses.map(expense => expense.id), [duplicate.id]);
+});
+
+test("Void requires a reason and a current revision and preserves prior Corrections", async t => {
+  const db = await testHousehold(t);
+  const mom = householdExpenses(db, "local-mom");
+  const dad = householdExpenses(db, "local-dad");
+  const input = { category: "groceries", payerId: "mom", paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  const recorded = await mom.record(input);
+  await assert.rejects(mom.void(recorded.id, { revision: recorded.revision, reason: " \n " }), { code: "void-reason" });
+  assert.equal((await dad.lookup(recorded.id)).voided, null);
+  assert.equal((await dad.reviewMonth("2026-11")).convertedTotal, "20.00");
+
+  const corrected = await dad.correct(recorded.id, { ...input, revision: recorded.revision, amount: "25" });
+  await assert.rejects(mom.void(recorded.id, { revision: recorded.revision, reason: "Mistaken entry" }), { code: "conflict" });
+  assert.equal((await dad.reviewMonth("2026-11")).convertedTotal, "25.00");
+  await mom.void(recorded.id, { revision: corrected.revision, reason: "Mistaken entry" });
+  await assert.rejects(dad.void(recorded.id, { revision: corrected.revision, reason: "Another reason" }), { code: "voided" });
+  await assert.rejects(dad.correct(recorded.id, { ...input, revision: corrected.revision }), { code: "voided" });
+  const retained = await dad.lookup(recorded.id);
+  assert.equal(retained.voided?.reason, "Mistaken entry");
+  assert.equal(retained.voided?.voidedBy.id, "mom");
+  assert.equal(retained.payment.originalAmount, "25");
+  assert.deepEqual(retained.corrections[0].previousValues, { original: { amount: "20", currency: "USD" } });
+  const month = await dad.reviewMonth("2026-11");
+  assert.equal(month.convertedTotal, "0.00");
+  assert.deepEqual(month.originalTotals, { USD: "0.00", LBP: "0" });
+  assert.deepEqual(month.byCategory, []);
+});
+
+test("a simultaneous Void and Correction cannot both change the same revision", async t => {
+  const db = await testHousehold(t);
+  const mom = householdExpenses(db, "local-mom");
+  const dad = householdExpenses(db, "local-dad");
+  const input = { category: "groceries", payerId: "mom", paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  const recorded = await mom.record(input);
+  const edits = await Promise.allSettled([
+    mom.void(recorded.id, { revision: recorded.revision, reason: "Duplicate" }),
+    dad.correct(recorded.id, { ...input, revision: recorded.revision, amount: "25" }),
+  ]);
+  assert.equal(edits.filter(edit => edit.status === "fulfilled").length, 1);
+  const retained = await dad.lookup(recorded.id);
+  const month = await mom.reviewMonth("2026-11");
+  if (retained.voided) {
+    assert.equal(retained.payment.originalAmount, "20");
+    assert.deepEqual(retained.corrections, []);
+    assert.equal(month.convertedTotal, "0.00");
+  } else {
+    assert.equal(retained.payment.originalAmount, "25");
+    assert.equal(retained.corrections.length, 1);
+    assert.equal(month.convertedTotal, "25.00");
+  }
 });
 
 test("invalid expenses leave the parent’s payment month unchanged", async t => {

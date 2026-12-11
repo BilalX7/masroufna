@@ -3,12 +3,13 @@ import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { categories, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { api, failureCode } from "./api.ts";
-import { copy, dateToday, errorMessage, parentName, readableBillingMonths, readableDate } from "./copy.ts";
+import { copy, dateToday, errorMessage, parentName, readableBillingMonths, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
+import { VoidExpenseAction } from "./VoidExpenseAction.tsx";
 
 type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; id: string };
 
@@ -54,12 +55,18 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
 function useExpenseDetails(id: string) {
   const [entry, setEntry] = useState<ExpenseDetailsData | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     api.lookup(id).then(value => { if (live) setEntry(value); }, failure => { if (live) setError(failureCode(failure)); });
     return () => { live = false; };
-  }, [id]);
-  return { entry, error };
+  }, [id, attempt]);
+  function refresh() {
+    setEntry(null);
+    setError(null);
+    setAttempt(previous => previous + 1);
+  }
+  return { entry, error, setEntry, refresh };
 }
 
 function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
@@ -68,19 +75,20 @@ function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
 }) {
   const t = copy[lang];
   const { entry, error } = useExpenseDetails(id);
-  if (entry) return <ExpenseForm lang={lang} parent={parent} parents={parents} expense={entry} onSaved={onSaved} onBack={onBack} />;
+  if (entry && !entry.voided) return <ExpenseForm lang={lang} parent={parent} parents={parents} expense={entry} onSaved={onSaved} onBack={onBack} />;
+  const failure = entry?.voided ? "voided" : error;
   return <div className="page-card grid gap-3 p-5">
-    {error != null ? <p role="alert">{errorMessage(error, lang)}</p> : <p role="status">{t.loading}</p>}
+    {failure != null ? <p role="alert">{errorMessage(failure, lang)}</p> : <p role="status">{t.loading}</p>}
     <Button variant="outline" className="justify-self-start" onClick={onBack}>{t.cancel}</Button>
   </div>;
 }
 
 function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEdit: () => void }) {
   const t = copy[lang];
-  const { entry, error } = useExpenseDetails(id);
+  const { entry, error, setEntry, refresh } = useExpenseDetails(id);
   if (error != null) return <p role="alert">{errorMessage(error, lang)}</p>;
   if (!entry) return <p role="status">{t.loading}</p>;
-  const { payment, billingMonths } = entry;
+  const { payment, billingMonths, voided } = entry;
   const fields = [
     { label: t.category, value: categories[entry.category][lang] },
     { label: t.date, value: readableDate(payment.paidOn, lang) },
@@ -91,8 +99,19 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <h1 id="details-title" className="text-3xl font-bold">{t.details}</h1>
-      <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
+      {!voided && <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
+        <VoidExpenseAction expense={entry} lang={lang} onVoided={updated => setEntry({ ...entry, ...updated })} onRefresh={refresh} />
+      </div>}
     </div>
+    {voided && <section aria-labelledby="voided-title" className="mb-4 rounded-xl border border-destructive/30 bg-red-50 px-4 py-3">
+      <h2 id="voided-title" role="status" className="font-bold text-destructive">{t.voidedExpense}</h2>
+      <dl className="mt-2 grid gap-1 text-sm">
+        <div className="flex flex-wrap justify-between gap-x-3"><dt className="font-semibold">{t.voidedBy}</dt><dd>{parentName(voided.voidedBy, lang)}</dd></div>
+        <div className="flex flex-wrap justify-between gap-x-3"><dt className="font-semibold">{t.voidedAt}</dt><dd><time dateTime={voided.voidedAt}>{readableDateTime(voided.voidedAt, lang)}</time></dd></div>
+        <div className="mt-1 border-t border-destructive/20 pt-2"><dt className="font-semibold">{t.voidReason}</dt><dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{voided.reason}</dd></div>
+      </dl>
+    </section>}
     <dl className="money-entry grid gap-3">
       <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="font-bold"><Amount value={payment.originalAmount} currency={payment.currency} lang={lang} className={payment.originalAmount.length > 11 ? "text-base" : "text-3xl"} /></dd></div>
       {payment.rate && <>

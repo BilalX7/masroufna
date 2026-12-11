@@ -16,7 +16,9 @@ On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Op
 
 Open any entry to correct it. Expense details show the original Recorder and a Correction history with the previous values, editor, and time. If you correct the Payment Date, the dashboard counts it in the corrected month.
 
-The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup and voids are separate tickets.
+For a duplicate or mistaken entry, choose **Void expense**, enter a reason, and confirm. Open **Voided expenses** in the same month to review the retained record and see who voided it and why. The dashboard totals use active Payments.
+
+The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup is a separate ticket.
 
 ## Verify
 
