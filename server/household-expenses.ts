@@ -173,7 +173,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
 
       // Only the batch that appends a Correction for this revision can update its Expense and Payment.
       const correctionId = crypto.randomUUID();
-      const [history] = await db.batch([
+      const [history, , , updated] = await db.batch<ExpenseRow>([
         db.prepare(`INSERT INTO expense_corrections (id, expense_id, revision, corrected_by, corrected_at, previous_values)
           SELECT ?, id, revision + 1, ?, ?, ? FROM expenses
           WHERE id = ? AND household_id = ? AND revision = ?`).bind(correctionId, actor.id, new Date().toISOString(),
@@ -184,9 +184,10 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         db.prepare(`UPDATE payments SET payer_id = ?, paid_on = ?, original_amount = ?, currency = ?, rate = ?
           WHERE expense_id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
           .bind(next.payerId, next.paidOn, next.amount, next.currency, next.rate, correctionId),
+        db.prepare(`${expenseDetails} WHERE e.id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`).bind(correctionId),
       ]);
       if (history.meta.changes === 0) throw new ExpenseError("conflict", 409);
-      return getExpense(actor.householdId, id);
+      return asExpense(updated.results[0]);
     },
     async reviewMonth(month: unknown): Promise<MonthReview> {
       const actor = await requireParent();

@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
-import { categories, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Session } from "../shared/expenses.ts";
-import { maxPaymentRateDecimals } from "../shared/money.ts";
+import { categories, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { api, failureCode } from "./api.ts";
-import { copy, dateToday, errorMessage, numberText, parentName, readableBillingMonths, readableDate } from "./copy.ts";
+import { copy, dateToday, errorMessage, parentName, readableBillingMonths, readableDate } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
-import { Amount } from "./components/Amount.tsx";
+import { Amount, PaymentRate } from "./components/Amount.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 
-type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; expense: Expense };
+type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; id: string };
 
 function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
   return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
@@ -52,8 +51,7 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
   </div>;
 }
 
-function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEdit: (expense: Expense) => void }) {
-  const t = copy[lang];
+function useExpenseDetails(id: string) {
   const [entry, setEntry] = useState<ExpenseDetailsData | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
@@ -61,6 +59,25 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
     api.lookup(id).then(value => { if (live) setEntry(value); }, failure => { if (live) setError(failureCode(failure)); });
     return () => { live = false; };
   }, [id]);
+  return { entry, error };
+}
+
+function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
+  id: string; lang: Language; parent: Parent; parents: Parent[];
+  onSaved: (expense: Expense) => void; onBack: () => void;
+}) {
+  const t = copy[lang];
+  const { entry, error } = useExpenseDetails(id);
+  if (entry) return <ExpenseForm lang={lang} parent={parent} parents={parents} expense={entry} onSaved={onSaved} onBack={onBack} />;
+  return <div className="page-card grid gap-3 p-5">
+    {error != null ? <p role="alert">{errorMessage(error, lang)}</p> : <p role="status">{t.loading}</p>}
+    <Button variant="outline" className="justify-self-start" onClick={onBack}>{t.cancel}</Button>
+  </div>;
+}
+
+function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEdit: () => void }) {
+  const t = copy[lang];
+  const { entry, error } = useExpenseDetails(id);
   if (error != null) return <p role="alert">{errorMessage(error, lang)}</p>;
   if (!entry) return <p role="status">{t.loading}</p>;
   const { payment, billingMonths } = entry;
@@ -74,12 +91,12 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <h1 id="details-title" className="text-3xl font-bold">{t.details}</h1>
-      <Button variant="outline" onClick={() => onEdit(entry)}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
+      <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
     </div>
     <dl className="money-entry grid gap-3">
       <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="font-bold"><Amount value={payment.originalAmount} currency={payment.currency} lang={lang} className={payment.originalAmount.length > 11 ? "text-base" : "text-3xl"} /></dd></div>
       {payment.rate && <>
-        <div><dt className="text-sm">{t.rate}</dt><dd><bdi dir="ltr" className="numerals">{numberText(payment.rate, lang, { maximumFractionDigits: maxPaymentRateDecimals })}</bdi></dd></div>
+        <div><dt className="text-sm">{t.rate}</dt><dd><PaymentRate value={payment.rate} lang={lang} /></dd></div>
         <div><dt className="text-sm">{t.usdEquivalent}</dt><dd><Amount value={payment.usdEquivalent} currency="USD" lang={lang} minimumFractionDigits={2} className="font-semibold" /></dd></div>
       </>}
     </dl>
@@ -148,9 +165,9 @@ export function App() {
       {(screen.type === "form" || screen.type === "detail") && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
       {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={openExpense} />}
       {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} onSaved={showSavedExpense} onBack={toMonth} />}
-      {screen.type === "edit" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents}
-        expense={screen.expense} onSaved={showSavedExpense} onBack={() => openExpense(screen.expense.id)} />}
-      {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang} onEdit={expense => setScreen({ type: "edit", expense })} />}
+      {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
+        onSaved={showSavedExpense} onBack={() => openExpense(screen.id)} />}
+      {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang} onEdit={() => setScreen({ type: "edit", id: screen.id })} />}
     </main>
   </>;
 }
