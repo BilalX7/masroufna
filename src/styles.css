@@ -64,10 +64,113 @@ button, input, select { font: inherit; }
 .landing-action:hover { background-color: #a7eab8; }
 .date-control { min-inline-size: 0; }
 .date-control::-webkit-datetime-edit { padding: 0; }
+.expense-note:placeholder-shown { direction: inherit; }
+
+html:has(.expense-dialog[open]) { overflow: hidden; }
+.expense-dialog {
+  --background: oklch(0.982 0.008 80);
+  --foreground: oklch(0.27 0.02 250);
+  --card: oklch(0.995 0.004 80);
+  --primary: oklch(0.42 0.075 172);
+  --primary-foreground: oklch(0.985 0.008 80);
+  --primary-soft: oklch(0.93 0.03 172);
+  --muted: oklch(0.955 0.012 80);
+  --muted-foreground: oklch(0.5 0.02 240);
+  --border: oklch(0.91 0.012 80);
+  --input: oklch(0.9 0.014 80);
+  --ring: oklch(0.55 0.08 172);
+  --expense-control-shadow: 0 1px 2px oklch(0.3 0.02 200 / 0.1), 0 2px 5px oklch(0.3 0.02 200 / 0.05);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(32rem, 100% - 1.5rem);
+  max-block-size: min(92dvh, 100% - 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  box-shadow: 0 18px 40px -16px oklch(0.3 0.04 190 / 0.5);
+}
+:root[lang="ar"] .expense-dialog { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
+.expense-dialog::backdrop { background: rgb(0 0 0 / 80%); }
+.expense-dialog-body { padding: clamp(1rem, 4vw, 1.5rem); }
+.expense-dialog .expense-dialog-close {
+  min-block-size: 2rem;
+  padding: .35rem;
+  color: var(--muted-foreground);
+}
+.expense-quick-entry { background: color-mix(in oklab, var(--primary-soft) 68%, var(--background)); }
+.expense-dialog :is([data-slot="input"], .expense-category-trigger, .expense-control) {
+  border-color: var(--input);
+  border-radius: 9999px;
+  box-shadow: var(--expense-control-shadow);
+}
+.expense-dialog :is([data-slot="input"], .expense-category-trigger) { background: var(--background); }
+.expense-dialog .expense-category-trigger { min-block-size: 3rem; }
+.expense-dialog :is([data-slot="input"], .expense-category-trigger)[aria-invalid="true"],
+.expense-dialog [aria-invalid="true"] .expense-choices { border-color: var(--destructive); }
+.expense-dialog .expense-control { background: var(--card); }
+.expense-dialog .expense-control:is(button) { padding-inline: .75rem; }
+.expense-quick-entry .expense-control { font-size: .875rem; }
+.expense-quick-entry input:placeholder-shown { direction: inherit; }
+.expense-dialog button[type="submit"] { border-radius: 9999px; }
+.expense-dialog .expense-equivalence { background: var(--muted); border-radius: 9999px; color: var(--foreground); }
+.expense-dialog .numerals { font-family: "Inter", system-ui, sans-serif; }
+.expense-category-menu {
+  inline-size: max(var(--radix-select-trigger-width), min(14rem, 100vw - 1.5rem));
+  max-block-size: min(18rem, var(--radix-select-content-available-height));
+}
+.expense-category-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: .5rem;
+  background: color-mix(in oklab, currentColor 16%, transparent);
+}
+.expense-choices { border: 1px solid transparent; border-radius: 9999px; }
+.expense-choices:has([name="expense-currency"]) { border-color: var(--input); padding: .2rem; }
+.expense-choice {
+  display: grid;
+  place-items: center;
+  min-block-size: 2.65rem;
+  padding: .4rem .65rem;
+  border: 1px solid var(--input);
+  border-radius: 9999px;
+  font-size: .875rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.expense-choices:has([name="expense-currency"]) .expense-choice {
+  min-inline-size: 2.4rem;
+  border-color: transparent;
+  white-space: nowrap;
+}
+.expense-choice:hover, .expense-choices :checked + .expense-choice {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.expense-choices [name="expense-currency"]:checked + .expense-choice {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.expense-choices :focus-visible + .expense-choice { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 @media (max-width: 400px) {
   .frame { inline-size: calc(100% - 1.5rem); }
   .field-grid { gap: .75rem; }
+  .expense-quick-entry input { padding-inline: .55rem; }
+  .expense-dialog .expense-control:is(button) { padding-inline: .6rem; }
+}
+
+@media (max-width: 359px) {
+  .expense-payment-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {

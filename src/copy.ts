@@ -1,4 +1,4 @@
-import type { BillingMonths, ErrorCode, Language, Parent } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, type ErrorCode, type Language, type Parent } from "../shared/expenses.ts";
 
 export const copy = {
   en: {
@@ -11,8 +11,16 @@ export const copy = {
     spendingByCategory: "Spending by category", recentExpenses: "Recent expenses",
     amount: "Amount paid", currency: "Currency", rate: "Payment rate (LBP per USD)", usdEquivalent: "USD equivalent",
     category: "Category", chooseCategory: "Choose a category", payer: "Payer", recorder: "Recorded by",
-    date: "Payment date", billingMonths: "Billing months", optional: "Optional", from: "From", through: "Through",
-    billingHint: "Use the months the bill covers, if any.", save: "Save expense", saving: "Saving…",
+    date: "Payment date", note: "Note", optionalNote: "Note (optional)", notePlaceholder: "What was it for?",
+    save: "Save expense", saving: "Saving…",
+    close: "Close", voiceTitle: "Say it out loud", voiceExample: 'Try "I paid $25 for groceries"',
+    voiceStart: "Start microphone", voiceStop: "Stop microphone", voiceListening: "Listening…",
+    voicePrivacy: "Your browser may process audio online.", voiceInput: "Or type a sentence…", voiceUnderstand: "Understand",
+    voiceSuggestion: "Suggested details", voiceApply: "Use this", voiceChooseCurrency: "Choose the currency in the form.",
+    voiceNoSuggestion: "Try a sentence with an amount and currency, or fill in the form below.",
+    voiceUnavailable: "Speech recognition is unavailable in this browser. You can type the expense instead.",
+    voicePermission: "Microphone access is blocked. You can type the expense instead.",
+    voiceFailed: "The browser couldn’t recognize speech. Try again or type the expense.",
     details: "Expense details", previousMonth: "Previous month", nextMonth: "Next month", original: "Original amount",
     editExpense: "Correct expense", saveCorrection: "Save correction", cancel: "Cancel",
     correctionHistory: "Correction history", previousValues: "Previous values", none: "None",
@@ -33,8 +41,16 @@ export const copy = {
     spendingByCategory: "المصروف حسب الفئة", recentExpenses: "آخر المصاريف",
     amount: "المبلغ المدفوع", currency: "العملة", rate: "سعر الصرف (ليرة لكل دولار)", usdEquivalent: "المعادل بالدولار",
     category: "الفئة", chooseCategory: "اختر الفئة", payer: "دفع بواسطة", recorder: "سجّل بواسطة",
-    date: "تاريخ الدفع", billingMonths: "أشهر الفاتورة", optional: "اختياري", from: "من", through: "إلى",
-    billingHint: "أدخل الأشهر التي تغطّيها الفاتورة إذا وُجدت.", save: "حفظ المصروف", saving: "جاري الحفظ…",
+    date: "تاريخ الدفع", note: "ملاحظة", optionalNote: "ملاحظة (اختيارية)", notePlaceholder: "ع شو انصرفت؟",
+    save: "حفظ المصروف", saving: "جاري الحفظ…",
+    close: "إغلاق", voiceTitle: "قولها بصوتك", voiceExample: "جرّب: «دفعت ٣ ملايين ليرة على البنزين»",
+    voiceStart: "تشغيل الميكروفون", voiceStop: "إيقاف الميكروفون", voiceListening: "عم اسمع…",
+    voicePrivacy: "قد يعالج المتصفح الصوت عبر الإنترنت.", voiceInput: "أو اكتب جملة…", voiceUnderstand: "افهم",
+    voiceSuggestion: "تفاصيل مقترحة", voiceApply: "استخدم هالتفاصيل", voiceChooseCurrency: "اختَر العملة بالاستمارة.",
+    voiceNoSuggestion: "جرّب جملة فيها المبلغ والعملة، أو عبّي الاستمارة تحت.",
+    voiceUnavailable: "المتصفّح ما بيدعم التعرّف على الصوت. فيك تكتب المصروف.",
+    voicePermission: "الوصول للميكروفون مش مسموح. فيك تكتب المصروف.",
+    voiceFailed: "المتصفّح ما قدر يتعرّف على الصوت. جرّب مجدّدًا أو اكتب المصروف.",
     details: "تفاصيل المصروف", previousMonth: "الشهر السابق", nextMonth: "الشهر التالي", original: "المبلغ الأصلي",
     editExpense: "تصحيح المصروف", saveCorrection: "حفظ التصحيح", cancel: "إلغاء",
     correctionHistory: "سجلّ التصحيحات", previousValues: "القيم السابقة", none: "لا يوجد",
@@ -61,6 +77,7 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
   payer: { en: "Choose who paid from your household.", ar: "اختر من دفع من أفراد البيت." },
   "payment-date": { en: "Enter a valid payment date.", ar: "أدخل تاريخ دفع صحيحًا." },
   "billing-months": { en: "Enter a starting month and a valid ending month if needed.", ar: "أدخل شهر البداية وشهر نهاية صحيحًا إذا لزم الأمر." },
+  note: { en: `Keep the note to ${expenseNoteMaxLength} characters or fewer.`, ar: `اكتب ملاحظة من ${expenseNoteMaxLength} حرفًا أو أقلّ.` },
   month: { en: "Choose a valid month.", ar: "اختر شهرًا صحيحًا." },
   request: { en: "This request could not be processed.", ar: "تعذّر تنفيذ هذا الطلب." },
   unavailable: { en: "Masroufna is unavailable right now. Try again.", ar: "مصروفنا غير متاح حاليًا. حاول مرة أخرى." },
@@ -92,11 +109,6 @@ export function readableDate(value: string, lang: Language, month = false) {
   return new Intl.DateTimeFormat(lang === "ar" ? "ar-LB" : "en-LB", {
     timeZone: "UTC", year: "numeric", month: "long", ...(!month ? { day: "numeric" } : {}),
   }).format(new Date(`${month ? `${value}-01` : value}T00:00:00Z`));
-}
-
-export function readableBillingMonths({ from, through }: BillingMonths, lang: Language) {
-  const start = readableDate(from, lang, true);
-  return from === through ? start : `${start} – ${readableDate(through, lang, true)}`;
 }
 
 export function readableDateTime(value: string, lang: Language) {

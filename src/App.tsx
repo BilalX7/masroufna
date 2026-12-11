@@ -3,7 +3,7 @@ import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { api, failureCode, hostedSessionExpired } from "./api.ts";
-import { copy, dateToday, errorMessage, parentName, readableBillingMonths, readableDate, readableDateTime } from "./copy.ts";
+import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
@@ -96,13 +96,12 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
   }, [isVoided]);
   if (error != null) return <p role="alert">{errorMessage(error, lang)}</p>;
   if (!entry) return <p role="status">{t.loading}</p>;
-  const { payment, billingMonths, voided } = entry;
+  const { payment, note, voided } = entry;
   const fields = [
     { label: t.category, value: categories[entry.category][lang] },
     { label: t.date, value: readableDate(payment.paidOn, lang) },
     { label: t.payer, value: parentName(payment.payer, lang) },
     { label: t.recorder, value: parentName(entry.recorder, lang) },
-    ...(billingMonths ? [{ label: t.billingMonths, value: readableBillingMonths(billingMonths, lang) }] : []),
   ];
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -129,6 +128,10 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
     </dl>
     <dl className="mt-4 grid divide-y divide-border">
       {fields.map(field => <div key={field.label} className="flex justify-between gap-4 py-3"><dt className="text-sm text-muted-foreground">{field.label}</dt><dd className="text-end font-semibold">{field.value}</dd></div>)}
+      {note && <div className="grid gap-1 py-3">
+        <dt className="text-sm text-muted-foreground">{t.note}</dt>
+        <dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</dd>
+      </div>}
     </dl>
     <CorrectionHistory corrections={entry.corrections} lang={lang} />
   </section>;
@@ -203,8 +206,8 @@ export function App() {
     </header>
     <main className="frame py-6 sm:py-9">
       {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
-      {(screen.type === "form" || screen.type === "detail") && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
-      {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={openExpense} />}
+      {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={toMonth}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
+      {(screen.type === "month" || screen.type === "form") && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth} onAdd={() => setScreen({ type: "form" })} onOpen={openExpense} />}
       {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} onSaved={showSavedExpense} onBack={toMonth} />}
       {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
         onSaved={showSavedExpense} onBack={() => openExpense(screen.id)} />}

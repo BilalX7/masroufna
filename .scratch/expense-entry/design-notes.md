@@ -38,3 +38,19 @@ Use **IBM Plex Sans** for English and **IBM Plex Sans Arabic** for Arabic. Use R
 Self-host the webfont weights used in v1 and bundle their Open Font License. [IBM Plex typefaces and license](https://www.ibm.com/design/language/typography/typeface/) · [Official font files](https://github.com/IBM/plex)
 
 [shadcn/ui Vite setup](https://ui.shadcn.com/docs/installation/vite) · [Theming](https://ui.shadcn.com/docs/theming) · [RTL](https://ui.shadcn.com/docs/rtl)
+
+## Approved Add Expense dialog follow-up
+
+Open Add Expense over the existing monthly dashboard using the approved Lovable dialog as the visual reference. Keep the current amount-first form rules, including an editable Payment Rate and USD equivalent for LBP, a Payer choice, and optional Billing Months. The signed-in parent is the Recorder. A successful save opens the new Expense details. This follow-up covers creation. Review the Correction interface separately.
+
+Offer a microphone and typed sentence above the manual controls in Arabic and English. Use the browser’s speech recognition and disclose that the browser may process audio online. Typed and spoken text use the same local parser. Preview any recognized amount, currency, and production Category. Apply recognized details only after **Use this**, and require an explicit currency choice when applying a suggested amount without a recognized currency. Saving still takes a separate action. Typing and manual entry remain available if browser recognition fails or access is denied.
+
+## Approved optional Note follow-up
+
+Show a Lovable-style **Note (optional)** in Add Expense and a prefilled Note in Correction. Save it with the Expense and show it in Expense details when present. Either parent can edit or clear a Note through Correction, which records the previous value. The microphone and typed sentence preview suggest the amount, currency, and Category. The Note field is filled separately.
+
+Remove Billing Months inputs and their display in Expense details and Correction history. Parents can include a bill’s coverage period in a Note. Preserve structured Billing Months already stored in the database. The Payment Date still determines where the Expense counts in monthly spending.
+
+## Approved Lovable category additions
+
+Include Education, Clothing, Home & Furniture, Family & Gifts, and Savings in the category picker. Use the reference Lucide icons and colors for the matching categories. Rent uses the Rent / Housing icon and Eating out uses the Eating Out icon. Retain the existing category identifiers, including School fees, School bus, and Tutoring.

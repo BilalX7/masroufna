@@ -37,6 +37,55 @@ test("a parent can look up the other parent's USD groceries without a receipt", 
   assert.equal(found.payment.payer.id, "dad");
   assert.equal(found.recorder.id, "mom");
   assert.equal(found.billingMonths, null);
+  assert.equal(found.note, null);
+});
+
+test("parents can record Expenses in the added Categories and review their monthly totals", async t => {
+  const db = await testHousehold(t);
+  const service = householdExpenses(db, "local-mom");
+  const addedCategories = ["education", "clothing", "home", "family", "savings"];
+
+  for (const category of addedCategories) {
+    const expense = await service.record({ category, payerId: "mom", paidOn: "2026-11-18", currency: "USD", amount: "10" });
+    assert.equal(expense.category, category);
+  }
+
+  const monthly = await service.reviewMonth("2026-11");
+  assert.equal(monthly.convertedTotal, "50.00");
+  assert.deepEqual(monthly.byCategory.map(item => item.category).sort(), [...addedCategories].sort());
+});
+
+test("either parent can save, correct, and clear an optional Expense Note", async t => {
+  const db = await testHousehold(t);
+  const mom = householdExpenses(db, "local-mom");
+  const dad = householdExpenses(db, "local-dad");
+  const input = { category: "electricity", payerId: "dad", paidOn: "2026-11-23", currency: "USD", amount: "20" };
+  const original = await mom.record({ ...input, note: "  Paid at the EDL office  " });
+  assert.equal((await dad.lookup(original.id)).note, "Paid at the EDL office");
+
+  const revised = await dad.correct(original.id, { ...input, revision: original.revision, note: "فاتورة كهربا من كانون التاني لآذار" });
+  assert.equal(revised.note, "فاتورة كهربا من كانون التاني لآذار");
+  const cleared = await mom.correct(original.id, { ...input, revision: revised.revision, note: "  " });
+  assert.equal(cleared.note, null);
+  const found = await dad.lookup(original.id);
+  assert.deepEqual(found.corrections.map(item => item.previousValues), [
+    { note: "فاتورة كهربا من كانون التاني لآذار" }, { note: "Paid at the EDL office" },
+  ]);
+  assert.equal((await dad.reviewMonth("2026-11")).convertedTotal, "20.00");
+});
+
+test("a Correction preserves legacy Billing Months and a Note omitted by an older client", async t => {
+  const db = await testHousehold(t);
+  const service = householdExpenses(db, "local-mom");
+  const input = { category: "electricity", payerId: "dad", paidOn: "2026-11-23", currency: "USD", amount: "20" };
+  const legacy = await service.record({ ...input, billingFrom: "2026-01", billingThrough: "2026-03" });
+  const noted = await service.correct(legacy.id, { ...input, revision: legacy.revision, note: "EDL January–March" });
+  const corrected = await service.correct(legacy.id, { ...input, revision: noted.revision, amount: "25" });
+  assert.deepEqual(corrected.billingMonths, { from: "2026-01", through: "2026-03" });
+  assert.equal(corrected.note, "EDL January–March");
+  assert.deepEqual((await service.lookup(legacy.id)).corrections.map(item => item.previousValues), [
+    { original: { amount: "20", currency: "USD" } }, { note: null },
+  ]);
 });
 
 test("hosted requests require an Access application token and an active household parent", async t => {
@@ -189,7 +238,7 @@ test("a failed Correction leaves the Expense, Payment, and history unchanged", a
     billingFrom: "2026-01", billingThrough: "2026-03",
   };
   const original = await service.record(input);
-  const edit = { ...input, revision: original.revision, category: "other", amount: "450000" };
+  const edit = { ...input, revision: original.revision, category: "other", amount: "450000", note: "Changed at the same time" };
   await assert.rejects(service.correct(original.id, { ...edit, rate: "0" }), { code: "rate" });
 
   await db.prepare(`CREATE TRIGGER fail_payment_update BEFORE UPDATE ON payments

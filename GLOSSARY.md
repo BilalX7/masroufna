@@ -25,6 +25,9 @@ A charge from Lebanon's public electricity provider that may cover one or more b
 **Expense**:
 A household cost for goods or services, such as groceries, a doctor visit, or an **EDL Bill**.
 
+**Note**:
+Optional free text a household member records about an **Expense**.
+
 **Payer**:
 The household member who made a **Payment**.
 

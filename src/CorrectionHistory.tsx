@@ -1,22 +1,24 @@
 import { categories, type Correction, type Language } from "../shared/expenses.ts";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
-import { copy, parentName, readableBillingMonths, readableDate, readableDateTime } from "./copy.ts";
+import { copy, parentName, readableDate, readableDateTime } from "./copy.ts";
 
 export function CorrectionHistory({ corrections, lang }: { corrections: Correction[]; lang: Language }) {
-  if (corrections.length === 0) return null;
+  const visibleCorrections = corrections.filter(({ previousValues }) =>
+    Object.keys(previousValues).some(field => field !== "billingMonths"));
+  if (visibleCorrections.length === 0) return null;
   const t = copy[lang];
   return <details className="mt-4 rounded-xl border border-border px-4">
     <summary className="cursor-pointer py-3 font-semibold">{t.correctionHistory}</summary>
     <ol className="divide-y divide-border border-t border-border">
-      {corrections.map(({ id, correctedBy, correctedAt, previousValues }) => {
-        const { category, original, rate, payer, paidOn, billingMonths } = previousValues;
+      {visibleCorrections.map(({ id, correctedBy, correctedAt, previousValues }) => {
+        const { category, original, rate, payer, paidOn, note } = previousValues;
         const values = [
           { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} lang={lang} /> },
           { label: t.rate, value: rate === null ? t.none : rate && <PaymentRate value={rate} lang={lang} /> },
           { label: t.category, value: category && categories[category][lang] },
           { label: t.payer, value: payer && parentName(payer, lang) },
           { label: t.date, value: paidOn && readableDate(paidOn, lang) },
-          { label: t.billingMonths, value: billingMonths === null ? t.none : billingMonths && readableBillingMonths(billingMonths, lang) },
+          { label: t.note, value: note === null ? t.none : note && <span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span> },
         ];
         return <li key={id} className="py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -26,7 +28,7 @@ export function CorrectionHistory({ corrections, lang }: { corrections: Correcti
           <p className="mt-2 text-sm font-semibold">{t.previousValues}</p>
           <dl className="mt-1 grid gap-1 text-sm">
             {values.filter(field => field.value !== undefined).map(field => <div key={field.label} className="flex flex-wrap justify-between gap-x-3">
-              <dt className="font-semibold text-muted-foreground">{field.label}</dt><dd className="ms-auto text-end">{field.value}</dd>
+              <dt className="font-semibold text-muted-foreground">{field.label}</dt><dd className="ms-auto min-w-0 text-end">{field.value}</dd>
             </div>)}
           </dl>
         </li>;

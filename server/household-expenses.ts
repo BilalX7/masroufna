@@ -1,4 +1,4 @@
-import { categories, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseVoid, type MonthReview, type Parent } from "../shared/expenses.ts";
+import { categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseVoid, type MonthReview, type Parent } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
@@ -22,6 +22,7 @@ type ExpenseRow = {
   recorderNameAr: string;
   billingFrom: string | null;
   billingThrough: string | null;
+  note: string | null;
   paymentId: string;
   payerId: string;
   payerName: string;
@@ -34,7 +35,7 @@ type ExpenseRow = {
 };
 
 const expenseDetails = `
-  SELECT e.id, e.revision, e.category, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
+  SELECT e.id, e.revision, e.category, e.note, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
     r.id AS recorderId, r.name AS recorderName, r.name_ar AS recorderNameAr,
     p.id AS paymentId, p.paid_on AS paidOn, p.original_amount AS originalAmount, p.currency, p.rate,
     a.id AS payerId, a.name AS payerName, a.name_ar AS payerNameAr,
@@ -58,6 +59,7 @@ function asExpense(row: ExpenseRow): Expense {
     category: row.category,
     recorder: { id: row.recorderId, name: row.recorderName, nameAr: row.recorderNameAr },
     billingMonths: row.billingFrom && row.billingThrough ? { from: row.billingFrom, through: row.billingThrough } : null,
+    note: row.note,
     voided: row.voided ? JSON.parse(row.voided) as ExpenseVoid : null,
     payment: {
       id: row.paymentId,
@@ -77,7 +79,7 @@ function isPaymentDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function validateExpense(input: unknown) {
+function validateExpense(input: unknown, current?: Expense) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ExpenseError("request");
   const data = input as Record<string, unknown>;
   const { category, currency, paidOn, payerId } = data;
@@ -89,18 +91,28 @@ function validateExpense(input: unknown) {
   if (amount === null) throw new ExpenseError("amount");
   const rate = currency === "LBP" ? parsePaymentRate(data.rate) : null;
   if (currency === "LBP" && rate === null) throw new ExpenseError("rate");
-  const from = data.billingFrom === "" || data.billingFrom === undefined ? null : data.billingFrom;
-  const through = data.billingThrough === "" || data.billingThrough === undefined ? from : data.billingThrough;
+  // The current form omits Billing Months. Preserve saved ranges when a Correction omits both fields.
+  const hasBillingMonths = "billingFrom" in data || "billingThrough" in data;
+  const legacyFrom = data.billingFrom === "" ? null : data.billingFrom ?? null;
+  const legacyThrough = data.billingThrough === "" || data.billingThrough === undefined ? legacyFrom : data.billingThrough;
+  const from = hasBillingMonths ? legacyFrom : current?.billingMonths?.from ?? null;
+  const through = hasBillingMonths ? legacyThrough : current?.billingMonths?.through ?? null;
   if ((from !== null || through !== null) && (!isMonth(from) || !isMonth(through) || through < from)) {
     throw new ExpenseError("billing-months");
   }
-  return { category: category as Category, currency, paidOn, payerId, amount, rate, billingFrom: from as string | null, billingThrough: through as string | null };
+  const noteText = data.note === undefined ? current?.note ?? null : data.note;
+  if (noteText !== null && (typeof noteText !== "string" || noteText.trim().length > expenseNoteMaxLength)) {
+    throw new ExpenseError("note");
+  }
+  const note = noteText?.trim() || null;
+  return { category: category as Category, currency, paidOn, payerId, amount, rate, billingFrom: from as string | null, billingThrough: through as string | null, note };
 }
 
 function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof validateExpense>): Correction["previousValues"] {
   const { payment, billingMonths } = current;
   const previous: Correction["previousValues"] = {};
   if (current.category !== next.category) previous.category = current.category;
+  if (current.note !== next.note) previous.note = current.note;
   if (payment.paidOn !== next.paidOn) previous.paidOn = payment.paidOn;
   if (payment.payer.id !== next.payerId) previous.payer = payment.payer;
   if (payment.originalAmount !== next.amount || payment.currency !== next.currency) {
@@ -155,9 +167,9 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       await requirePayer(actor.householdId, expense.payerId);
       const expenseId = crypto.randomUUID();
       await db.batch([
-        db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(expenseId, actor.householdId, expense.category, actor.id,
-          expense.billingFrom, expense.billingThrough, new Date().toISOString()),
+        db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, note, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(expenseId, actor.householdId, expense.category, actor.id,
+          expense.billingFrom, expense.billingThrough, expense.note, new Date().toISOString()),
         db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate)
           VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), expenseId, expense.payerId, expense.paidOn,
           expense.amount, expense.currency, expense.rate),
@@ -181,7 +193,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
     async correct(id: string, input: unknown): Promise<Expense> {
       const actor = await requireParent();
       const current = await getExpense(actor.householdId, id);
-      const next = validateExpense(input);
+      const next = validateExpense(input, current);
       const revision = requireActiveExpenseRevision(input, current);
       if (current.payment.payer.id !== next.payerId) await requirePayer(actor.householdId, next.payerId);
       const previousValues = previousValuesOfCorrection(current, next);
@@ -195,9 +207,9 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           WHERE id = ? AND household_id = ? AND revision = ?
             AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)`).bind(correctionId, actor.id, new Date().toISOString(),
           JSON.stringify(previousValues), id, actor.householdId, revision),
-        db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, revision = revision + 1
+        db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, note = ?, revision = revision + 1
           WHERE id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
-          .bind(next.category, next.billingFrom, next.billingThrough, correctionId),
+          .bind(next.category, next.billingFrom, next.billingThrough, next.note, correctionId),
         db.prepare(`UPDATE payments SET payer_id = ?, paid_on = ?, original_amount = ?, currency = ?, rate = ?
           WHERE expense_id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
           .bind(next.payerId, next.paidOn, next.amount, next.currency, next.rate, correctionId),

@@ -10,10 +10,16 @@ export const categories = {
   groceries: { en: "Groceries", ar: "مشتريات البقالة" },
   "eating-out": { en: "Eating out", ar: "أكل برا البيت" },
   health: { en: "Health", ar: "الصحة" },
+  education: { en: "Education", ar: "التعليم" },
+  clothing: { en: "Clothing", ar: "الملابس" },
+  home: { en: "Home & Furniture", ar: "البيت والأثاث" },
+  family: { en: "Family & Gifts", ar: "العائلة والهدايا" },
+  savings: { en: "Savings", ar: "الادّخار" },
   other: { en: "Other", ar: "أخرى" },
 } as const;
 
 export const suggestedRate = "90000";
+export const expenseNoteMaxLength = 300;
 export const hostedAppPath = "/app";
 export const firstMonth = "0001-01";
 export const lastMonth = "9999-12";
@@ -38,6 +44,7 @@ export type Expense = {
   category: Category;
   recorder: Parent;
   billingMonths: BillingMonths | null;
+  note: string | null;
   voided: ExpenseVoid | null;
   payment: {
     id: string;
@@ -61,6 +68,7 @@ export type Correction = {
     original: { amount: string; currency: Currency };
     rate: string | null;
     billingMonths: BillingMonths | null;
+    note: string | null;
   }>;
 };
 
@@ -83,6 +91,7 @@ export type ExpenseInput = {
   paidOn: string;
   billingFrom?: string;
   billingThrough?: string;
+  note?: string | null;
 };
 
 export type CorrectionInput = ExpenseInput & { revision: number };
@@ -95,5 +104,5 @@ export type Session = {
 };
 
 export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
-  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "month" | "request" | "unavailable" | "conflict" |
+  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "note" | "month" | "request" | "unavailable" | "conflict" |
   "void-reason" | "voided";
