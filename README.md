@@ -18,7 +18,17 @@ Open any entry to correct it. Expense details show the original Recorder and a C
 
 For a duplicate or mistaken entry, choose **Void expense**, enter a reason, and confirm. Open **Voided expenses** in the same month to review the retained record and see who voided it and why. The dashboard totals use active Payments.
 
-The local database and demo sign-in are for test data. The dev server binds to loopback, and production builds use a separate Worker entry point. Hosted identity setup is a separate ticket.
+The local database and demo sign-in are for test data. The dev server binds to loopback. The hosted Worker uses Cloudflare Access and checks active parent membership on every data request.
+
+## Private release
+
+Before deployment, enable email one-time PIN in Cloudflare Zero Trust Free. Configure one self-hosted Access application for the Worker hostname at `/app`, `/api`, and `/api/*`. Allow the two parents' exact email addresses and leave the landing page at `/` public. Keep the Access cookie path setting disabled so the same session covers the app and API. [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) · [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
+
+Use a dedicated hosted D1 database and apply the migrations in `db/migrations`. Create two active parent memberships for the same household using stable member IDs and identity IDs of the form `access:<lowercase email>`. Keep those email addresses in Cloudflare and D1.
+
+Set `MASROUFNA_D1_ID`, `MASROUFNA_ACCESS_ISSUER` (the HTTPS Access team domain), and `MASROUFNA_ACCESS_AUDIENCE` (the application's AUD tag) together in the deployment shell. Deploy with `npx.cmd cf deploy` on Windows, or `npx cf deploy` elsewhere. The configuration disables preview URLs. [Worker deployment](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) · [Access audience and identity validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
+
+See [Masroufna data recovery](docs/recovery.md) for keeping a private export and testing a restore.
 
 ## Verify
 

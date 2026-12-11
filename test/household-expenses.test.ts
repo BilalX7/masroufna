@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import type { MonthReview, Session } from "../shared/expenses.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
+import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
 
 async function testHousehold(t: TestContext) {
@@ -34,6 +37,63 @@ test("a parent can look up the other parent's USD groceries without a receipt", 
   assert.equal(found.payment.payer.id, "dad");
   assert.equal(found.recorder.id, "mom");
   assert.equal(found.billingMonths, null);
+});
+
+test("hosted requests require an Access application token and an active household parent", async t => {
+  const db = await testHousehold(t);
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'mom'").bind("access:mom@example.test").run();
+  await householdExpenses(db, "local-dad").record({
+    category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "20",
+  });
+  const env = {
+    DB: db,
+    ACCESS_ISSUER: "https://masroufna-tests.cloudflareaccess.com",
+    ACCESS_AUDIENCE: "test-application-audience",
+    ASSETS: {
+      async fetch(input: RequestInfo | URL) {
+        const url = new URL(input instanceof Request ? input.url : input);
+        return new Response(url.pathname === "/" ? "Masroufna" : "", { status: url.pathname === "/" ? 200 : 404 });
+      },
+      connect() { assert.fail("Serving the landing page does not use sockets"); },
+    },
+  };
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "test-key", alg: "RS256" };
+  const networkFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.origin === env.ACCESS_ISSUER) {
+      assert.equal(url.pathname, "/cdn-cgi/access/certs");
+      return Response.json({ keys: [jwk] });
+    }
+    return networkFetch(input, init);
+  });
+  const token = (email: string, audience = env.ACCESS_AUDIENCE, expiration = "5m") =>
+    new SignJWT({ email, type: "app" }).setProtectedHeader({ alg: "RS256", kid: jwk.kid })
+      .setIssuer(env.ACCESS_ISSUER).setAudience(audience).setSubject("test-user").setExpirationTime(expiration).sign(privateKey);
+  const get = (path: string, assertion?: string) => hostedWorker.fetch(new Request(`https://masroufna.example.test${path}`, {
+    headers: assertion ? { "Cf-Access-Jwt-Assertion": assertion } : { Cookie: "masroufna-local=mom" },
+  }), env);
+
+  assert.equal((await get("/")).status, 200);
+  assert.equal((await get("/app")).status, 303);
+  const november = "/api/expenses?month=2026-11";
+  assert.equal((await get(november)).status, 401);
+  assert.equal((await get(november, await token("mom@example.test", "different-app"))).status, 401);
+  assert.equal((await get(november, await token("mom@example.test", env.ACCESS_AUDIENCE, "0s"))).status, 401);
+  assert.equal((await get(november, await token("unapproved@example.test"))).status, 403);
+  const approved = await token("Mom@example.test");
+  const [header, claims, signature] = approved.split(".");
+  const invalidSignature = (signature[0] === "A" ? "B" : "A") + signature.slice(1);
+  assert.equal((await get(november, `${header}.${claims}.${invalidSignature}`)).status, 401);
+  const app = await get("/app", approved);
+  assert.equal(app.status, 200);
+  assert.equal(app.headers.get("Cache-Control"), "no-store");
+  const session = await get("/api/session", approved);
+  assert.equal((await session.json() as Session).parent?.id, "mom");
+  const response = await get(november, approved);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json() as MonthReview).convertedTotal, "20.00");
 });
 
 test("an LBP EDL bill appears in its payment month with its original and converted amounts", async t => {

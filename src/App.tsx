@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
-import { categories, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
+import { categories, hostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableBillingMonths, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
@@ -12,6 +12,8 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { VoidExpenseAction } from "./VoidExpenseAction.tsx";
 
 type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string } | { type: "edit"; id: string };
+const localDemo = import.meta.env.DEV;
+const onHostedLanding = !localDemo && ![hostedAppPath, `${hostedAppPath}/`].includes(window.location.pathname);
 
 function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
   return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
@@ -35,8 +37,9 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
       <h1>{t.landingTitle}</h1>
       <p className="mx-auto mt-3 max-w-72 leading-relaxed">{t.landingBody}</p>
       <div className="mt-7 grid gap-2">
-        {!choosing && <Button className="landing-action min-h-12" disabled={!session} onClick={() => setChoosing(true)}>{t.signIn}</Button>}
-        {choosing && session?.localSignIn && <div className="grid gap-2">
+        {!localDemo && (onHostedLanding || error != null) && <Button className="landing-action min-h-12" onClick={() => window.location.assign(hostedAppPath)}>{t.signIn}</Button>}
+        {localDemo && !choosing && <Button className="landing-action min-h-12" disabled={!session} onClick={() => setChoosing(true)}>{t.signIn}</Button>}
+        {localDemo && choosing && session?.localSignIn && <div className="grid gap-2">
           <p className="mb-1 text-sm">{t.chooseParent}</p>
           <div className="grid grid-cols-2 gap-2">
             {session.parents.map(person => <Button key={person.id} variant="outline" disabled={busy} onClick={() => chooseParent(person.id)}>
@@ -44,8 +47,7 @@ function Landing({ lang, session, error, toggle, onSignIn, retry }: {
             </Button>)}
           </div>
         </div>}
-        {choosing && session && !session.localSignIn && <p role="status" className="text-sm">{errorMessage("unavailable", lang)}</p>}
-        {!session && !error && <p role="status" className="text-sm">{t.loading}</p>}
+        {!onHostedLanding && !session && !error && <p role="status" className="text-sm">{t.loading}</p>}
         {error != null && <><p role="alert" className="text-sm">{errorMessage(error, lang)}</p>{!session && <Button variant="outline" onClick={retry}>{t.retry}</Button>}</>}
       </div>
     </main>
@@ -143,7 +145,7 @@ export function App() {
     setError(null);
     return api.session().then(setSession, failure => setError(failureCode(failure)));
   }
-  useEffect(() => { void loadSession(); }, []);
+  useEffect(() => { if (!onHostedLanding) void loadSession(); }, []);
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
@@ -167,6 +169,11 @@ export function App() {
     catch (failure) { setError(failureCode(failure)); }
   }
   async function signOut() {
+    if (!localDemo) {
+      const returnTo = new URL("/", window.location.origin);
+      window.location.assign(`/cdn-cgi/access/logout?returnTo=${encodeURIComponent(returnTo.href)}`);
+      return;
+    }
     try {
       await api.signOut();
       setSession(null);
