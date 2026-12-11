@@ -14,6 +14,13 @@ export const categories = {
 } as const;
 
 export const suggestedRate = "90000";
+export const firstMonth = "0001-01";
+export const lastMonth = "9999-12";
+
+export function isMonth(value: unknown): value is string {
+  return typeof value === "string" && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
 export type Category = keyof typeof categories;
 export type Currency = "USD" | "LBP";
 export type Language = "en" | "ar";

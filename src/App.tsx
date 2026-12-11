@@ -3,14 +3,14 @@ import { ArrowLeft, CircleUserRound } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { categories, type Expense, type Language, type Session } from "../shared/expenses.ts";
 import { maxPaymentRateDecimals } from "../shared/money.ts";
-import { api, ApiError } from "./api.ts";
+import { api, failureCode } from "./api.ts";
 import { copy, dateToday, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
+import { Amount } from "./components/Amount.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 
 type Screen = { type: "month" } | { type: "form" } | { type: "detail"; id: string };
-const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
 
 function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
   return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
@@ -75,10 +75,10 @@ function ExpenseDetails({ id, lang }: { id: string; lang: Language }) {
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <h1 id="details-title" className="mb-5 text-3xl font-bold">{t.details}</h1>
     <dl className="money-entry grid gap-3">
-      <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="text-3xl font-bold"><bdi dir="ltr" className="numerals">{numberText(payment.originalAmount, lang)} {payment.currency}</bdi></dd></div>
+      <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="font-bold"><Amount value={payment.originalAmount} currency={payment.currency} lang={lang} className={payment.originalAmount.length > 11 ? "text-base" : "text-3xl"} /></dd></div>
       {payment.rate && <>
         <div><dt className="text-sm">{t.rate}</dt><dd><bdi dir="ltr" className="numerals">{numberText(payment.rate, lang, { maximumFractionDigits: maxPaymentRateDecimals })}</bdi></dd></div>
-        <div><dt className="text-sm">{t.usdEquivalent}</dt><dd><bdi dir="ltr" className="numerals font-semibold">{numberText(payment.usdEquivalent, lang, { minimumFractionDigits: 2 })} USD</bdi></dd></div>
+        <div><dt className="text-sm">{t.usdEquivalent}</dt><dd><Amount value={payment.usdEquivalent} currency="USD" lang={lang} minimumFractionDigits={2} className="font-semibold" /></dd></div>
       </>}
     </dl>
     <dl className="mt-4 grid divide-y divide-border">

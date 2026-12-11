@@ -1,5 +1,5 @@
-import { categories, type Category, type Currency, type ErrorCode, type Expense, type MonthReview, type Parent } from "../shared/expenses.ts";
-import { parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
+import { categories, isMonth, type Category, type Currency, type ErrorCode, type Expense, type MonthReview, type Parent } from "../shared/expenses.ts";
+import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
   readonly code: ErrorCode;
@@ -57,10 +57,6 @@ function asExpense(row: ExpenseRow): Expense {
       usdEquivalent: usdEquivalent(row.originalAmount, row.rate),
     },
   };
-}
-
-function isMonth(value: unknown): value is string {
-  return typeof value === "string" && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value);
 }
 
 function isPaymentDate(value: unknown): value is string {
@@ -148,7 +144,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       }
       const byCategory = Array.from(paymentsByCategory, ([category, payments]) => ({
         category, convertedTotal: sumPayments(payments).convertedTotal,
-      })).sort((left, right) => Number(right.convertedTotal) - Number(left.convertedTotal));
+      })).sort((left, right) => compareAmounts(right.convertedTotal, left.convertedTotal));
       return { ...sumPayments(expenses.map(expense => expense.payment)), byCategory, expenses };
     },
   };

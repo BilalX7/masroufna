@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { categories, suggestedRate, type Category, type Currency, type Expense, type Language, type Parent } from "../shared/expenses.ts";
 import { parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
-import { api, ApiError } from "./api.ts";
-import { copy, dateToday, errorMessage, numberText, parentName } from "./copy.ts";
+import { api, failureCode } from "./api.ts";
+import { copy, dateToday, errorMessage, parentName } from "./copy.ts";
+import { Amount } from "./components/Amount.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -44,7 +45,7 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
       const expense = await api.record({ ...draft, category: draft.category, amount, rate: rate ?? undefined });
       if (activeForm.current) onSaved(expense);
     } catch (failure) {
-      if (activeForm.current) setError(failure instanceof ApiError ? failure.code : "unavailable");
+      if (activeForm.current) setError(failureCode(failure));
     } finally {
       if (activeForm.current) setBusy(false);
     }
@@ -60,8 +61,8 @@ export function ExpenseForm({ lang, parent, parents, onSaved, onBack }: {
         </div>
         {lbp && <>
           <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", e.target.value)} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>
-          {amount && rate && <div className="flex items-baseline justify-between gap-2 rounded-lg bg-[#e2f3e6] px-3 py-2 text-primary" role="status">
-            <span className="text-sm">{t.usdEquivalent}</span><bdi dir="ltr" className="numerals font-bold">{numberText(usdEquivalent(amount, rate), lang, { minimumFractionDigits: 2 })} USD</bdi>
+          {amount && rate && <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-[#e2f3e6] px-3 py-2 text-primary" role="status">
+            <span className="text-sm">{t.usdEquivalent}</span><Amount value={usdEquivalent(amount, rate)} currency="USD" lang={lang} minimumFractionDigits={2} className="font-bold" />
           </div>}
         </>}
       </div>

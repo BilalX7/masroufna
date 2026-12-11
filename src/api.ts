@@ -4,6 +4,8 @@ export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
 }
 
+export const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
+
 async function request<T>(path: string, body?: object): Promise<T> {
   const response = await fetch(path, body === undefined ? undefined : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

@@ -26,6 +26,8 @@ export function usdEquivalent(amount: string, rate: string | null): string {
   return (rate === null ? value : value.dividedBy(rate)).toFixed(amountDecimals);
 }
 
+export const compareAmounts = (left: string, right: string) => new Money(left).comparedTo(right);
+
 function scaledInteger(value: string, places: number): bigint {
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole + fraction.padEnd(places, "0"));

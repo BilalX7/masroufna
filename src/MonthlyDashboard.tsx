@@ -1,17 +1,10 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { categories, type Currency, type Language, type MonthReview } from "../shared/expenses.ts";
-import { api, ApiError } from "./api.ts";
+import { categories, firstMonth, isMonth, lastMonth, type Language, type MonthReview } from "../shared/expenses.ts";
+import { api, failureCode } from "./api.ts";
+import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
-import { adjacentMonth, copy, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
-
-function Amount({ value, currency, lang, className }: {
-  value: string; currency: Currency; lang: Language; className?: string;
-}) {
-  return <bdi dir="ltr" className={`numerals inline-block max-w-full [overflow-wrap:anywhere] ${className ?? ""}`}>
-    {numberText(value, lang, { minimumFractionDigits: currency === "USD" ? 2 : 0 })}{"\u00a0"}{currency}
-  </bdi>;
-}
+import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
 
 function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string; onOpen: (id: string) => void }) {
   const t = copy[lang];
@@ -22,7 +15,7 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
     let active = true;
     api.reviewMonth(month).then(
       result => { if (active) setReview(result); },
-      failure => { if (active) setError(failure instanceof ApiError ? failure.code : "unavailable"); },
+      failure => { if (active) setError(failureCode(failure)); },
     );
     return () => { active = false; };
   }, [month, attempt]);
@@ -39,23 +32,23 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
   return <div className="mt-4 grid gap-4">
     <dl className="rounded-[1.25rem] bg-primary px-5 py-4 text-primary-foreground sm:p-6">
       <dt className="font-semibold">{t.monthTotal}</dt>
-      <dd className="mt-1 text-start text-3xl font-bold sm:text-4xl"><Amount value={review.convertedTotal} currency="USD" lang={lang} /></dd>
+      <dd className="mt-1 text-start font-bold"><Amount value={review.convertedTotal} currency="USD" lang={lang} minimumFractionDigits={2} className={review.convertedTotal.length > 11 ? "text-base" : "text-3xl sm:text-4xl"} /></dd>
     </dl>
     <section className="page-card p-4 sm:px-5" aria-labelledby="currency-breakdown">
       <h2 id="currency-breakdown" className="mb-3 font-semibold">{t.paidByCurrency}</h2>
-      <dl className="grid grid-cols-2 divide-x divide-border">
-        {(["USD", "LBP"] as const).map(currency => <div key={currency} className="min-w-0 px-3 first:ps-0 last:pe-0">
-          <dt className="text-sm text-muted-foreground">{t.currencyName[currency]}</dt>
-          <dd className="mt-1 font-semibold"><Amount value={review.originalTotals[currency]} currency={currency} lang={lang} /></dd>
+      <dl className="flex flex-wrap gap-3">
+        {(["USD", "LBP"] as const).map(currency => <div key={currency} className="min-w-min flex-[1_1_7.5rem]">
+          <dt className="text-sm font-semibold text-muted-foreground">{t.currencyName[currency]}</dt>
+          <dd className="mt-1 font-semibold"><Amount value={review.originalTotals[currency]} currency={currency} lang={lang} minimumFractionDigits={currency === "USD" ? 2 : 0} /></dd>
         </div>)}
       </dl>
     </section>
     {review.byCategory.length > 0 && <section className="page-card px-4 pb-1 pt-3 sm:px-5" aria-labelledby="category-breakdown">
       <h2 id="category-breakdown" className="mb-1 font-semibold">{t.spendingByCategory}</h2>
       <dl className="divide-y divide-border">
-        {review.byCategory.map(({ category, convertedTotal }) => <div key={category} className="flex items-baseline justify-between gap-3 py-2.5">
-          <dt>{categories[category][lang]}</dt>
-          <dd className="min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" lang={lang} /></dd>
+        {review.byCategory.map(({ category, convertedTotal }) => <div key={category} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2.5">
+          <dt className="font-semibold">{categories[category][lang]}</dt>
+          <dd className="ms-auto text-end font-semibold"><Amount value={convertedTotal} currency="USD" lang={lang} minimumFractionDigits={2} /></dd>
         </div>)}
       </dl>
     </section>}
@@ -67,7 +60,7 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
           {review.expenses.map(entry => <li key={entry.id}>
             <button onClick={() => onOpen(entry.id)} className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-start hover:bg-muted/40">
               <span className="grid min-w-0 gap-0.5"><strong>{categories[entry.category][lang]}</strong><small className="text-muted-foreground">{readableDate(entry.payment.paidOn, lang)} · {parentName(entry.payment.payer, lang)}</small></span>
-              <Amount value={entry.payment.originalAmount} currency={entry.payment.currency} lang={lang} className="text-end font-semibold" />
+              <Amount value={entry.payment.originalAmount} currency={entry.payment.currency} lang={lang} minimumFractionDigits={entry.payment.currency === "USD" ? 2 : 0} className="text-end font-semibold" />
             </button>
           </li>)}
         </ul>}
@@ -85,9 +78,9 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
       <Button onClick={onAdd}><Plus size={18} aria-hidden />{t.addExpense}</Button>
     </div>
     <div className="page-card mt-4 flex items-center gap-2 px-2 py-1.5 sm:px-4">
-      <Button variant="ghost" className="min-w-11 px-2" aria-label={t.previousMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>
-      <Input aria-label={t.month} type="month" dir="ltr" className="date-control w-auto flex-1" value={month} onChange={e => { if (e.target.value) setMonth(e.target.value); }} />
-      <Button variant="ghost" className="min-w-11 px-2" aria-label={t.nextMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
+      <Button variant="ghost" className="min-w-11 px-2" aria-label={t.previousMonth} disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>
+      <Input aria-label={t.month} type="month" dir="ltr" className="date-control w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
+      <Button variant="ghost" className="min-w-11 px-2" aria-label={t.nextMonth} disabled={month === lastMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
     </div>
     <MonthSpending key={month} lang={lang} month={month} onOpen={onOpen} />
   </section>;
