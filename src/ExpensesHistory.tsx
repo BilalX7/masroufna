@@ -1,4 +1,4 @@
-import { Wallet } from "lucide-react";
+import { AlertCircle, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import { categories, type Expense, type ExpenseHistoryPage, type Language } from "../shared/expenses.ts";
 import { api, failureCode } from "./api.ts";
@@ -9,14 +9,22 @@ import { copy, errorMessage, parentName, readableDate } from "./copy.ts";
 
 function HistoryAmounts({ payment, lang }: { payment: Expense["payment"]; lang: Language }) {
   const t = copy[lang];
+  const isLbp = payment.currency === "LBP";
   return <span className="grid justify-items-start gap-0.5">
-    <Amount value={payment.originalAmount} currency={payment.currency} lang={lang}
-      minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="font-semibold" />
-    {payment.currency === "LBP" && <span className="text-xs text-muted-foreground">
-      <span className="sr-only">{t.usdEquivalent} </span>
-      <Amount value={payment.usdEquivalent} currency="USD" lang={lang} minimumFractionDigits={2} />
+    <span>
+      {isLbp && <span className="sr-only">{t.usdEquivalent} </span>}
+      <Amount value={isLbp ? payment.usdEquivalent : payment.originalAmount} currency="USD" lang={lang}
+        minimumFractionDigits={2} className="font-semibold" />
+    </span>
+    {isLbp && <span className="text-xs text-muted-foreground">
+      <span className="sr-only">{t.original} </span>
+      <Amount value={payment.originalAmount} currency="LBP" lang={lang} />
     </span>}
   </span>;
+}
+
+function HistoryDate({ value, lang }: { value: string; lang: Language }) {
+  return <time dateTime={value} dir="ltr" className="numerals inline-block">{readableDate(value, lang)}</time>;
 }
 
 function StatusBadge({ voided, lang }: { voided: boolean; lang: Language }) {
@@ -41,7 +49,7 @@ function HistoryRows({ expenses, lang, onOpen }: {
         <tbody className="divide-y divide-border">
           {expenses.map(({ id, payment, note, category, recorder, voided }) => <tr key={id}
             className="history-entry cursor-pointer hover:bg-muted/55" data-voided={Boolean(voided)} onClick={() => onOpen(id)}>
-            <td className="whitespace-nowrap px-3 py-4"><time dateTime={payment.paidOn}>{readableDate(payment.paidOn, lang)}</time></td>
+            <td className="whitespace-nowrap px-3 py-4"><HistoryDate value={payment.paidOn} lang={lang} /></td>
             <td className="max-w-56 px-3 py-4">
               <button type="button" dir="auto" className="history-label block max-w-full truncate rounded-sm text-start font-semibold"
                 aria-label={note ? undefined : `${t.details} · ${categories[category][lang]}`}
@@ -67,7 +75,7 @@ function HistoryRows({ expenses, lang, onOpen }: {
             <span dir="auto" className="history-label truncate font-semibold">{note || categories[category][lang]}</span>
             {note && <span className="text-xs text-muted-foreground">{categories[category][lang]}</span>}
             <span className="text-xs text-muted-foreground">
-              <time dateTime={payment.paidOn}>{readableDate(payment.paidOn, lang)}</time> · {parentName(recorder, lang)}
+              <HistoryDate value={payment.paidOn} lang={lang} /> · {parentName(recorder, lang)}
             </span>
           </span>
           <span className="grid justify-items-end gap-1 text-sm">
@@ -112,12 +120,13 @@ export function ExpensesHistory({ lang, onOpen }: { lang: Language; onOpen: (id:
 
   return <section aria-labelledby="history-title" aria-busy={request !== null} className="grid gap-5 sm:gap-6">
     <h1 id="history-title" className="text-3xl font-bold tracking-tight sm:text-4xl">{t.expenses}</h1>
-    {page?.expenses.length === 0 && <div className="history-card flex items-center gap-3 p-5 text-muted-foreground">
-      <Wallet size={20} aria-hidden="true" /><p>{t.historyEmpty}</p>
+    {page?.expenses.length === 0 && <div className="history-card grid justify-items-center gap-3 px-5 py-12 text-center">
+      <span className="history-empty-icon grid size-14 place-items-center rounded-2xl"><Wallet size={25} aria-hidden="true" /></span>
+      <p className="font-semibold">{t.historyEmpty}</p>
     </div>}
     {page && page.expenses.length > 0 && <HistoryRows expenses={page.expenses} lang={lang} onOpen={onOpen} />}
-    {error !== null && <div className="history-card flex flex-wrap items-center justify-between gap-3 p-4">
-      <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>
+    {error !== null && <div className="history-error flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+      <p role="alert" className="flex items-center gap-2 text-sm"><AlertCircle size={18} className="shrink-0" aria-hidden="true" />{errorMessage(error, lang)}</p>
       <Button variant="outline" className="rounded-full" onClick={loadNextPage}>{t.retry}</Button>
     </div>}
     {request && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}

@@ -67,10 +67,13 @@ button, input, select { font: inherit; }
 .expense-note:placeholder-shown { direction: inherit; }
 
 .signed-in-shell {
+  --shell-background: oklch(0.982 0.008 80);
   --navigation-surface: oklch(0.97 0.012 80);
   --navigation-border: oklch(0.91 0.012 80);
   --navigation-selected: oklch(0.93 0.03 172);
   --navigation-primary: oklch(0.42 0.075 172);
+  --brand-gradient: linear-gradient(140deg, oklch(0.38 0.08 169), oklch(0.29 0.06 190));
+  --brand-gold: oklch(0.72 0.11 85);
 }
 .app-navigation {
   position: fixed;
@@ -100,11 +103,13 @@ button, input, select { font: inherit; }
   color: var(--navigation-primary);
   background: var(--navigation-selected);
 }
-.app-navigation-mark { background: var(--navigation-primary); color: var(--primary-foreground); }
+.app-navigation-mark { background: var(--brand-gradient); color: var(--primary-foreground); }
+.app-navigation-mark circle { stroke: var(--brand-gold); }
 .app-surface { padding-block-end: calc(4rem + env(safe-area-inset-bottom)); }
-.signed-in-shell[data-destination="history"] { background: oklch(0.982 0.008 80); }
-.signed-in-shell[data-destination="history"] .app-header { background: oklch(0.982 0.008 80); border-color: var(--navigation-border); }
-.history-page {
+.signed-in-shell[data-destination="history"] { background: var(--shell-background); }
+.signed-in-shell[data-destination="history"] .app-header { background: var(--shell-background); border-color: var(--navigation-border); }
+:is(.history-page, .expense-dialog) {
+  --background: var(--shell-background);
   --foreground: oklch(0.27 0.02 250);
   --card: oklch(0.995 0.004 80);
   --muted: oklch(0.955 0.012 80);
@@ -113,7 +118,13 @@ button, input, select { font: inherit; }
   color: var(--foreground);
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
-:root[lang="ar"] .history-page { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
+:root[lang="ar"] :is(.history-page, .expense-dialog) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
+:is(.history-page, .expense-dialog) .numerals { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+.history-page {
+  --history-paid: oklch(0.42 0.07 150);
+  --history-paid-surface: oklch(0.94 0.03 150);
+  --history-error-surface: oklch(0.95 0.035 38);
+}
 .history-card {
   overflow: hidden;
   border: 1px solid var(--border);
@@ -121,10 +132,20 @@ button, input, select { font: inherit; }
   background: var(--card);
   box-shadow: 0 1px 2px oklch(0.3 0.02 200 / 0.04), 0 8px 24px -12px oklch(0.3 0.03 200 / 0.12);
 }
-.history-status { color: oklch(0.42 0.07 150); background: oklch(0.94 0.03 150); }
+.history-empty-icon { background: var(--navigation-selected); color: var(--navigation-primary); box-shadow: 0 2px 20px color-mix(in oklab, var(--brand-gold) 26%, transparent); }
+.history-error { background: var(--history-error-surface); color: var(--destructive); }
+.history-status { color: var(--history-paid); background: var(--history-paid-surface); }
 .history-status[data-voided="true"] { color: var(--muted-foreground); background: var(--muted); }
 .history-entry[data-voided="true"] { color: var(--muted-foreground); }
 .history-entry[data-voided="true"] :is(.history-label, .history-amount) { text-decoration: line-through; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .history-page { animation: history-appear 300ms ease-out; }
+}
+@keyframes history-appear {
+  from { opacity: 0; translate: 0 .6rem; }
+  to { opacity: 1; translate: 0 0; }
+}
 
 @media (min-width: 64rem) {
   .app-navigation {
@@ -143,15 +164,9 @@ button, input, select { font: inherit; }
 
 html:has(.expense-dialog[open]) { overflow: hidden; }
 .expense-dialog {
-  --background: oklch(0.982 0.008 80);
-  --foreground: oklch(0.27 0.02 250);
-  --card: oklch(0.995 0.004 80);
-  --primary: oklch(0.42 0.075 172);
+  --primary: var(--navigation-primary);
   --primary-foreground: oklch(0.985 0.008 80);
-  --primary-soft: oklch(0.93 0.03 172);
-  --muted: oklch(0.955 0.012 80);
-  --muted-foreground: oklch(0.5 0.02 240);
-  --border: oklch(0.91 0.012 80);
+  --primary-soft: var(--navigation-selected);
   --input: oklch(0.9 0.014 80);
   --ring: oklch(0.55 0.08 172);
   --expense-control-shadow: 0 1px 2px oklch(0.3 0.02 200 / 0.1), 0 2px 5px oklch(0.3 0.02 200 / 0.05);
@@ -165,11 +180,8 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
   border: 1px solid var(--border);
   border-radius: 1.5rem;
   background: var(--background);
-  color: var(--foreground);
-  font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
   box-shadow: 0 18px 40px -16px oklch(0.3 0.04 190 / 0.5);
 }
-:root[lang="ar"] .expense-dialog { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
 .expense-dialog::backdrop { background: rgb(0 0 0 / 80%); }
 .expense-dialog-body { padding: clamp(1rem, 4vw, 1.5rem); }
 .expense-dialog .expense-dialog-close {
@@ -193,7 +205,6 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
 .expense-quick-entry input:placeholder-shown { direction: inherit; }
 .expense-dialog button[type="submit"] { border-radius: 9999px; }
 .expense-dialog .expense-equivalence { background: var(--muted); border-radius: 9999px; color: var(--foreground); }
-.expense-dialog .numerals { font-family: "Inter", system-ui, sans-serif; }
 .expense-category-menu {
   inline-size: max(var(--radix-select-trigger-width), min(14rem, 100vw - 1.5rem));
   max-block-size: min(18rem, var(--radix-select-content-available-height));

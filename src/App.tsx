@@ -88,7 +88,7 @@ function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
   </div>;
 }
 
-function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEdit: () => void }) {
+function ExpenseDetails({ id, lang, onEdit, onVoided }: { id: string; lang: Language; onEdit: () => void; onVoided: () => void }) {
   const t = copy[lang];
   const { entry, error, setEntry, refresh } = useExpenseDetails(id);
   const voidedHeading = useRef<HTMLHeadingElement>(null);
@@ -110,7 +110,7 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
       <h1 id="details-title" className="text-3xl font-bold">{t.details}</h1>
       {!voided && <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
-        <VoidExpenseAction expense={entry} lang={lang} onVoided={updated => setEntry({ ...entry, ...updated })} onRefresh={refresh} />
+        <VoidExpenseAction expense={entry} lang={lang} onVoided={updated => { setEntry({ ...entry, ...updated }); onVoided(); }} onRefresh={refresh} />
       </div>}
     </div>
     {voided && <section aria-labelledby="voided-title" className="mb-4 rounded-xl border border-destructive/30 bg-destructive-surface px-4 py-3">
@@ -145,6 +145,8 @@ export function App() {
   const [error, setError] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ type: "month" });
   const [month, setMonth] = useState(() => dateToday().slice(0, 7));
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const historyNeedsRefresh = useRef(false);
   const t = copy[lang];
 
   function loadSession() {
@@ -167,10 +169,20 @@ export function App() {
     localStorage.setItem("masroufna-language", lang);
   }, [lang]);
   const toggle = () => setLang(lang === "en" ? "ar" : "en");
-  const navigate = (type: Destination) => setScreen({ type });
+  const navigate = (type: Destination) => {
+    if (type === "history" && historyNeedsRefresh.current) {
+      historyNeedsRefresh.current = false;
+      setHistoryVersion(version => version + 1);
+    }
+    setScreen({ type });
+  };
+  const invalidateHistory = (destination: Destination) => {
+    if (destination === "history") historyNeedsRefresh.current = true;
+  };
   const openExpense = (id: string, backTo: Destination) => setScreen({ type: "detail", id, backTo });
   const showSavedExpense = (entry: Expense, backTo: Destination) => {
     if (backTo === "month") setMonth(entry.payment.paidOn.slice(0, 7));
+    invalidateHistory(backTo);
     openExpense(entry.id, backTo);
   };
 
@@ -216,12 +228,15 @@ export function App() {
         {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
         {(screen.type === "month" || screen.type === "form") && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
           onAdd={() => setScreen({ type: "form" })} onOpen={id => openExpense(id, "month")} />}
-        {screen.type === "history" && <ExpensesHistory lang={lang} onOpen={id => openExpense(id, "history")} />}
+        {destination === "history" && <div hidden={screen.type !== "history"}>
+          <ExpensesHistory key={historyVersion} lang={lang} onOpen={id => openExpense(id, "history")} />
+        </div>}
         {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => showSavedExpense(entry, "month")} onBack={() => navigate("month")} />}
         {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => showSavedExpense(entry, screen.backTo)} onBack={() => openExpense(screen.id, screen.backTo)} />}
         {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang}
+          onVoided={() => invalidateHistory(screen.backTo)}
           onEdit={() => setScreen({ type: "edit", id: screen.id, backTo: screen.backTo })} />}
       </main>
     </div>
