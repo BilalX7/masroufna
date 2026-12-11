@@ -49,6 +49,8 @@ const expenseDetails = `
   LEFT JOIN expense_voids v ON v.expense_id = e.id
   LEFT JOIN household_members m ON m.id = v.voided_by`;
 
+const expenseById = `${expenseDetails} WHERE e.household_id = ? AND e.id = ?`;
+
 function asExpense(row: ExpenseRow): Expense {
   return {
     id: row.id,
@@ -111,7 +113,7 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
   return previous;
 }
 
-function requireCurrentRevision(input: unknown, current: Expense): number {
+function requireActiveExpenseRevision(input: unknown, current: Expense): number {
   if (current.voided) throw new ExpenseError("voided", 409);
   const revision = input && typeof input === "object" && "revision" in input ? input.revision : undefined;
   if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new ExpenseError("request");
@@ -129,7 +131,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
   }
 
   async function getExpense(householdId: string, id: string): Promise<Expense> {
-    const result = await db.prepare(`${expenseDetails} WHERE e.household_id = ? AND e.id = ?`).bind(householdId, id).first<ExpenseRow>();
+    const result = await db.prepare(expenseById).bind(householdId, id).first<ExpenseRow>();
     if (!result) throw new ExpenseError("not-found", 404);
     return asExpense(result);
   }
@@ -180,7 +182,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const actor = await requireParent();
       const current = await getExpense(actor.householdId, id);
       const next = validateExpense(input);
-      const revision = requireCurrentRevision(input, current);
+      const revision = requireActiveExpenseRevision(input, current);
       if (current.payment.payer.id !== next.payerId) await requirePayer(actor.householdId, next.payerId);
       const previousValues = previousValuesOfCorrection(current, next);
       if (Object.keys(previousValues).length === 0) return current;
@@ -205,21 +207,24 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       return asExpense(updated.results[0]);
     },
     async void(id: string, input: unknown): Promise<Expense> {
-      const { householdId, ...parent } = await requireParent();
-      const current = await getExpense(householdId, id);
-      const revision = requireCurrentRevision(input, current);
+      const actor = await requireParent();
+      const current = await getExpense(actor.householdId, id);
+      const revision = requireActiveExpenseRevision(input, current);
       const providedReason = input && typeof input === "object" && "reason" in input ? input.reason : undefined;
       const reason = typeof providedReason === "string" ? providedReason.trim() : "";
       if (!reason) throw new ExpenseError("void-reason");
       const voidedAt = new Date().toISOString();
 
-      const result = await db.prepare(`INSERT INTO expense_voids (expense_id, voided_by, voided_at, reason)
-        SELECT id, ?, ?, ? FROM expenses
-        WHERE id = ? AND household_id = ? AND revision = ?
-        ON CONFLICT (expense_id) DO NOTHING`)
-        .bind(parent.id, voidedAt, reason, id, householdId, revision).run();
-      if (result.meta.changes === 0) throw new ExpenseError("conflict", 409);
-      return { ...current, voided: { voidedBy: parent, voidedAt, reason } };
+      const [savedVoid, updated] = await db.batch<ExpenseRow>([
+        db.prepare(`INSERT INTO expense_voids (expense_id, voided_by, voided_at, reason)
+          SELECT id, ?, ?, ? FROM expenses
+          WHERE id = ? AND household_id = ? AND revision = ?
+          ON CONFLICT (expense_id) DO NOTHING`)
+          .bind(actor.id, voidedAt, reason, id, actor.householdId, revision),
+        db.prepare(expenseById).bind(actor.householdId, id),
+      ]);
+      if (savedVoid.meta.changes === 0) throw new ExpenseError("conflict", 409);
+      return asExpense(updated.results[0]);
     },
     async reviewMonth(month: unknown): Promise<MonthReview> {
       const actor = await requireParent();

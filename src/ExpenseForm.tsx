@@ -97,7 +97,7 @@ export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack }:
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{t.billingHint}</p>
       </fieldset>
-      {error !== null && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-destructive">{errorMessage(error, lang)}</p>}
+      {error !== null && <p role="alert" className="rounded-lg bg-destructive-surface px-3 py-2 text-sm text-destructive">{errorMessage(error, lang)}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy} className="flex-1">{busy ? t.saving : expense ? t.saveCorrection : t.save}</Button>
         <Button variant="outline" disabled={busy} onClick={onBack}>{expense ? t.cancel : t.back}</Button>

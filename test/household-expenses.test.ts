@@ -249,6 +249,20 @@ test("a simultaneous Void and Correction cannot both change the same revision", 
   }
 });
 
+test("a failed Void write leaves the Expense active and its history intact", async t => {
+  const db = await testHousehold(t);
+  const service = householdExpenses(db, "local-mom");
+  const input = { category: "groceries", payerId: "mom", paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  const recorded = await service.record(input);
+  const corrected = await service.correct(recorded.id, { ...input, revision: recorded.revision, amount: "25" });
+  const before = await service.lookup(corrected.id);
+  await db.prepare(`CREATE TRIGGER fail_void_insert BEFORE INSERT ON expense_voids
+    BEGIN SELECT RAISE(ABORT, 'void insert failed'); END`).run();
+  await assert.rejects(service.void(corrected.id, { revision: corrected.revision, reason: "Mistaken entry" }), /void insert failed/);
+  assert.deepEqual(await service.lookup(corrected.id), before);
+  assert.equal((await service.reviewMonth("2026-11")).convertedTotal, "25.00");
+});
+
 test("invalid expenses leave the parent’s payment month unchanged", async t => {
   const db = await testHousehold(t);
   const service = householdExpenses(db, "local-dad");

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { categories, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
@@ -86,6 +86,11 @@ function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
 function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEdit: () => void }) {
   const t = copy[lang];
   const { entry, error, setEntry, refresh } = useExpenseDetails(id);
+  const voidedHeading = useRef<HTMLHeadingElement>(null);
+  const isVoided = !!entry?.voided;
+  useEffect(() => {
+    if (isVoided) voidedHeading.current?.focus();
+  }, [isVoided]);
   if (error != null) return <p role="alert">{errorMessage(error, lang)}</p>;
   if (!entry) return <p role="status">{t.loading}</p>;
   const { payment, billingMonths, voided } = entry;
@@ -104,8 +109,8 @@ function ExpenseDetails({ id, lang, onEdit }: { id: string; lang: Language; onEd
         <VoidExpenseAction expense={entry} lang={lang} onVoided={updated => setEntry({ ...entry, ...updated })} onRefresh={refresh} />
       </div>}
     </div>
-    {voided && <section aria-labelledby="voided-title" className="mb-4 rounded-xl border border-destructive/30 bg-red-50 px-4 py-3">
-      <h2 id="voided-title" role="status" className="font-bold text-destructive">{t.voidedExpense}</h2>
+    {voided && <section aria-labelledby="voided-title" className="mb-4 rounded-xl border border-destructive/30 bg-destructive-surface px-4 py-3">
+      <h2 ref={voidedHeading} id="voided-title" tabIndex={-1} className="font-bold text-destructive">{t.voidedExpense}</h2>
       <dl className="mt-2 grid gap-1 text-sm">
         <div className="flex flex-wrap justify-between gap-x-3"><dt className="font-semibold">{t.voidedBy}</dt><dd>{parentName(voided.voidedBy, lang)}</dd></div>
         <div className="flex flex-wrap justify-between gap-x-3"><dt className="font-semibold">{t.voidedAt}</dt><dd><time dateTime={voided.voidedAt}>{readableDateTime(voided.voidedAt, lang)}</time></dd></div>

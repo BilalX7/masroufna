@@ -36,16 +36,14 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       }
       return problem("request", 405);
     }
-    const expenseId = /^\/api\/expenses\/([0-9a-f-]{36})$/i.exec(url.pathname)?.[1];
-    if (expenseId && request.method === "GET") return json(await domain.lookup(expenseId));
-    if (expenseId && request.method === "PATCH") {
+    const expenseRoute = /^\/api\/expenses\/([0-9a-f-]{36})(\/void)?$/i.exec(url.pathname);
+    if (!expenseRoute) return problem("not-found", 404);
+    const [, expenseId, voidSuffix] = expenseRoute;
+    if (!voidSuffix && request.method === "GET") return json(await domain.lookup(expenseId));
+    const mutate = voidSuffix ? request.method === "POST" && domain.void : request.method === "PATCH" && domain.correct;
+    if (mutate) {
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
-      return json(await domain.correct(expenseId, await jsonBody(request)));
-    }
-    const voidExpenseId = /^\/api\/expenses\/([0-9a-f-]{36})\/void$/i.exec(url.pathname)?.[1];
-    if (voidExpenseId && request.method === "POST") {
-      if (!sameOrigin(request, url)) return problem("forbidden", 403);
-      return json(await domain.void(voidExpenseId, await jsonBody(request)));
+      return json(await mutate(expenseId, await jsonBody(request)));
     }
     return problem("not-found", 404);
   } catch (error) {
