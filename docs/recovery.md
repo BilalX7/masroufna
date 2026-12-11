@@ -26,3 +26,5 @@ npx.cmd wrangler d1 execute $restoreDatabase --remote --file $snapshot
 Keep the live Worker bound to the production database during the rehearsal. In the separate database, verify that each Expense is linked to its Payment, the original currency and saved Payment Rate are present, and Correction and Void records retain their actor, timestamp, and previous values or reason. Use sample data for the first hosted rehearsal. [D1 export and import](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
 
 On December 11, 2026, a local rehearsal restored three sample Expenses and Payments into a separate local D1 database. Verification covered the original LBP amount, saved Payment Rate, Billing Months, a Correction, and a Void.
+
+The same day, a hosted rehearsal used the D1 query API to export the sample database's application schema and rows to an off-provider SQL file. The restore into a separate hosted D1 database matched the source schema and rows, including the Payment Rate, Correction, and Void.
