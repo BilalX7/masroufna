@@ -1,16 +1,17 @@
-import type { Parent, Session } from "../shared/expenses.ts";
+import type { Member, Session } from "../shared/expenses.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
-import { expenseResponse, type Env, json, jsonBody, parentSession, problem, sameOrigin } from "./http.ts";
+import { expenseResponse, type Env, json, jsonBody, problem, sameOrigin, workspaceSession } from "./http.ts";
 
 const cookie = "masroufna-local";
-const testIdentities = new Map([["mom", "local-mom"], ["dad", "local-dad"]]);
+const testIdentities = new Map([["mom", "local-mom"], ["dad", "local-dad"], ["viewer", "local-viewer"]]);
 const cookieAttributes = "; Path=/; HttpOnly; SameSite=Strict";
 const clearCookie = { "Set-Cookie": `${cookie}=${cookieAttributes}; Max-Age=0` };
 
 async function signedOutSession(db: D1Database): Promise<Session> {
+  const placeholders = Array.from(testIdentities, () => "?").join(", ");
   const { results: parents } = await db.prepare(`SELECT id, name, name_ar AS nameAr FROM household_members
-    WHERE identity_id IN (?, ?) AND active = 1 AND role = 'parent' ORDER BY id`)
-    .bind(...testIdentities.values()).all<Parent>();
+    WHERE identity_id IN (${placeholders}) AND active = 1 AND workspace_role IS NOT NULL ORDER BY id`)
+    .bind(...testIdentities.values()).all<Member>();
   return { parent: null, parents, localSignIn: true };
 }
 
@@ -26,7 +27,7 @@ export default {
       if (url.pathname === "/api/session" && request.method === "GET") {
         if (identity !== null) {
           try {
-            return json(parentSession(await householdExpenses(env.DB, identity).viewer(), true, env));
+            return json(workspaceSession(await householdExpenses(env.DB, identity).session(), true, env));
           } catch (error) {
             if (!(error instanceof ExpenseError && error.code === "forbidden")) throw error;
           }
@@ -39,7 +40,7 @@ export default {
         const parentId = body && typeof body === "object" && "parentId" in body ? body.parentId : null;
         const selected = typeof parentId === "string" ? testIdentities.get(parentId) : undefined;
         if (!selected) return problem("forbidden", 403);
-        return json(parentSession(await householdExpenses(env.DB, selected).viewer(), true, env), 200, {
+        return json(workspaceSession(await householdExpenses(env.DB, selected).session(), true, env), 200, {
           "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}`,
         });
       }

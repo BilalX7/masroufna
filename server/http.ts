@@ -1,4 +1,4 @@
-import type { ErrorCode, Parent, Session } from "../shared/expenses.ts";
+import { canManageExpenses, type ErrorCode, type SignedInSession } from "../shared/expenses.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 
@@ -7,8 +7,8 @@ export interface Env {
   OPENAI_API_KEY?: string;
 }
 
-export function parentSession(viewer: { parent: Parent; parents: Parent[] }, localSignIn: boolean, env: Env): Session {
-  return { ...viewer, localSignIn, ...(env.OPENAI_API_KEY?.trim() && { audioTranscription: true }) };
+export function workspaceSession(membership: Omit<SignedInSession, "localSignIn" | "audioTranscription">, localSignIn: boolean, env: Env): SignedInSession {
+  return { ...membership, localSignIn, ...(canManageExpenses(membership.role) && env.OPENAI_API_KEY?.trim() && { audioTranscription: true }) };
 }
 
 export function json(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
@@ -58,7 +58,7 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
     if (url.pathname === "/api/expenses/transcription") {
       if (request.method !== "POST") return problem("request", 405);
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
-      await domain.viewer();
+      await domain.requireWriter();
       return json(await transcribeExpense(request, env.OPENAI_API_KEY));
     }
     const expenseRoute = /^\/api\/expenses\/([0-9a-f-]{36})$/i.exec(url.pathname);

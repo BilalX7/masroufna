@@ -62,21 +62,21 @@ function HistorySummary({ summary, lang, onClear }: {
   </div>;
 }
 
-function HistoryRows({ expenses, lang, onOpen, onEdit, onDeleted, onRefresh }: {
+function HistoryRows({ expenses, lang, onOpen, writeActions }: {
   expenses: Expense[];
   lang: Language;
   onOpen: (id: string) => void;
-  onEdit: (id: string) => void;
-  onDeleted: () => void;
-  onRefresh: () => void;
+  writeActions?: { onEdit: (id: string) => void; refresh: () => void };
 }) {
   const t = copy[lang];
-  const columns = [t.date, t.note, t.category, t.amount, t.recorder, t.expenseActions];
+  const columns = [t.date, t.note, t.category, t.amount, t.recorder];
+  if (writeActions) columns.push(t.expenseActions);
   function actions(expense: Expense) {
+    if (!writeActions) return null;
     return <div className="flex items-center gap-0.5">
       {!expense.voided && <Button variant="ghost" className="size-11 p-0" aria-label={t.editAction} title={t.editAction}
-        onClick={() => onEdit(expense.id)}><Pencil size={17} aria-hidden /></Button>}
-      <DeleteExpenseAction expense={expense} lang={lang} iconOnly onDeleted={onDeleted} onRefresh={onRefresh} />
+        onClick={() => writeActions.onEdit(expense.id)}><Pencil size={17} aria-hidden /></Button>}
+      <DeleteExpenseAction expense={expense} lang={lang} iconOnly onDeleted={writeActions.refresh} onRefresh={writeActions.refresh} />
     </div>;
   }
   return <div className="history-card">
@@ -88,19 +88,22 @@ function HistoryRows({ expenses, lang, onOpen, onEdit, onDeleted, onRefresh }: {
         <tbody className="divide-y divide-border">
           {expenses.map(expense => {
             const { id, payment, note, category, recorder, voided } = expense;
+            const label = note || categories[category][lang];
             return <tr key={id} className="history-entry hover:bg-muted/55" data-voided={Boolean(voided)}>
               <td className="whitespace-nowrap py-4"><HistoryDate value={payment.paidOn} lang={lang} /></td>
               <td className="max-w-56 py-4">
-                {voided ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold"
-                  aria-label={`${t.details} · ${note || categories[category][lang]}`} onClick={() => onOpen(id)}>
-                  <bdi>{note || "—"}</bdi></button>
-                  : <bdi className="history-label block truncate font-semibold">{note || "—"}</bdi>}
+                {note ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
+                  aria-label={`${t.details} · ${label}`} onClick={() => onOpen(id)}><bdi>{note}</bdi></button> : "—"}
                 {voided && <span className="sr-only">{t.voidedStatus}</span>}
               </td>
-              <td className="py-4"><CategoryChip category={category} lang={lang} /></td>
+              <td className="py-4">{note ? <CategoryChip category={category} lang={lang} /> :
+                <button type="button" className="rounded-full hover:underline" aria-label={`${t.details} · ${label}`} onClick={() => onOpen(id)}>
+                  <CategoryChip category={category} lang={lang} />
+                </button>}
+              </td>
               <td className="history-amount py-4"><HistoryAmounts payment={payment} lang={lang} /></td>
               <td className="whitespace-nowrap py-4">{parentName(recorder, lang)}</td>
-              <td>{actions(expense)}</td>
+              {writeActions && <td>{actions(expense)}</td>}
             </tr>;
           })}
         </tbody>
@@ -113,9 +116,8 @@ function HistoryRows({ expenses, lang, onOpen, onEdit, onDeleted, onRefresh }: {
         return <li key={id} className="history-entry grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2.5 px-3 py-3" data-voided={Boolean(voided)}>
           <CategoryIcon category={category} className="size-9 rounded-xl" />
           <div className="grid min-w-0 gap-0.5">
-            {voided ? <button type="button" dir="auto" className="history-label truncate text-start font-semibold"
+            <button type="button" dir="auto" className="history-label truncate text-start font-semibold hover:underline"
               aria-label={`${t.details} · ${label}`} onClick={() => onOpen(id)}>{label}</button>
-              : <span dir="auto" className="history-label truncate font-semibold">{label}</span>}
             {note && <span className="text-xs text-muted-foreground">{categories[category][lang]}</span>}
             <span className="text-xs text-muted-foreground">
               <HistoryDate value={payment.paidOn} lang={lang} /> · {parentName(recorder, lang)}
@@ -132,8 +134,8 @@ function HistoryRows({ expenses, lang, onOpen, onEdit, onDeleted, onRefresh }: {
   </div>;
 }
 
-export function ExpensesHistory({ lang, version, onOpen, onEdit }: {
-  lang: Language; version: number; onOpen: (id: string) => void; onEdit: (id: string) => void;
+export function ExpensesHistory({ lang, version, canManage, onOpen, onEdit }: {
+  lang: Language; version: number; canManage: boolean; onOpen: (id: string) => void; onEdit: (id: string) => void;
 }) {
   const t = copy[lang];
   const [filters, setFilters] = useState(emptyFilters);
@@ -199,8 +201,8 @@ export function ExpensesHistory({ lang, version, onOpen, onEdit }: {
         <p className="font-semibold">{filtered ? t.historyNoMatches : t.historyEmpty}</p>
         {filtered && <Button variant="outline" className="rounded-full" onClick={clearFilters}>{t.historyClearFilters}</Button>}
       </div>}
-      {page && page.expenses.length > 0 && <HistoryRows expenses={page.expenses} lang={lang} onOpen={onOpen} onEdit={onEdit}
-        onDeleted={loadPage} onRefresh={loadPage} />}
+      {page && page.expenses.length > 0 && <HistoryRows expenses={page.expenses} lang={lang} onOpen={onOpen}
+        writeActions={canManage ? { onEdit, refresh: loadPage } : undefined} />}
       {error !== null && <div className="history-error flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
         <p role="alert" className="flex items-center gap-2 text-sm"><AlertCircle size={18} className="shrink-0" aria-hidden="true" />{errorMessage(error.code, lang)}</p>
         <Button variant="outline" className="rounded-full" onClick={() => loadPage(error.after)}>{t.retry}</Button>

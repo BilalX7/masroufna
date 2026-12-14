@@ -1,4 +1,4 @@
-import { categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type MonthReview, type Parent } from "../shared/expenses.ts";
+import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview, type WorkspaceRole } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 
 export class ExpenseError extends Error {
@@ -12,7 +12,7 @@ export class ExpenseError extends Error {
   }
 }
 
-type HouseholdParent = Parent & { householdId: string };
+type Membership = Member & { workspaceId: string; role: WorkspaceRole };
 type ExpenseRow = {
   id: string;
   createdAt: string;
@@ -150,69 +150,77 @@ function requireExpenseRevision(input: unknown, current: Expense): number {
 }
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
-  async function requireParent(): Promise<HouseholdParent> {
+  async function requireMembership(): Promise<Membership> {
     if (verifiedIdentity === null) throw new ExpenseError("sign-in", 401);
-    const parent = await db.prepare(`SELECT id, household_id AS householdId, name, name_ar AS nameAr
-      FROM household_members WHERE identity_id = ? AND role = 'parent' AND active = 1`).bind(verifiedIdentity).first<HouseholdParent>();
-    if (!parent) throw new ExpenseError("forbidden", 403);
-    return parent;
+    const membership = await db.prepare(`SELECT id, household_id AS workspaceId, name, name_ar AS nameAr, workspace_role AS role
+      FROM household_members WHERE identity_id = ? AND active = 1 AND workspace_role IS NOT NULL`)
+      .bind(verifiedIdentity).first<Membership>();
+    if (!membership) throw new ExpenseError("forbidden", 403);
+    return membership;
   }
 
-  async function getExpense(householdId: string, id: string): Promise<Expense> {
-    const result = await db.prepare(expenseById).bind(householdId, id).first<ExpenseRow>();
+  async function requireWriter(): Promise<Membership> {
+    const membership = await requireMembership();
+    if (!canManageExpenses(membership.role)) throw new ExpenseError("forbidden", 403);
+    return membership;
+  }
+
+  async function getExpense(workspaceId: string, id: string): Promise<Expense> {
+    const result = await db.prepare(expenseById).bind(workspaceId, id).first<ExpenseRow>();
     if (!result) throw new ExpenseError("not-found", 404);
     return asExpense(result);
   }
 
-  async function requirePayer(householdId: string, id: string) {
+  async function requirePayer(workspaceId: string, id: string) {
     const payer = await db.prepare(`SELECT id FROM household_members
-      WHERE household_id = ? AND id = ? AND role = 'parent' AND active = 1`).bind(householdId, id).first();
+      WHERE household_id = ? AND id = ? AND active = 1 AND workspace_role IS NOT NULL`).bind(workspaceId, id).first();
     if (!payer) throw new ExpenseError("payer");
   }
 
   return {
-    async viewer() {
-      const { householdId, ...parent } = await requireParent();
+    requireWriter,
+    async session() {
+      const { workspaceId, role, ...parent } = await requireMembership();
       const { results: parents } = await db.prepare(`SELECT id, name, name_ar AS nameAr FROM household_members
-        WHERE household_id = ? AND role = 'parent' AND active = 1 ORDER BY id`).bind(householdId).all<Parent>();
-      return { parent, parents };
+        WHERE household_id = ? AND active = 1 AND workspace_role IS NOT NULL ORDER BY id`).bind(workspaceId).all<Member>();
+      return { parent, parents, workspaceId, role };
     },
     async record(input: unknown) {
-      const actor = await requireParent();
+      const actor = await requireWriter();
       const expense = validateExpense(input);
-      await requirePayer(actor.householdId, expense.payerId);
+      await requirePayer(actor.workspaceId, expense.payerId);
       const expenseId = crypto.randomUUID();
       await db.batch([
         db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, note, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(expenseId, actor.householdId, expense.category, actor.id,
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(expenseId, actor.workspaceId, expense.category, actor.id,
           expense.billingFrom, expense.billingThrough, expense.note, new Date().toISOString()),
         db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate)
           VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), expenseId, expense.payerId, expense.paidOn,
           expense.amount, expense.currency, expense.rate),
       ]);
-      return getExpense(actor.householdId, expenseId);
+      return getExpense(actor.workspaceId, expenseId);
     },
     async lookup(id: string): Promise<ExpenseDetails> {
-      const actor = await requireParent();
-      const expense = await getExpense(actor.householdId, id);
+      const actor = await requireMembership();
+      const expense = await getExpense(actor.workspaceId, id);
       const { results } = await db.prepare(`
         SELECT c.id AS correctionId, c.corrected_at AS correctedAt, c.previous_values AS previousValues,
           m.id, m.name, m.name_ar AS nameAr
         FROM expense_corrections c JOIN household_members m ON m.id = c.corrected_by
         WHERE c.expense_id = ? AND c.revision <= ?
         ORDER BY c.revision DESC`).bind(id, expense.revision)
-        .all<Parent & { correctionId: string; correctedAt: string; previousValues: string }>();
+        .all<Member & { correctionId: string; correctedAt: string; previousValues: string }>();
       return { ...expense, corrections: results.map(({ correctionId, correctedAt, previousValues, ...correctedBy }) => ({
         id: correctionId, correctedAt, correctedBy, previousValues: JSON.parse(previousValues) as Correction["previousValues"],
       })) };
     },
     async correct(id: string, input: unknown): Promise<Expense> {
-      const actor = await requireParent();
-      const current = await getExpense(actor.householdId, id);
+      const actor = await requireWriter();
+      const current = await getExpense(actor.workspaceId, id);
       const next = validateExpense(input, current);
       if (current.voided) throw new ExpenseError("voided", 409);
       const revision = requireExpenseRevision(input, current);
-      if (current.payment.payer.id !== next.payerId) await requirePayer(actor.householdId, next.payerId);
+      if (current.payment.payer.id !== next.payerId) await requirePayer(actor.workspaceId, next.payerId);
       const previousValues = previousValuesOfCorrection(current, next);
       if (Object.keys(previousValues).length === 0) return current;
 
@@ -223,7 +231,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           SELECT ?, id, revision + 1, ?, ?, ? FROM expenses
           WHERE id = ? AND household_id = ? AND revision = ?
             AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)`).bind(correctionId, actor.id, new Date().toISOString(),
-          JSON.stringify(previousValues), id, actor.householdId, revision),
+          JSON.stringify(previousValues), id, actor.workspaceId, revision),
         db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, note = ?, revision = revision + 1
           WHERE id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
           .bind(next.category, next.billingFrom, next.billingThrough, next.note, correctionId),
@@ -236,11 +244,11 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       return asExpense(updated.results[0]);
     },
     async delete(id: string, input: unknown): Promise<void> {
-      const actor = await requireParent();
-      const current = await getExpense(actor.householdId, id);
+      const actor = await requireWriter();
+      const current = await getExpense(actor.workspaceId, id);
       const revision = requireExpenseRevision(input, current);
       const target = "id = ? AND household_id = ? AND revision = ?";
-      const values = [id, actor.householdId, revision];
+      const values = [id, actor.workspaceId, revision];
       const linked = `expense_id = (SELECT id FROM expenses WHERE ${target})`;
       const [, , , deleted] = await db.batch([
         db.prepare(`DELETE FROM expense_corrections WHERE ${linked}`).bind(...values),
@@ -251,7 +259,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       if (deleted.meta.changes === 0) throw new ExpenseError("conflict", 409);
     },
     async history(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {
-      const actor = await requireParent();
+      const actor = await requireMembership();
       const cursor = parseHistoryCursor(after);
       const { category, month, recorder, status } = filters;
       const query = filters.note?.trim() ?? "";
@@ -261,7 +269,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       }
 
       const conditions = ["e.household_id = ?"];
-      const values = [actor.householdId];
+      const values = [actor.workspaceId];
       if (query) conditions.push("e.note IS NOT NULL");
       if (category) {
         conditions.push("e.category = ?");
@@ -281,9 +289,11 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         db.prepare(`${expenseDetails} WHERE ${conditions.join(" AND ")} ${expenseOrder}`).bind(...values).all<ExpenseRow>(),
         db.prepare(`SELECT DISTINCT substr(p.paid_on, 1, 7) AS month FROM payments p
           JOIN expenses e ON e.id = p.expense_id WHERE e.household_id = ? ORDER BY month DESC`)
-          .bind(actor.householdId).all<{ month: string }>(),
-        db.prepare(`SELECT id, name, name_ar AS nameAr FROM household_members
-          WHERE household_id = ? AND role = 'parent' ORDER BY id`).bind(actor.householdId).all<Parent>(),
+          .bind(actor.workspaceId).all<{ month: string }>(),
+        db.prepare(`SELECT m.id, m.name, m.name_ar AS nameAr FROM household_members m
+          WHERE m.household_id = ? AND (m.workspace_role IN ('owner', 'editor') OR EXISTS (
+            SELECT 1 FROM expenses e WHERE e.household_id = m.household_id AND e.recorder_id = m.id
+          )) ORDER BY m.id`).bind(actor.workspaceId).all<Member>(),
       ]);
       // Use Unicode case conversion for Notes and keep the matches shared between paging and totals.
       const note = query.toLowerCase();
@@ -306,12 +316,12 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       };
     },
     async reviewMonth(month: unknown): Promise<MonthReview> {
-      const actor = await requireParent();
+      const actor = await requireMembership();
       if (!isMonth(month)) throw new ExpenseError("month");
       const { results } = await db.prepare(`${expenseDetails}
         WHERE e.household_id = ? AND p.paid_on BETWEEN ? AND ?
         ${expenseOrder}`)
-        .bind(actor.householdId, `${month}-01`, `${month}-31`).all<ExpenseRow>();
+        .bind(actor.workspaceId, `${month}-01`, `${month}-31`).all<ExpenseRow>();
       const expenses: Expense[] = [];
       const voidedExpenses: Expense[] = [];
       const paymentsByCategory = new Map<Category, Expense["payment"][]>();

@@ -3,31 +3,177 @@ import { readdir, readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import type { MonthReview, Session } from "../shared/expenses.ts";
+import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session } from "../shared/expenses.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
 
-async function testHousehold(t: TestContext) {
+const workspaceMigration = "db/migrations/0005-workspace-roles.sql";
+
+async function applySqlFile(db: D1Database, path: string) {
+  const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
+  await db.batch(sql.split(";").map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
+}
+
+async function testHousehold(t: TestContext, { legacy = false } = {}) {
   const worker = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: 'export default { fetch() { return new Response("test"); } }',
     d1Databases: ["DB"],
   }));
   t.after(() => worker.dispose());
-  const db = await worker.getD1Database("DB");
+  const db = await worker.getD1Database("DB") as unknown as D1Database;
   const migrations = (await readdir(new URL("../db/migrations/", import.meta.url))).filter(file => file.endsWith(".sql")).sort();
   for (const path of [...migrations.map(file => `db/migrations/${file}`), "db/local-parents.sql"]) {
-    const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
-    await db.batch(sql.split(";").map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+    if (legacy && path === workspaceMigration) break;
+    await applySqlFile(db, path);
   }
-  return db as unknown as D1Database;
+  return db;
 }
 
 function seedLegacyVoid(db: D1Database, id: string, reason: string) {
   return db.prepare("INSERT INTO expense_voids (expense_id, voided_by, voided_at, reason) VALUES (?, 'dad', ?, ?)")
     .bind(id, "2026-12-01T12:00:00.000Z", reason).run();
 }
+
+function localRequests(db: D1Database) {
+  const origin = "http://localhost:5173";
+  const env = {
+    DB: db,
+    OPENAI_API_KEY: "test-key",
+    ASSETS: {
+      async fetch() { assert.fail("Session requests must go to the Worker"); },
+      connect() { assert.fail("Session requests should not open sockets"); },
+    },
+  };
+  return (path: string, { member, method = "GET", body }: { member?: string; method?: string; body?: unknown } = {}) =>
+    localWorker.fetch(new Request(`${origin}/api/${path}`, {
+      method,
+      headers: {
+        ...(member && { Cookie: `masroufna-local=${member}` }),
+        ...(body !== undefined && { Origin: origin, "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env);
+}
+
+test("the existing demo parents open the same Workspace with explicit roles", async t => {
+  const request = localRequests(await testHousehold(t));
+  for (const [id, role] of [["mom", "owner"], ["dad", "editor"]]) {
+    const response = await request("local/sign-in", { method: "POST", body: { parentId: id } });
+    assert.equal(response.status, 200);
+    const session = await response.json() as Session;
+    assert.ok(session.parent);
+    assert.equal(session.role, role);
+    assert.equal(session.workspaceId, "demo-household");
+  }
+});
+
+test("a Viewer can review Expenses and Corrections, while only the Owner and Editor can manage them", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const session = await request("local/sign-in", { method: "POST", body: { parentId: "viewer" } });
+  assert.equal(session.status, 200);
+  const viewer = await session.json() as Session;
+  assert.ok(viewer.parent);
+  assert.equal(viewer.role, "viewer");
+  assert.equal(viewer.audioTranscription, undefined);
+
+  const input = { category: "groceries", payerId: "viewer", paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  const created = await request("expenses", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const expense = await created.json() as Expense;
+  assert.equal(expense.payment.payer.id, "viewer");
+  const detail = `expenses/${expense.id}`;
+  const correction = await request(detail, { member: "dad", method: "PATCH", body: { ...input, revision: 0, amount: "25" } });
+  assert.equal(correction.status, 200);
+
+  const read = await request(detail, { member: "viewer" });
+  assert.equal(read.status, 200);
+  const details = await read.json() as ExpenseDetails;
+  assert.equal(details.corrections[0].correctedBy.id, "dad");
+  assert.equal(details.corrections[0].previousValues.original?.amount, "20");
+  const month = await request("expenses?month=2026-11", { member: "viewer" });
+  assert.equal(month.status, 200);
+  assert.equal((await month.json() as MonthReview).convertedTotal, "25.00");
+  const history = await request("expenses/history?recorder=mom", { member: "viewer" });
+  assert.equal(history.status, 200);
+  assert.deepEqual((await history.json() as ExpenseHistoryPage).expenses.map(entry => entry.id), [expense.id]);
+
+  for (const [path, method, body] of [
+    ["expenses", "POST", input], [detail, "PATCH", { ...input, revision: 1 }],
+    [detail, "DELETE", { revision: 1 }], ["expenses/transcription", "POST", {}],
+  ] as const) {
+    const denied = await request(path, { member: "viewer", method, body });
+    assert.equal(denied.status, 403, `${method} ${path}`);
+    assert.deepEqual(await denied.json(), { error: "forbidden" });
+  }
+  const deleted = await request(detail, { member: "mom", method: "DELETE", body: { revision: 1 } });
+  assert.equal(deleted.status, 200);
+  assert.equal((await request(detail, { member: "viewer" })).status, 404);
+});
+
+test("the Workspace upgrade preserves legacy Expenses, Payments, Corrections, Voids and totals", async t => {
+  const db = await testHousehold(t, { legacy: true });
+  const usdId = "00000000-0000-4000-8000-000000000001";
+  const lbpId = "00000000-0000-4000-8000-000000000002";
+  const voidedId = "00000000-0000-4000-8000-000000000003";
+  await db.batch([
+    db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar, active) VALUES
+      ('mom', 'demo-household', 'local-mom', 'parent', 'Original Mom', 'ماما', 1),
+      ('dad', 'demo-household', 'local-dad', 'parent', 'Original Dad', 'بابا', 1),
+      ('child', 'demo-household', 'local-child', 'child', 'Original Child', 'طفل', 1),
+      ('former', 'demo-household', 'local-former', 'parent', 'Former Parent', 'عضو سابق', 0)`),
+    db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, created_at, revision) VALUES
+      (?, 'demo-household', 'groceries', 'mom', '2026-11-17T12:00:00Z', 1),
+      (?, 'demo-household', 'electricity', 'former', '2026-11-18T12:00:00Z', 0),
+      (?, 'demo-household', 'electricity', 'dad', '2026-11-19T12:00:00Z', 0)`).bind(usdId, lbpId, voidedId),
+    db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate) VALUES
+      ('original-usd', ?, 'dad', '2026-11-17', '20', 'USD', NULL),
+      ('original-lbp', ?, 'child', '2026-11-18', '895000', 'LBP', '89500'),
+      ('original-void', ?, 'mom', '2026-11-19', '895000', 'LBP', '89500')`).bind(usdId, lbpId, voidedId),
+    db.prepare(`INSERT INTO expense_corrections (id, expense_id, revision, corrected_by, corrected_at, previous_values)
+      VALUES ('original-correction', ?, 1, 'dad', '2026-11-17T13:00:00Z', ?)`).bind(usdId,
+      JSON.stringify({ payer: { id: "former", name: "Earlier Name", nameAr: "اسم سابق" }, original: { amount: "22", currency: "USD" } })),
+  ]);
+  await seedLegacyVoid(db, voidedId, "Duplicate before the upgrade");
+  await applySqlFile(db, workspaceMigration);
+
+  const request = localRequests(db);
+  const month = await request("expenses?month=2026-11", { member: "mom" });
+  assert.equal(month.status, 200);
+  const review = await month.json() as MonthReview;
+  assert.equal(review.convertedTotal, "30.00");
+  assert.deepEqual(review.originalTotals, { USD: "20.00", LBP: "895000" });
+  assert.deepEqual(review.expenses.map(entry => entry.id), [lbpId, usdId]);
+  assert.deepEqual(review.voidedExpenses.map(entry => entry.id), [voidedId]);
+  assert.equal(review.voidedExpenses[0].payment.id, "original-void");
+  assert.equal(review.voidedExpenses[0].voided?.reason, "Duplicate before the upgrade");
+  assert.equal(review.expenses[0].recorder.name, "Former Parent");
+  assert.equal(review.expenses[0].payment.id, "original-lbp");
+  assert.equal(review.expenses[0].payment.payer.name, "Original Child");
+  assert.equal(review.expenses[0].payment.rate, "89500");
+
+  const details = await request(`expenses/${usdId}`, { member: "dad" });
+  assert.equal(details.status, 200);
+  const usd = await details.json() as ExpenseDetails;
+  assert.equal(usd.payment.id, "original-usd");
+  assert.equal(usd.recorder.name, "Original Mom");
+  assert.equal(usd.payment.payer.name, "Original Dad");
+  assert.equal(usd.corrections[0].id, "original-correction");
+  assert.equal(usd.corrections[0].correctedBy.name, "Original Dad");
+  assert.equal(usd.corrections[0].previousValues.payer?.name, "Earlier Name");
+  const history = await request("expenses/history?month=2026-11", { member: "dad" });
+  assert.equal(history.status, 200);
+  const page = await history.json() as ExpenseHistoryPage;
+  assert.deepEqual(page.summary, { matchCount: 3, convertedTotal: "30.00", originalTotals: { USD: "20.00", LBP: "895000" } });
+  assert.ok(page.recorders.some(recorder => recorder.id === "former"));
+  const corrected = await request(`expenses/${lbpId}`, { member: "dad", method: "PATCH", body: {
+    revision: 0, category: "electricity", payerId: "child", paidOn: "2026-11-18", currency: "LBP", amount: "895000", rate: "89500", note: "Historical Payer preserved",
+  } });
+  assert.equal(corrected.status, 200);
+  assert.equal((await corrected.json() as Expense).payment.payer.id, "child");
+});
 
 test("a parent can look up the other parent's USD groceries without a receipt", async t => {
   const db = await testHousehold(t);
@@ -160,8 +306,8 @@ test("Expense history totals include Paid matches beyond the first page and coun
 
 test("private Expense history only reads records for the active parent's household", async t => {
   const db = await testHousehold(t);
-  await db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar)
-    VALUES ('other-parent', 'other-household', 'local-other-parent', 'parent', 'Other parent', 'والد آخر')`).run();
+  await db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar, workspace_role)
+    VALUES ('other-parent', 'other-household', 'local-other-parent', 'parent', 'Other parent', 'والد آخر', 'owner')`).run();
   const mom = householdExpenses(db, "local-mom");
   const other = householdExpenses(db, "local-other-parent");
   const input = { category: "groceries", currency: "USD", amount: "20", paidOn: "2026-11-11", note: "October household" };
@@ -238,11 +384,20 @@ test("a Correction preserves legacy Billing Months and a Note omitted by an olde
   ]);
 });
 
-test("hosted requests require an Access application token and an active household parent", async t => {
+test("hosted requests use the verified identity's active Workspace Membership for every Expense operation", async t => {
   const db = await testHousehold(t);
   await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'mom'").bind("access:mom@example.test").run();
-  await householdExpenses(db, "local-dad").record({
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'dad'").bind("access:dad@example.test").run();
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'child'").bind("access:child@example.test").run();
+  await db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar, active, workspace_role) VALUES
+    ('remote-owner', 'other-workspace', 'access:other@example.test', 'parent', 'Other Owner', 'مالك آخر', 1, 'owner'),
+    ('uninvited', 'demo-household', 'access:uninvited@example.test', 'parent', 'Uninvited', 'غير مدعو', 1, NULL),
+    ('inactive', 'demo-household', 'access:inactive@example.test', 'parent', 'Inactive', 'غير نشط', 0, 'editor')`).run();
+  const own = await householdExpenses(db, "access:dad@example.test").record({
     category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "20",
+  });
+  const foreign = await householdExpenses(db, "access:other@example.test").record({
+    category: "groceries", payerId: "remote-owner", paidOn: "2026-11-18", currency: "USD", amount: "500",
   });
   const env = {
     DB: db,
@@ -270,29 +425,67 @@ test("hosted requests require an Access application token and an active househol
   const token = (email: string, audience = env.ACCESS_AUDIENCE, expiration = "5m") =>
     new SignJWT({ email, type: "app" }).setProtectedHeader({ alg: "RS256", kid: jwk.kid })
       .setIssuer(env.ACCESS_ISSUER).setAudience(audience).setSubject("test-user").setExpirationTime(expiration).sign(privateKey);
-  const get = (path: string, assertion?: string) => hostedWorker.fetch(new Request(`https://masroufna.example.test${path}`, {
-    headers: assertion ? { "Cf-Access-Jwt-Assertion": assertion } : { Cookie: "masroufna-local=mom" },
+  const origin = "https://masroufna.example.test";
+  const send = (path: string, assertion?: string, method = "GET", body?: unknown) => hostedWorker.fetch(new Request(`${origin}${path}`, {
+    method,
+    headers: {
+      ...(assertion ? { "Cf-Access-Jwt-Assertion": assertion } : { Cookie: "masroufna-local=mom" }),
+      ...(body !== undefined && { Origin: origin, "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   }), env);
 
-  assert.equal((await get("/")).status, 200);
-  assert.equal((await get("/app")).status, 303);
+  assert.equal((await send("/")).status, 200);
+  assert.equal((await send("/app")).status, 303);
   const november = "/api/expenses?month=2026-11";
-  assert.equal((await get(november)).status, 401);
-  assert.equal((await get(november, await token("mom@example.test", "different-app"))).status, 401);
-  assert.equal((await get(november, await token("mom@example.test", env.ACCESS_AUDIENCE, "0s"))).status, 401);
-  assert.equal((await get(november, await token("unapproved@example.test"))).status, 403);
+  assert.equal((await send(november)).status, 401);
+  assert.equal((await send(november, await token("mom@example.test", "different-app"))).status, 401);
+  assert.equal((await send(november, await token("mom@example.test", env.ACCESS_AUDIENCE, "0s"))).status, 401);
+  for (const address of ["unapproved", "uninvited", "inactive", "child"]) {
+    assert.equal((await send(november, await token(`${address}@example.test`))).status, 403, address);
+  }
   const approved = await token("Mom@example.test");
   const [header, claims, signature] = approved.split(".");
   const invalidSignature = (signature[0] === "A" ? "B" : "A") + signature.slice(1);
-  assert.equal((await get(november, `${header}.${claims}.${invalidSignature}`)).status, 401);
-  const app = await get("/app", approved);
+  assert.equal((await send(november, `${header}.${claims}.${invalidSignature}`)).status, 401);
+  const app = await send("/app", approved);
   assert.equal(app.status, 200);
   assert.equal(app.headers.get("Cache-Control"), "no-store");
-  const session = await get("/api/session", approved);
-  assert.equal((await session.json() as Session).parent?.id, "mom");
-  const response = await get(november, approved);
+  const session = await send("/api/session", approved);
+  const membership = await session.json() as Session;
+  assert.ok(membership.parent);
+  assert.equal(membership.parent.id, "mom");
+  assert.equal(membership.role, "owner");
+  const response = await send(november, approved);
   assert.equal(response.status, 200);
   assert.equal((await response.json() as MonthReview).convertedTotal, "20.00");
+
+  const other = await token("other@example.test");
+  const foreignHistory = await send("/api/expenses/history?month=2026-11&category=groceries", other);
+  assert.equal(foreignHistory.status, 200);
+  const page = await foreignHistory.json() as ExpenseHistoryPage;
+  assert.deepEqual(page.expenses.map(expense => expense.id), [foreign.id]);
+  assert.deepEqual(page.summary, { matchCount: 1, convertedTotal: "500.00", originalTotals: { USD: "500.00", LBP: "0" } });
+  const empty = await send("/api/expenses/history?recorder=dad", other);
+  assert.equal((await empty.json() as ExpenseHistoryPage).summary.matchCount, 0);
+  const ownDetail = `/api/expenses/${own.id}`;
+  for (const method of ["GET", "PATCH", "DELETE"]) {
+    assert.equal((await send(ownDetail, other, method, method === "GET" ? undefined : { revision: 0 })).status, 404);
+  }
+  const input = { category: "groceries", paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  for (const payerId of ["uninvited", "inactive", "child", "remote-owner"]) {
+    const rejected = await send("/api/expenses", approved, "POST", { ...input, payerId });
+    assert.equal(rejected.status, 400, payerId);
+    assert.deepEqual(await rejected.json(), { error: "payer" });
+  }
+  assert.equal((await send(`/api/expenses/${foreign.id}`, other, "PATCH", { ...input, revision: 0, payerId: "dad" })).status, 400);
+
+  const editor = await token("dad@example.test");
+  await db.prepare("UPDATE household_members SET workspace_role = 'viewer' WHERE id = 'dad'").run();
+  assert.equal((await send(ownDetail, editor)).status, 200);
+  assert.equal((await send(ownDetail, editor, "DELETE", { revision: 0 })).status, 403);
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'dad'").run();
+  assert.equal((await send(ownDetail, editor)).status, 403);
 });
 
 test("an LBP EDL bill appears in its payment month with its original and converted amounts", async t => {
@@ -574,7 +767,8 @@ test("an inactive local parent has their cookie cleared and the other parent can
   assert.match(session.headers.get("Set-Cookie") ?? "", /Max-Age=0/);
   const signedOut = await session.json();
   assert.deepEqual(signedOut, {
-    parent: null, parents: [{ id: "dad", name: "Dad", nameAr: "بابا" }], localSignIn: true,
+    parent: null, parents: [{ id: "dad", name: "Dad", nameAr: "بابا" },
+      { id: "viewer", name: "Demo Viewer", nameAr: "مشاهد تجريبي" }], localSignIn: true,
   });
   const signedIn = await localWorker.fetch(new Request(`${origin}/api/local/sign-in`, {
     method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ parentId: "dad" }),

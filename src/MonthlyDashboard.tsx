@@ -80,13 +80,13 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
 }
 
 export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
-  lang: Language; month: string; setMonth: (month: string) => void; onAdd: () => void; onOpen: (id: string) => void;
+  lang: Language; month: string; setMonth: (month: string) => void; onAdd?: () => void; onOpen: (id: string) => void;
 }) {
   const t = copy[lang];
   return <section aria-labelledby="month-title">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="month-title" className="text-3xl font-bold">{t.monthView}</h1>
-      <Button onClick={onAdd}><Plus size={18} aria-hidden />{t.addExpense}</Button>
+      {onAdd && <Button onClick={onAdd}><Plus size={18} aria-hidden />{t.addExpense}</Button>}
     </div>
     <div className="page-card mt-4 flex items-center gap-2 px-2 py-1.5 sm:px-4">
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.previousMonth} disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>

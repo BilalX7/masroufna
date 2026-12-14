@@ -33,7 +33,13 @@ export function isMonth(value: unknown): value is string {
 export type Category = keyof typeof categories;
 export type Currency = "USD" | "LBP";
 export type Language = "en" | "ar";
-export type Parent = { id: string; name: string; nameAr: string };
+export type Member = { id: string; name: string; nameAr: string };
+export type Parent = Member;
+export type WorkspaceRole = "owner" | "editor" | "viewer";
+
+export function canManageExpenses(role: WorkspaceRole): boolean {
+  return role === "owner" || role === "editor";
+}
 export type BillingMonths = { from: string; through: string };
 
 export type ExpenseVoid = { voidedBy: Parent; voidedAt: string; reason: string };
@@ -112,11 +118,21 @@ export type ExpenseInput = {
 
 export type CorrectionInput = ExpenseInput & { revision: number };
 
-export type Session = {
-  parent: Parent | null;
-  parents: Parent[];
+export type SignedInSession = {
+  // Keep the existing session field names for the signed-in Member and Payer options.
+  parent: Member;
+  parents: Member[];
+  workspaceId: string;
+  role: WorkspaceRole;
   localSignIn: boolean;
   audioTranscription?: boolean;
+};
+
+export type Session = SignedInSession | {
+  parent: null;
+  parents: Member[];
+  localSignIn: boolean;
+  audioTranscription?: never;
 };
 
 export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |

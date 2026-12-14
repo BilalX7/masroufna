@@ -12,13 +12,13 @@ npm run db:local
 npm run dev
 ```
 
-On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Open `http://127.0.0.1:5173`, choose **Sign in**, then select **Mom** or **Dad**. For a quick walkthrough with an empty month, record a 20 USD grocery purchase and a 900,000 LBP electricity bill paid in that same month. The electricity form previews 10 USD at the suggested rate. Use the month selector to find both entries by Payment Date and see a 30 USD combined total.
+On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Open `http://127.0.0.1:5173` and choose **Sign in**. **Mom** is the demo Workspace Owner, **Dad** is its Editor, and **Demo Viewer** can read the same records and totals. For a quick walkthrough, use an empty month and record a 20 USD grocery purchase and a 900,000 LBP electricity bill paid in that month. The electricity form previews 10 USD at the suggested rate. Sign in as Demo Viewer and select that month to see both entries and the 30 USD combined total.
 
 Use the pencil on an Expenses row to correct it. The edit form shows the original Recorder and Correction history in an expandable section. If you correct the Payment Date, the dashboard counts it in the corrected month.
 
 For a duplicate or mistaken entry, choose **Delete expense** and confirm. This permanently removes the Expense, Payment, and Correction history from the live database. Older Voided Expenses remain available for review and can be deleted individually.
 
-The local database and demo sign-in are for test data. The dev server binds to loopback. The hosted Worker uses Cloudflare Access and checks active parent membership on every data request.
+The local database and demo sign-in are for test data. The dev server binds to loopback. The hosted Worker uses Cloudflare Access and checks active Workspace Membership and its role on every Expense request.
 
 ## Voice entry
 
@@ -30,7 +30,16 @@ The microphone records up to 12 seconds and sends the clip through Masroufna’s
 
 Confirm the account is on Workers Free and the owner approves the payment-details step for Zero Trust Free before provisioning. Enable email one-time PIN in Zero Trust. Configure one self-hosted Access application for the Worker hostname at `/app`, `/api`, and `/api/*`. Select **One-time PIN** as the application's only login method. Allow the two parents' exact email addresses and leave the landing page at `/` public. Keep the Access cookie path setting disabled so the same session covers the app and API. [Cloudflare Zero Trust setup](https://developers.cloudflare.com/cloudflare-one/setup/) · [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) · [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
 
-Use a dedicated hosted D1 database and apply the migrations in `db/migrations`. Create two active parent memberships for the same household using stable member IDs and identity IDs of the form `access:<lowercase email>`. Keep those email addresses in Cloudflare and D1.
+Use a dedicated hosted D1 database and apply the migrations in `db/migrations`. For a fresh database, create two active members under one household ID, with `workspace_role` set to `owner` and `editor` respectively. Use stable member IDs and identity IDs of the form `access:<lowercase email>`. Keep the email addresses in Cloudflare and D1.
+
+For an existing database, choose which parent is the Owner. After applying `0005-workspace-roles.sql` and before deploying the updated Worker, check the two existing rows and assign their roles using their current member IDs and household ID. The migration backfills Mom and Dad in `demo-household`. For a differently named household, replace the three placeholders below with the existing IDs. Verify one active Owner and one active Editor in that household before switching the Worker.
+
+```sql
+UPDATE household_members
+SET workspace_role = CASE id WHEN '<owner member ID>' THEN 'owner' WHEN '<editor member ID>' THEN 'editor' END
+WHERE household_id = '<existing household ID>' AND active = 1 AND role = 'parent'
+  AND id IN ('<owner member ID>', '<editor member ID>');
+```
 
 Use Node.js 24.22 or a later 24.x LTS release for the Cloudflare CLI. Set `MASROUFNA_D1_ID`, `MASROUFNA_ACCESS_ISSUER` (the HTTPS Access team domain), and `MASROUFNA_ACCESS_AUDIENCE` (the application's AUD tag) together in the deployment shell. Deploy with `npm.cmd run deploy` on Windows, or `npm run deploy` elsewhere. Deployment requires all three settings and disables preview URLs. [Worker deployment](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) · [Access audience and identity validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)
 
@@ -44,4 +53,4 @@ npm test
 npm run build
 ```
 
-The integration tests use a fresh local D1 database through the Household Expenses interface. The font licenses are distributed with the app assets.
+The integration tests use local D1 through the Worker request and Household Expenses interfaces. The font licenses are distributed with the app assets.

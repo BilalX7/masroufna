@@ -14,14 +14,15 @@ function NavigationItem({ label, icon: Icon, current, onClick }: {
   </button>;
 }
 
-export function AppNavigation({ lang, current, onNavigate, onAdd }: {
+export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled }: {
   lang: Language;
   current: Destination;
   onNavigate: (destination: Destination) => void;
   onAdd?: () => void;
+  addDisabled?: boolean;
 }) {
   const t = copy[lang];
-  return <nav className="app-navigation" aria-label={t.navigation}>
+  return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
       <span className="app-navigation-mark grid size-10 place-items-center rounded-2xl" aria-hidden="true">
         <svg viewBox="0 0 32 32" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -31,15 +32,15 @@ export function AppNavigation({ lang, current, onNavigate, onAdd }: {
       </span>
       {t.app}
     </div>
-    <Button className="app-navigation-add mb-3 hidden min-h-12 rounded-full text-base shadow-md lg:inline-flex"
-      aria-haspopup="dialog" onClick={onAdd} disabled={!onAdd}>
+    {onAdd && <Button className="app-navigation-add mb-3 hidden min-h-12 rounded-full text-base shadow-md lg:inline-flex"
+      aria-haspopup="dialog" onClick={onAdd} disabled={addDisabled}>
       <Plus size={20} aria-hidden="true" />{t.addExpense}
-    </Button>
+    </Button>}
     <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
-    <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] active:scale-95 lg:hidden"
-      aria-label={t.addExpense} aria-haspopup="dialog" onClick={onAdd} disabled={!onAdd}>
+    {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] active:scale-95 lg:hidden"
+      aria-label={t.addExpense} aria-haspopup="dialog" onClick={onAdd} disabled={addDisabled}>
       <Plus size={28} aria-hidden="true" />
-    </Button>
+    </Button>}
     <NavigationItem label={t.expenses} icon={Wallet} current={current === "history"} onClick={() => onNavigate("history")} />
   </nav>;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
-import { categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
+import { canManageExpenses, categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { api, failureCode, hostedSessionExpired } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
@@ -88,7 +88,9 @@ function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
   </div>;
 }
 
-function ExpenseDetails({ id, lang, onEdit, onDeleted }: { id: string; lang: Language; onEdit: () => void; onDeleted: () => void }) {
+function ExpenseDetails({ id, lang, writeActions }: {
+  id: string; lang: Language; writeActions?: { onEdit: () => void; onDeleted: () => void };
+}) {
   const t = copy[lang];
   const { entry, error, refresh } = useExpenseDetails(id);
   const voidedHeading = useRef<HTMLHeadingElement>(null);
@@ -108,10 +110,10 @@ function ExpenseDetails({ id, lang, onEdit, onDeleted }: { id: string; lang: Lan
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <h1 id="details-title" className="text-3xl font-bold">{t.details}</h1>
-      <div className="flex flex-wrap gap-2">
-        {!voided && <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>}
-        <DeleteExpenseAction expense={entry} lang={lang} onDeleted={onDeleted} onRefresh={refresh} />
-      </div>
+      {writeActions && <div className="flex flex-wrap gap-2">
+        {!voided && <Button variant="outline" onClick={writeActions.onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>}
+        <DeleteExpenseAction expense={entry} lang={lang} onDeleted={writeActions.onDeleted} onRefresh={refresh} />
+      </div>}
     </div>
     {voided && <section aria-labelledby="voided-title" className="mb-4 rounded-xl border border-destructive/30 bg-destructive-surface px-4 py-3">
       <h2 ref={voidedHeading} id="voided-title" tabIndex={-1} className="font-bold text-destructive">{t.voidedExpense}</h2>
@@ -210,9 +212,10 @@ export function App() {
 
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
   const destination = "backTo" in screen ? screen.backTo : screen.type;
-  const openAddExpense = () => setAddingExpense(true);
+  const canManage = canManageExpenses(session.role);
+  const openAddExpense = canManage ? () => setAddingExpense(true) : undefined;
   return <div className="signed-in-shell min-h-dvh" data-destination={destination}>
-    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={screen.type === "edit" ? undefined : openAddExpense} />
+    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={openAddExpense} addDisabled={screen.type === "edit"} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
         <div className="flex min-h-15 flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-10">
@@ -228,21 +231,22 @@ export function App() {
         {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
           onAdd={openAddExpense} onOpen={id => openExpense(id, "month")} />}
         {destination === "history" && <div hidden={screen.type !== "history"}>
-          <ExpensesHistory version={historyVersion} lang={lang} onOpen={id => openExpense(id, "history")}
-            onEdit={id => editExpense(id, "history")} />
+          <ExpensesHistory version={historyVersion} lang={lang} canManage={canManage}
+            onOpen={id => openExpense(id, "history")} onEdit={id => editExpense(id, "history")} />
         </div>}
-        {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
+        {screen.type === "edit" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => {
             if (screen.backTo === "history") {
               invalidateHistory("history");
               navigate("history");
             } else showSavedExpense(entry, "month");
           }} onBack={() => screen.backTo === "history" ? navigate("history") : openExpense(screen.id, "month")} />}
-        {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang}
-          onDeleted={() => { invalidateHistory(screen.backTo); navigate(screen.backTo); }}
-          onEdit={() => editExpense(screen.id, screen.backTo)} />}
+        {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang} writeActions={canManage ? {
+          onDeleted: () => { invalidateHistory(screen.backTo); navigate(screen.backTo); },
+          onEdit: () => editExpense(screen.id, screen.backTo),
+        } : undefined} />}
       </main>
-      {addingExpense && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} audioTranscription={session.audioTranscription}
+      {addingExpense && canManage && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} audioTranscription={session.audioTranscription}
         onSaved={entry => {
           setAddingExpense(false);
           showSavedExpense(entry, destination);
