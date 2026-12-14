@@ -1,18 +1,24 @@
-import { Home, Wallet } from "lucide-react";
+import { Home, Plus, Wallet, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
 import { copy } from "../copy.ts";
+import { Button } from "./ui.tsx";
 
 export type Destination = "month" | "history";
 
-const destinations = [
-  { screen: "month", label: "home", icon: Home },
-  { screen: "history", label: "expenses", icon: Wallet },
-] as const;
+function NavigationItem({ label, icon: Icon, current, onClick }: {
+  label: string; icon: LucideIcon; current: boolean; onClick: () => void;
+}) {
+  return <button type="button" className="app-navigation-item" aria-current={current ? "page" : undefined} onClick={onClick}>
+    <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+    {label}
+  </button>;
+}
 
-export function AppNavigation({ lang, current, onNavigate }: {
+export function AppNavigation({ lang, current, onNavigate, onAdd }: {
   lang: Language;
   current: Destination;
   onNavigate: (destination: Destination) => void;
+  onAdd?: () => void;
 }) {
   const t = copy[lang];
   return <nav className="app-navigation" aria-label={t.navigation}>
@@ -25,10 +31,15 @@ export function AppNavigation({ lang, current, onNavigate }: {
       </span>
       {t.app}
     </div>
-    {destinations.map(({ screen, label, icon: Icon }) => <button key={screen} type="button" className="app-navigation-item"
-      aria-current={current === screen ? "page" : undefined} onClick={() => onNavigate(screen)}>
-      <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-      {t[label]}
-    </button>)}
+    <Button className="app-navigation-add mb-3 hidden min-h-12 rounded-full text-base shadow-md lg:inline-flex"
+      aria-haspopup="dialog" onClick={onAdd} disabled={!onAdd}>
+      <Plus size={20} aria-hidden="true" />{t.addExpense}
+    </Button>
+    <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
+    <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] active:scale-95 lg:hidden"
+      aria-label={t.addExpense} aria-haspopup="dialog" onClick={onAdd} disabled={!onAdd}>
+      <Plus size={28} aria-hidden="true" />
+    </Button>
+    <NavigationItem label={t.expenses} icon={Wallet} current={current === "history"} onClick={() => onNavigate("history")} />
   </nav>;
 }

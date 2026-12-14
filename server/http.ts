@@ -1,8 +1,14 @@
-import type { ErrorCode } from "../shared/expenses.ts";
+import type { ErrorCode, Parent, Session } from "../shared/expenses.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
+import { transcribeExpense } from "./expense-transcription.ts";
 
 export interface Env {
   ASSETS: Fetcher;
+  OPENAI_API_KEY?: string;
+}
+
+export function parentSession(viewer: { parent: Parent; parents: Parent[] }, localSignIn: boolean, env: Env): Session {
+  return { ...viewer, localSignIn, ...(env.OPENAI_API_KEY?.trim() && { audioTranscription: true }) };
 }
 
 export function json(body: unknown, status = 200, extraHeaders?: HeadersInit): Response {
@@ -25,7 +31,7 @@ export function sameOrigin(request: Request, url: URL) {
   return request.headers.get("Origin") === url.origin;
 }
 
-export async function expenseResponse(request: Request, domain: ReturnType<typeof householdExpenses>) {
+export async function expenseResponse(request: Request, domain: ReturnType<typeof householdExpenses>, env: Env) {
   const url = new URL(request.url);
   try {
     if (url.pathname === "/api/expenses") {
@@ -37,17 +43,34 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       return problem("request", 405);
     }
     if (url.pathname === "/api/expenses/history") {
-      if (request.method === "GET") return json(await domain.history(url.searchParams.get("after")));
+      if (request.method === "GET") {
+        const params = url.searchParams;
+        return json(await domain.history(params.get("after"), {
+          note: params.get("note") ?? undefined,
+          category: params.get("category") ?? undefined,
+          month: params.get("month") ?? undefined,
+          recorder: params.get("recorder") ?? undefined,
+          status: params.get("status") ?? undefined,
+        }));
+      }
       return problem("request", 405);
     }
-    const expenseRoute = /^\/api\/expenses\/([0-9a-f-]{36})(\/void)?$/i.exec(url.pathname);
-    if (!expenseRoute) return problem("not-found", 404);
-    const [, expenseId, voidSuffix] = expenseRoute;
-    if (!voidSuffix && request.method === "GET") return json(await domain.lookup(expenseId));
-    const mutate = voidSuffix ? request.method === "POST" && domain.void : request.method === "PATCH" && domain.correct;
-    if (mutate) {
+    if (url.pathname === "/api/expenses/transcription") {
+      if (request.method !== "POST") return problem("request", 405);
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
-      return json(await mutate(expenseId, await jsonBody(request)));
+      await domain.viewer();
+      return json(await transcribeExpense(request, env.OPENAI_API_KEY));
+    }
+    const expenseRoute = /^\/api\/expenses\/([0-9a-f-]{36})$/i.exec(url.pathname);
+    if (!expenseRoute) return problem("not-found", 404);
+    const [, expenseId] = expenseRoute;
+    if (request.method === "GET") return json(await domain.lookup(expenseId));
+    if (request.method === "PATCH" || request.method === "DELETE") {
+      if (!sameOrigin(request, url)) return problem("forbidden", 403);
+      const input = await jsonBody(request);
+      if (request.method === "PATCH") return json(await domain.correct(expenseId, input));
+      await domain.delete(expenseId, input);
+      return json({ deleted: true });
     }
     return problem("not-found", 404);
   } catch (error) {

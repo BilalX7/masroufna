@@ -1,6 +1,6 @@
 import type { Parent, Session } from "../shared/expenses.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
-import { expenseResponse, type Env, json, jsonBody, problem, sameOrigin } from "./http.ts";
+import { expenseResponse, type Env, json, jsonBody, parentSession, problem, sameOrigin } from "./http.ts";
 
 const cookie = "masroufna-local";
 const testIdentities = new Map([["mom", "local-mom"], ["dad", "local-dad"]]);
@@ -26,7 +26,7 @@ export default {
       if (url.pathname === "/api/session" && request.method === "GET") {
         if (identity !== null) {
           try {
-            return json({ ...await householdExpenses(env.DB, identity).viewer(), localSignIn: true });
+            return json(parentSession(await householdExpenses(env.DB, identity).viewer(), true, env));
           } catch (error) {
             if (!(error instanceof ExpenseError && error.code === "forbidden")) throw error;
           }
@@ -39,7 +39,7 @@ export default {
         const parentId = body && typeof body === "object" && "parentId" in body ? body.parentId : null;
         const selected = typeof parentId === "string" ? testIdentities.get(parentId) : undefined;
         if (!selected) return problem("forbidden", 403);
-        return json({ ...await householdExpenses(env.DB, selected).viewer(), localSignIn: true }, 200, {
+        return json(parentSession(await householdExpenses(env.DB, selected).viewer(), true, env), 200, {
           "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}`,
         });
       }
@@ -47,7 +47,7 @@ export default {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         return json({ parent: null, parents: [], localSignIn: true } satisfies Session, 200, clearCookie);
       }
-      return expenseResponse(request, householdExpenses(env.DB, identity));
+      return expenseResponse(request, householdExpenses(env.DB, identity), env);
     } catch (error) {
       return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
     }

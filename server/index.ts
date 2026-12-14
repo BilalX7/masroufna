@@ -1,7 +1,7 @@
-import { isHostedAppPath, type Session } from "../shared/expenses.ts";
+import { isHostedAppPath } from "../shared/expenses.ts";
 import { accessIdentity } from "./access-identity.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
-import { expenseResponse, type Env, json, problem } from "./http.ts";
+import { expenseResponse, type Env, json, parentSession, problem } from "./http.ts";
 
 type HostedEnv = Env & { DB?: D1Database; ACCESS_ISSUER?: string; ACCESS_AUDIENCE?: string };
 
@@ -25,11 +25,11 @@ export default {
     const domain = householdExpenses(env.DB, identity);
     if (url.pathname === "/api/session" && request.method === "GET") {
       try {
-        return json({ ...await domain.viewer(), localSignIn: false } satisfies Session);
+        return json(parentSession(await domain.viewer(), false, env));
       } catch (error) {
         return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
       }
     }
-    return expenseResponse(request, domain);
+    return expenseResponse(request, domain, env);
   },
 };

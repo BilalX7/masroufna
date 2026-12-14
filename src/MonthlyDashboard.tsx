@@ -4,7 +4,7 @@ import { categories, firstMonth, isMonth, lastMonth, type Expense, type Language
 import { api, failureCode } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
-import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
+import { adjacentMonth, copy, displayLocale, errorMessage, parentName, readableDate } from "./copy.ts";
 
 function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Language; onOpen: (id: string) => void }) {
   return <ul className="page-card divide-y divide-border">
@@ -14,7 +14,7 @@ function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Lang
           <strong>{categories[category][lang]}</strong>
           <small className="text-muted-foreground">{readableDate(payment.paidOn, lang)} · {parentName(payment.payer, lang)}</small>
         </span>
-        <Amount value={payment.originalAmount} currency={payment.currency} lang={lang} minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="text-end font-semibold" />
+        <Amount value={payment.originalAmount} currency={payment.currency} minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="text-end font-semibold" />
       </button>
     </li>)}
   </ul>;
@@ -46,14 +46,14 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
   return <div className="mt-4 grid gap-4">
     <dl className="rounded-[1.25rem] bg-primary px-5 py-4 text-primary-foreground sm:p-6">
       <dt className="font-semibold">{t.monthTotal}</dt>
-      <dd className="mt-1 text-start font-bold"><Amount value={review.convertedTotal} currency="USD" lang={lang} minimumFractionDigits={2} className={review.convertedTotal.length > 11 ? "text-base" : "text-3xl sm:text-4xl"} /></dd>
+      <dd className="mt-1 text-start font-bold"><Amount value={review.convertedTotal} currency="USD" minimumFractionDigits={2} className={review.convertedTotal.length > 11 ? "text-base" : "text-3xl sm:text-4xl"} /></dd>
     </dl>
     <section className="page-card p-4 sm:px-5" aria-labelledby="currency-breakdown">
       <h2 id="currency-breakdown" className="mb-3 font-semibold">{t.paidByCurrency}</h2>
       <dl className="flex flex-wrap gap-3">
         {(["USD", "LBP"] as const).map(currency => <div key={currency} className="min-w-min flex-[1_1_7.5rem]">
           <dt className="text-sm font-semibold text-muted-foreground">{t.currencyName[currency]}</dt>
-          <dd className="mt-1 font-semibold"><Amount value={review.originalTotals[currency]} currency={currency} lang={lang} minimumFractionDigits={currency === "USD" ? 2 : 0} /></dd>
+          <dd className="mt-1 font-semibold"><Amount value={review.originalTotals[currency]} currency={currency} minimumFractionDigits={currency === "USD" ? 2 : 0} /></dd>
         </div>)}
       </dl>
     </section>
@@ -62,7 +62,7 @@ function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string;
       <dl className="divide-y divide-border">
         {review.byCategory.map(({ category, convertedTotal }) => <div key={category} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2.5">
           <dt className="font-semibold">{categories[category][lang]}</dt>
-          <dd className="ms-auto text-end font-semibold"><Amount value={convertedTotal} currency="USD" lang={lang} minimumFractionDigits={2} /></dd>
+          <dd className="ms-auto text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} /></dd>
         </div>)}
       </dl>
     </section>}
@@ -90,7 +90,7 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
     </div>
     <div className="page-card mt-4 flex items-center gap-2 px-2 py-1.5 sm:px-4">
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.previousMonth} disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>
-      <Input aria-label={t.month} type="month" dir="ltr" className="date-control w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
+      <Input aria-label={t.month} type="month" dir="ltr" lang={displayLocale(lang)} className="date-control w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.nextMonth} disabled={month === lastMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
     </div>
     <MonthSpending key={month} lang={lang} month={month} onOpen={onOpen} />

@@ -14,11 +14,17 @@ npm run dev
 
 On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm`. Open `http://127.0.0.1:5173`, choose **Sign in**, then select **Mom** or **Dad**. For a quick walkthrough with an empty month, record a 20 USD grocery purchase and a 900,000 LBP electricity bill paid in that same month. The electricity form previews 10 USD at the suggested rate. Use the month selector to find both entries by Payment Date and see a 30 USD combined total.
 
-Open any entry to correct it. Expense details show the original Recorder and a Correction history with the previous values, editor, and time. If you correct the Payment Date, the dashboard counts it in the corrected month.
+Use the pencil on an Expenses row to correct it. The edit form shows the original Recorder and Correction history in an expandable section. If you correct the Payment Date, the dashboard counts it in the corrected month.
 
-For a duplicate or mistaken entry, choose **Void expense**, enter a reason, and confirm. Open **Voided expenses** in the same month to review the retained record and see who voided it and why. The dashboard totals use active Payments.
+For a duplicate or mistaken entry, choose **Delete expense** and confirm. This permanently removes the Expense, Payment, and Correction history from the live database. Older Voided Expenses remain available for review and can be deleted individually.
 
 The local database and demo sign-in are for test data. The dev server binds to loopback. The hosted Worker uses Cloudflare Access and checks active parent membership on every data request.
+
+## Voice entry
+
+To enable OpenAI transcription locally, set `OPENAI_API_KEY` in the Git-ignored `.dev.vars` file at the project root and restart the dev server. The dev config declares the secret binding and Cloudflare loads its value from the file. Configure an `OPENAI_API_KEY` secret on the deployed Worker to enable transcription for signed-in parents on their phones. [Cloudflare local secrets](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/#local-secrets-and-environment-variables)
+
+The microphone records up to 12 seconds and sends the clip through Masroufna’s Worker to OpenAI for transcription. Masroufna does not store the audio. Review or edit the transcript, choose **Use this** to copy suggested values to the form, then choose **Save expense**. Without the secret, the app uses browser dictation where supported. Typed quick entry is always available. [OpenAI transcription](https://developers.openai.com/api/docs/guides/speech-to-text)
 
 ## Private release
 

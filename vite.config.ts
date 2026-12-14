@@ -23,6 +23,7 @@ export default defineConfig(({ command, isPreview }) => ({
             env: {
               ...config.worker?.env,
               [database.binding]: { type: "d1", name: database.database_name, id: database.database_id },
+              OPENAI_API_KEY: { type: "secret" },
             },
           },
         }),

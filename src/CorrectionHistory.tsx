@@ -1,20 +1,23 @@
-import { categories, type Correction, type Language } from "../shared/expenses.ts";
+import { categories, type Correction, type Language, type Parent } from "../shared/expenses.ts";
 import { Amount, PaymentRate } from "./components/Amount.tsx";
 import { copy, parentName, readableDate, readableDateTime } from "./copy.ts";
 
-export function CorrectionHistory({ corrections, lang }: { corrections: Correction[]; lang: Language }) {
+export function CorrectionHistory({ corrections, recorder, lang }: { corrections: Correction[]; recorder?: Parent; lang: Language }) {
   const visibleCorrections = corrections.filter(({ previousValues }) =>
     Object.keys(previousValues).some(field => field !== "billingMonths"));
-  if (visibleCorrections.length === 0) return null;
+  if (visibleCorrections.length === 0 && !recorder) return null;
   const t = copy[lang];
   return <details className="mt-4 rounded-xl border border-border px-4">
-    <summary className="cursor-pointer py-3 font-semibold">{t.correctionHistory}</summary>
-    <ol className="divide-y divide-border border-t border-border">
+    <summary className="cursor-pointer py-3 font-semibold">{recorder ? `${t.recorder} · ${t.correctionHistory}` : t.correctionHistory}</summary>
+    {recorder && <dl className="flex justify-between gap-3 border-t border-border py-3 text-sm">
+      <dt className="font-semibold text-muted-foreground">{t.recorder}</dt><dd>{parentName(recorder, lang)}</dd>
+    </dl>}
+    {visibleCorrections.length > 0 && <ol className="divide-y divide-border border-t border-border">
       {visibleCorrections.map(({ id, correctedBy, correctedAt, previousValues }) => {
         const { category, original, rate, payer, paidOn, note } = previousValues;
         const values = [
-          { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} lang={lang} /> },
-          { label: t.rate, value: rate === null ? t.none : rate && <PaymentRate value={rate} lang={lang} /> },
+          { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} /> },
+          { label: t.rate, value: rate === null ? t.none : rate && <PaymentRate value={rate} /> },
           { label: t.category, value: category && categories[category][lang] },
           { label: t.payer, value: payer && parentName(payer, lang) },
           { label: t.date, value: paidOn && readableDate(paidOn, lang) },
@@ -33,6 +36,6 @@ export function CorrectionHistory({ corrections, lang }: { corrections: Correcti
           </dl>
         </li>;
       })}
-    </ol>
+    </ol>}
   </details>;
 }

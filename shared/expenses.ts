@@ -74,9 +74,20 @@ export type Correction = {
 
 export type ExpenseDetails = Expense & { corrections: Correction[] };
 
+export type ExpenseHistoryFilters = {
+  note: string;
+  category: string;
+  month: string;
+  recorder: string;
+  status: string;
+};
+
 export type ExpenseHistoryPage = {
   expenses: Expense[];
   nextCursor: string | null;
+  summary: { matchCount: number; convertedTotal: string; originalTotals: Record<Currency, string> };
+  paymentMonths: string[];
+  recorders: Parent[];
 };
 
 export type MonthReview = {
@@ -100,14 +111,14 @@ export type ExpenseInput = {
 };
 
 export type CorrectionInput = ExpenseInput & { revision: number };
-export type VoidInput = { revision: number; reason: string };
 
 export type Session = {
   parent: Parent | null;
   parents: Parent[];
   localSignIn: boolean;
+  audioTranscription?: boolean;
 };
 
 export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
   "rate" | "category" | "payer" | "payment-date" | "billing-months" | "note" | "month" | "request" | "unavailable" | "conflict" |
-  "void-reason" | "voided";
+  "voided";

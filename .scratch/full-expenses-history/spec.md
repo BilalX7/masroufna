@@ -8,7 +8,7 @@ Parents can find recorded Expenses through the monthly Home view. Finding an old
 
 ## Solution
 
-Add a private **Expenses** destination for the household's complete Expense history. Open across all months and both statuses, with the newest Payment Date first. Match Lovable's desktop table, mobile list, filter controls, and row actions. Show the matching record count and spending totals, and let parents load older matches as needed. Use the existing Expense details, Correction, Void, and Add Expense flows.
+Add a private **Expenses** destination for the household's complete Expense history. Open across all months and both statuses, with the newest Payment Date first. Match Lovable's desktop table, mobile list, and filters. Show the matching count and spending totals and let parents load older matches. Put Edit and Delete icons directly on each active row and allow individual deletion of legacy Voided Expenses.
 
 ## User Stories
 
@@ -29,10 +29,10 @@ Add a private **Expenses** destination for the household's complete Expense hist
 15. As a parent, I want Voided Expenses counted as matching records and excluded from spending, so that I can find them without adding duplicate spending to the total.
 16. As a parent, I want to see the original amount, currency, and USD equivalent for an LBP Payment, so that I can verify what was paid and what it contributes in USD.
 17. As a parent, I want to recognize the Category and status on the list, so that I can scan it quickly in English or Arabic.
-18. As a parent, I want to open Expense details from a row, including for a Voided Expense, so that I can review the saved record.
-19. As a parent, I want the row menu to offer Correction and Void for a Paid Expense, so that I can reach those actions from the history.
-20. As a parent, I want Void to require a reason and confirmation, so that it takes a deliberate action and leaves a record.
-21. As a parent, I want the list, count, and totals to reflect a saved Correction or Void, so that they describe the current matches.
+18. As a parent, I want to view the Recorder and Correction history in the edit form and review the legacy Void information for older Voided Expenses.
+19. As a parent, I want edit and trash icons on Expense rows, so that I can correct or delete an Expense directly from history.
+20. As a parent, I want deletion to require explicit confirmation and permanently remove the Expense, Payment, and linked history from the live database.
+21. As a parent, I want the list, count, and totals to reflect a saved Correction or Delete, so that they describe the current matches.
 22. As a parent, I want Back from details or an action to restore the history search and filters, so that I can continue reviewing the same results.
 23. As a parent, I want to open Add Expense from either Home or Expenses, so that I can record a Payment without navigating to the other page first.
 24. As a parent, I want to review a newly saved Expense before returning to my previous history filters, even if the new Expense falls outside them.
@@ -45,10 +45,10 @@ Add a private **Expenses** destination for the household's complete Expense hist
 - Default to all Categories, all payment months, all Recorders, and both statuses. An empty search matches all Notes. Search saved Note text as a case-insensitive substring and combine each chosen filter with the other active filters. Base month selection on Payment Date and use Recorder for the person filter. Preserve the distinction between Payer and Recorder in Expense details.
 - Sort by Payment Date descending. Reuse the existing creation-time and ID tie-breakers for Expenses paid on the same day. Use **Load more** to append older matches. When the filters change, start at the newest matching Expense again.
 - Report the count for the complete filtered set, including Voided Expenses. Calculate the spending summary across the complete set of matching Paid Expenses, including any rows still to load. Use the existing money rules for the Converted Total. Sum original USD amounts and the USD equivalents of LBP Payments at their saved Payment Rates, then round once to the nearest USD cent. Show the original paid USD and LBP amounts as a separate breakdown.
-- Use Lovable's desktop table and mobile list. Put Payment Date, Note, Category, original amount and currency, applicable USD equivalent and Payment Rate, Recorder, status, and actions in the desktop table. Use a compact mobile row with the Category icon, key Expense fields, and actions. Use the Category as the main row label on mobile when the Note is empty. Keep the existing direction-aware currency and date formatting. Visually distinguish Voided entries.
+- Use Lovable's desktop table and mobile list. Align desktop data and headings at the same inline edge. The desktop columns are Payment Date, Note, Category, amount, Recorder, and actions when available. Show the original amount and currency and the USD equivalent for LBP Payments. Use a compact mobile row with the Category icon, key Expense fields, and actions. Use Category as the mobile row label when Note is blank. Keep direction-aware formatting and use English digits in both languages. Visually distinguish Voided entries.
 - Provide loading, failed-request, empty-history, and no-matching-results states. Offer retry when loading fails and a clear-filters action for a filtered view with no matches.
-- Opening a row shows the existing Expense details. The row menu for a Paid Expense opens the existing Correction flow or Void confirmation flow. Keep Correction history, the required Void reason, and the existing revision checks. Voided Expenses remain viewable. Refresh the filtered results and summary after a successful action. A corrected or voided Expense can leave the current result set if it no longer matches.
-- Preserve search and other filters when returning from Expense details, Correction, or Void. Use the existing Add Expense dialog from both destinations. Closing it returns to the originating view. Saving opens the new Expense details, and Back returns to the originating view with its context. An Expense saved outside the active filters is still available in details immediately after save.
+- The pencil opens the current Expense in the Correction form. Include a collapsed section showing the original Recorder and Correction history. The trash icon opens a confirmation identifying the Expense by Category, amount, Payment Date, and Note if present. Delete is an atomic, household-scoped operation on the confirmed revision. Legacy Voided Expenses remain readable and can be deleted individually. Refresh results and the summary after a successful action.
+- Preserve search and other filters when returning from Expense details, Correction, or Delete. Use the existing Add Expense dialog from both destinations. Closing it returns to the originating view. Saving opens the new Expense details, and Back returns to the originating view with its context. An Expense saved outside the active filters is still available in details immediately after save.
 - Adapt the Lovable navigation for **Home**, **Expenses**, and **Add Expense**, using a desktop sidebar and a phone bottom bar. Home opens the existing monthly view. Keep language switching and sign-out available in the signed-in app. Support English LTR and Arabic RTL throughout.
 
 ## Testing Decisions
@@ -58,14 +58,14 @@ Add a private **Expenses** destination for the household's complete Expense hist
 - Cover each filter and a combination of filters. Use a Note search, Category, payment month, Recorder, and status. Use a case where one parent records another parent's Payment to confirm the Recorder filter selects the original Recorder. Cover Notes left blank and an empty result that can be cleared.
 - Record a 20 USD grocery Expense and a 900,000 LBP EDL Bill with a saved rate of 90,000 LBP per USD. In a view containing both, verify a 30.00 USD Converted Total and original paid totals of 20 USD and 900,000 LBP. Include a matching Voided Expense to confirm that it increases the count and adds zero spending. Check the Voided-only filter and keep the existing exact rounding coverage.
 - Verify that signed-out visitors, unapproved identities, and a child identity cannot retrieve matching records or their totals. Check that approval to read one household does not expose another household's records.
-- In desktop and phone walkthroughs, check the table or list against Lovable, including Arabic RTL and English LTR. Open an Expense, correct it, and void another with a reason. Verify updated results and restored filters when returning to the list. While filtered to November, record a December Expense, review its details, and return to the same November results.
+- In desktop and phone walkthroughs, check the table or list against Lovable, including Arabic RTL and English LTR. Open a Correction directly from the pencil, cancel one Delete, then confirm another. Verify that the Expense and linked records disappear, monthly spending updates, and existing search and filter state stays in place. While filtered to November, record a December Expense, review its details, and return to the same November results.
 
 ## Out of Scope
 
 - Home / Dashboard content redesign.
 - Ask Masroufna, Goals, Debts, Receipts, Reports, and Settings pages.
 - New payment currencies, changes to Payment Rate rules, or an LBP-converted spending total.
-- New Correction or Void business rules, a Payer filter, and receipt search or scanning.
+- A Payer filter, receipt search or scanning, and bulk deletion.
 
 ## Further Notes
 

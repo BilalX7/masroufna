@@ -5,15 +5,15 @@ import { categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseD
 import { api, failureCode, hostedSessionExpired } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
-import { Amount, PaymentRate } from "./components/Amount.tsx";
+import { Amount } from "./components/Amount.tsx";
 import { AppNavigation, type Destination } from "./components/AppNavigation.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
 import { ExpensesHistory } from "./ExpensesHistory.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
-import { VoidExpenseAction } from "./VoidExpenseAction.tsx";
+import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
 
-type Screen = { type: Destination } | { type: "form" } | { type: "detail" | "edit"; id: string; backTo: Destination };
+type Screen = { type: Destination } | { type: "detail" | "edit"; id: string; backTo: Destination };
 const localDemo = import.meta.env.DEV;
 const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
 
@@ -71,7 +71,7 @@ function useExpenseDetails(id: string) {
     setError(null);
     setAttempt(previous => previous + 1);
   }
-  return { entry, error, setEntry, refresh };
+  return { entry, error, refresh };
 }
 
 function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
@@ -88,9 +88,9 @@ function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
   </div>;
 }
 
-function ExpenseDetails({ id, lang, onEdit, onVoided }: { id: string; lang: Language; onEdit: () => void; onVoided: () => void }) {
+function ExpenseDetails({ id, lang, onEdit, onDeleted }: { id: string; lang: Language; onEdit: () => void; onDeleted: () => void }) {
   const t = copy[lang];
-  const { entry, error, setEntry, refresh } = useExpenseDetails(id);
+  const { entry, error, refresh } = useExpenseDetails(id);
   const voidedHeading = useRef<HTMLHeadingElement>(null);
   const isVoided = !!entry?.voided;
   useEffect(() => {
@@ -108,10 +108,10 @@ function ExpenseDetails({ id, lang, onEdit, onVoided }: { id: string; lang: Lang
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <h1 id="details-title" className="text-3xl font-bold">{t.details}</h1>
-      {!voided && <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>
-        <VoidExpenseAction expense={entry} lang={lang} onVoided={updated => { setEntry({ ...entry, ...updated }); onVoided(); }} onRefresh={refresh} />
-      </div>}
+      <div className="flex flex-wrap gap-2">
+        {!voided && <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editExpense}</Button>}
+        <DeleteExpenseAction expense={entry} lang={lang} onDeleted={onDeleted} onRefresh={refresh} />
+      </div>
     </div>
     {voided && <section aria-labelledby="voided-title" className="mb-4 rounded-xl border border-destructive/30 bg-destructive-surface px-4 py-3">
       <h2 ref={voidedHeading} id="voided-title" tabIndex={-1} className="font-bold text-destructive">{t.voidedExpense}</h2>
@@ -122,11 +122,10 @@ function ExpenseDetails({ id, lang, onEdit, onVoided }: { id: string; lang: Lang
       </dl>
     </section>}
     <dl className="money-entry grid gap-3">
-      <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="font-bold"><Amount value={payment.originalAmount} currency={payment.currency} lang={lang} className={payment.originalAmount.length > 11 ? "text-base" : "text-3xl"} /></dd></div>
-      {payment.rate && <>
-        <div><dt className="text-sm">{t.rate}</dt><dd><PaymentRate value={payment.rate} lang={lang} /></dd></div>
-        <div><dt className="text-sm">{t.usdEquivalent}</dt><dd><Amount value={payment.usdEquivalent} currency="USD" lang={lang} minimumFractionDigits={2} className="font-semibold" /></dd></div>
-      </>}
+      <div><dt className="text-sm font-semibold">{t.original}</dt><dd className="font-bold"><Amount value={payment.originalAmount} currency={payment.currency} className={payment.originalAmount.length > 11 ? "text-base" : "text-3xl"} /></dd></div>
+      {payment.currency === "LBP" &&
+        <div><dt className="text-sm">{t.usdEquivalent}</dt><dd><Amount value={payment.usdEquivalent} currency="USD" minimumFractionDigits={2} className="font-semibold" /></dd></div>
+      }
     </dl>
     <dl className="mt-4 grid divide-y divide-border">
       {fields.map(field => <div key={field.label} className="flex justify-between gap-4 py-3"><dt className="text-sm text-muted-foreground">{field.label}</dt><dd className="text-end font-semibold">{field.value}</dd></div>)}
@@ -144,9 +143,9 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ type: "month" });
+  const [addingExpense, setAddingExpense] = useState(false);
   const [month, setMonth] = useState(() => dateToday().slice(0, 7));
   const [historyVersion, setHistoryVersion] = useState(0);
-  const historyNeedsRefresh = useRef(false);
   const t = copy[lang];
 
   function loadSession() {
@@ -159,6 +158,7 @@ export function App() {
       setSession(null);
       setError("sign-in");
       setScreen({ type: "month" });
+      setAddingExpense(false);
     }
     window.addEventListener(hostedSessionExpired, askForSignIn);
     return () => window.removeEventListener(hostedSessionExpired, askForSignIn);
@@ -170,16 +170,14 @@ export function App() {
   }, [lang]);
   const toggle = () => setLang(lang === "en" ? "ar" : "en");
   const navigate = (type: Destination) => {
-    if (type === "history" && historyNeedsRefresh.current) {
-      historyNeedsRefresh.current = false;
-      setHistoryVersion(version => version + 1);
-    }
+    setAddingExpense(false);
     setScreen({ type });
   };
   const invalidateHistory = (destination: Destination) => {
-    if (destination === "history") historyNeedsRefresh.current = true;
+    if (destination === "history") setHistoryVersion(version => version + 1);
   };
   const openExpense = (id: string, backTo: Destination) => setScreen({ type: "detail", id, backTo });
+  const editExpense = (id: string, backTo: Destination) => setScreen({ type: "edit", id, backTo });
   const showSavedExpense = (entry: Expense, backTo: Destination) => {
     if (backTo === "month") setMonth(entry.payment.paidOn.slice(0, 7));
     invalidateHistory(backTo);
@@ -211,9 +209,10 @@ export function App() {
   }
 
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
-  const destination = screen.type === "detail" || screen.type === "edit" ? screen.backTo : screen.type === "history" ? "history" : "month";
+  const destination = "backTo" in screen ? screen.backTo : screen.type;
+  const openAddExpense = () => setAddingExpense(true);
   return <div className="signed-in-shell min-h-dvh" data-destination={destination}>
-    <AppNavigation lang={lang} current={destination} onNavigate={navigate} />
+    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={screen.type === "edit" ? undefined : openAddExpense} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
         <div className="flex min-h-15 flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-10">
@@ -226,19 +225,28 @@ export function App() {
       <main className={screen.type === "history" ? "history-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8" : "frame py-6 sm:py-9"}>
         {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
         {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
-        {(screen.type === "month" || screen.type === "form") && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
-          onAdd={() => setScreen({ type: "form" })} onOpen={id => openExpense(id, "month")} />}
+        {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
+          onAdd={openAddExpense} onOpen={id => openExpense(id, "month")} />}
         {destination === "history" && <div hidden={screen.type !== "history"}>
-          <ExpensesHistory key={historyVersion} lang={lang} onOpen={id => openExpense(id, "history")} />
+          <ExpensesHistory version={historyVersion} lang={lang} onOpen={id => openExpense(id, "history")}
+            onEdit={id => editExpense(id, "history")} />
         </div>}
-        {screen.type === "form" && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents}
-          onSaved={entry => showSavedExpense(entry, "month")} onBack={() => navigate("month")} />}
         {screen.type === "edit" && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
-          onSaved={entry => showSavedExpense(entry, screen.backTo)} onBack={() => openExpense(screen.id, screen.backTo)} />}
+          onSaved={entry => {
+            if (screen.backTo === "history") {
+              invalidateHistory("history");
+              navigate("history");
+            } else showSavedExpense(entry, "month");
+          }} onBack={() => screen.backTo === "history" ? navigate("history") : openExpense(screen.id, "month")} />}
         {screen.type === "detail" && <ExpenseDetails key={screen.id} id={screen.id} lang={lang}
-          onVoided={() => invalidateHistory(screen.backTo)}
-          onEdit={() => setScreen({ type: "edit", id: screen.id, backTo: screen.backTo })} />}
+          onDeleted={() => { invalidateHistory(screen.backTo); navigate(screen.backTo); }}
+          onEdit={() => editExpense(screen.id, screen.backTo)} />}
       </main>
+      {addingExpense && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} audioTranscription={session.audioTranscription}
+        onSaved={entry => {
+          setAddingExpense(false);
+          showSavedExpense(entry, destination);
+        }} onBack={() => setAddingExpense(false)} />}
     </div>
   </div>;
 }

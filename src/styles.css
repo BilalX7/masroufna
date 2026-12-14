@@ -81,7 +81,8 @@ button, input, select { font: inherit; }
   inset-block-end: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
   gap: .25rem;
   padding: .5rem .75rem max(.5rem, env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--navigation-border);
@@ -105,7 +106,9 @@ button, input, select { font: inherit; }
 }
 .app-navigation-mark { background: var(--brand-gradient); color: var(--primary-foreground); }
 .app-navigation-mark circle { stroke: var(--brand-gold); }
-.app-surface { padding-block-end: calc(4rem + env(safe-area-inset-bottom)); }
+.app-navigation-add { background-color: var(--navigation-primary); }
+.app-navigation-add:hover { background-color: color-mix(in oklab, var(--navigation-primary) 90%, black); }
+.app-surface { padding-block-end: calc(5.5rem + env(safe-area-inset-bottom)); }
 .signed-in-shell[data-destination="history"] { background: var(--shell-background); }
 .signed-in-shell[data-destination="history"] .app-header { background: var(--shell-background); border-color: var(--navigation-border); }
 :is(.history-page, .expense-dialog) {
@@ -132,6 +135,12 @@ button, input, select { font: inherit; }
   background: var(--card);
   box-shadow: 0 1px 2px oklch(0.3 0.02 200 / 0.04), 0 8px 24px -12px oklch(0.3 0.03 200 / 0.12);
 }
+.history-filter-control {
+  border-color: var(--border);
+  border-radius: 999px;
+  box-shadow: 0 1px 3px oklch(0.3 0.02 200 / 0.12);
+}
+.history-table :is(th, td) { padding-inline: .75rem; text-align: start; vertical-align: middle; }
 .history-empty-icon { background: var(--navigation-selected); color: var(--navigation-primary); box-shadow: 0 2px 20px color-mix(in oklab, var(--brand-gold) 26%, transparent); }
 .history-error { background: var(--history-error-surface); color: var(--destructive); }
 .history-status { color: var(--history-paid); background: var(--history-paid-surface); }
@@ -153,6 +162,7 @@ button, input, select { font: inherit; }
     inset-inline-end: auto;
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     inline-size: 16rem;
     padding: 1rem;
     border-block-start: 0;

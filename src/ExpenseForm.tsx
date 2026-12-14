@@ -1,13 +1,14 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type Language, type Parent } from "../shared/expenses.ts";
-import { parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
+import { expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
+import { latinDigits, parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
-import { copy, dateToday, errorMessage, parentName } from "./copy.ts";
+import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { Amount } from "./components/Amount.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
+import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -34,8 +35,9 @@ function ChoicePills<Value extends string>({ label, name, value, choices, onChan
   </fieldset>;
 }
 
-export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack }: {
-  lang: Language; parent: Parent; parents: Parent[]; expense?: Expense;
+export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack }: {
+  lang: Language; parent: Parent; parents: Parent[]; expense?: ExpenseDetails;
+  audioTranscription?: boolean;
   onSaved: (expense: Expense) => void; onBack: () => void;
 }) {
   const t = copy[lang];
@@ -115,11 +117,11 @@ export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack }:
     }
   }
 
-  const amountField = <Field label={t.amount}><Input autoComplete="off" dir="ltr" className="numerals text-xl! font-semibold!" inputMode="decimal" placeholder={expense ? undefined : "0"} value={draft.amount} onChange={e => set("amount", e.target.value)} aria-invalid={error === "amount" || undefined} required maxLength={32} /></Field>;
-  const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", e.target.value)} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
-  const dateField = <Field label={t.date}><Input type="date" dir="ltr" className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
+  const amountField = <Field label={t.amount}><Input autoComplete="off" dir="ltr" className="numerals text-xl! font-semibold!" inputMode="decimal" placeholder={expense ? undefined : "0"} value={draft.amount} onChange={e => set("amount", latinDigits(e.target.value))} aria-invalid={error === "amount" || undefined} required maxLength={32} /></Field>;
+  const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
+  const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
   const equivalence = lbp && amount && rate && <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-[#e2f3e6] px-3 py-2 text-primary" role="status">
-    <span className="text-sm">{t.usdEquivalent}</span><Amount value={usdEquivalent(amount, rate)} currency="USD" lang={lang} minimumFractionDigits={2} className="font-bold" />
+    <span className="text-sm">{t.usdEquivalent}</span><Amount value={usdEquivalent(amount, rate)} currency="USD" minimumFractionDigits={2} className="font-bold" />
   </div>;
   const categoryField = <CategoryPicker lang={lang} value={draft.category} invalid={error === "category"}
     onChange={value => set("category", value)} />;
@@ -149,7 +151,7 @@ export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack }:
       {dateField}
       {noteField}
     </> : <>
-      <ExpenseQuickEntry lang={lang} busy={busy} onApply={applySuggestion} />
+      <ExpenseQuickEntry lang={lang} busy={busy} audioTranscription={audioTranscription} onApply={applySuggestion} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {amountField}
         <ChoicePills<Currency> label={t.currency} name="expense-currency" value={draft.currency} invalid={error === "currency"}
@@ -177,6 +179,7 @@ export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack }:
   if (expense) return <section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
     <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.editExpense}</h1>
     {form}
+    <CorrectionHistory corrections={expense.corrections} recorder={expense.recorder} lang={lang} />
   </section>;
 
   return <dialog ref={dialog} aria-labelledby="expense-title" className="expense-dialog"

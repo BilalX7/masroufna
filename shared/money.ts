@@ -7,9 +7,11 @@ export const maxPaymentRateDecimals = 6;
 const amountDecimals = 2;
 const maximumWholeDigits = 12;
 
+export const latinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15));
+
 function positiveDecimal(value: unknown, maximumDecimals: number): string | null {
   if (typeof value !== "string" || value.length > 64) return null;
-  const normalized = value.trim().replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
+  const normalized = latinDigits(value.trim())
     .replaceAll("٬", ",").replaceAll("٫", ".");
   if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(normalized)) return null;
   const [integer, fraction = ""] = normalized.replaceAll(",", "").split(".");
@@ -43,7 +45,7 @@ function greatestCommonDivisor(left: bigint, right: bigint): bigint {
   return left;
 }
 
-export function sumPayments(payments: Expense["payment"][]) {
+export function sumPayments(payments: Pick<Expense["payment"], "originalAmount" | "currency" | "rate">[]) {
   const original = { USD: 0n, LBP: 0n };
   const lbpByRate = new Map<string, bigint>();
   for (const { originalAmount, currency, rate } of payments) {

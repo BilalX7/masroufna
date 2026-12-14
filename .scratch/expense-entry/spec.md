@@ -4,6 +4,8 @@ Status: ready-for-agent
 
 The [optional Note follow-up](design-notes.md#approved-optional-note-follow-up) supersedes this original specification for Billing Months in the interface.
 
+[Expenses History Ticket 03](../full-expenses-history/issues/03-correct-and-void-from-expenses.md) replaces the original Void action with confirmed permanent deletion.
+
 ## Problem Statement
 
 Our household uses USD and LBP for bills and everyday purchases. For a bill such as EDL, the paper Receipt can be the only way to check what was paid. Daily cash purchases may have no Receipt. We need both parents to record and find these Expenses, see what the household spent in a given month, and correct mistakes without losing the original values. An EDL Bill can cover several Billing Months and arrive later, so the dashboard must make clear when the money actually went out.

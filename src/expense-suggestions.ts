@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import type { Category, Currency } from "../shared/expenses.ts";
-import { parseAmount } from "../shared/money.ts";
+import { latinDigits, parseAmount } from "../shared/money.ts";
 
 export type ExpenseSuggestion = { amount?: string; currency?: Currency; category?: Category };
 
@@ -13,7 +13,10 @@ const numberWords: Record<string, number> = {
   اربعة: 4, اربع: 4, خمسة: 5, خمس: 5, ستة: 6, سبعة: 7, ثمانية: 8, تسعة: 9, عشرة: 10,
   عشرين: 20, ثلاثين: 30, تلاتين: 30, اربعين: 40, خمسين: 50, ستين: 60, سبعين: 70, ثمانين: 80, تمانين: 80, تسعين: 90,
   مية: 100, مئة: 100, ميتين: 200, مئتين: 200, الف: 1000, الفين: 2000, مليون: 1000000, مليونين: 2000000,
+  نص: 0.5, نصف: 0.5, ربع: 0.25,
 };
+
+const implicitScales = new Map([["مليون", 1_000_000], ["مليونين", 1_000_000], ["الف", 1000], ["الفين", 1000]]);
 
 function wordsBetween(min: number, max: number, english: boolean) {
   return Object.entries(numberWords)
@@ -25,7 +28,7 @@ const englishCompound = `(?:${wordsBetween(20, 90, true)})(?:-|\\s+)(?:${wordsBe
 const arabicCompound = `(?:${wordsBetween(1, 9, false)})\\s+و\\s*(?:${wordsBetween(20, 90, false)})`;
 const millions = /^(?:million|m|مليون|ملايين)$/;
 const amountPattern = new RegExp(
-  `(?<![\\p{L}\\p{N}])(-?\\d[\\d,.]*|${englishCompound}|${arabicCompound}|${Object.keys(numberWords).join("|")})(?:\\s*(million|thousand|ملايين|مليون|الاف|الف|[km]))?(?![\\p{L}\\p{N}])`,
+  `(?<![\\p{L}\\p{N}])(-?\\d[\\d,.]*|${englishCompound}|${arabicCompound}|${Object.keys(numberWords).join("|")})(?:\\s*(million|thousand|ملايين|مليون|الاف|الف|[km]))?(?:\\s+و\\s*(نصف|نص|ربع))?(?![\\p{L}\\p{N}])`,
   "gu",
 );
 
@@ -49,22 +52,24 @@ const categoryKeywords: Record<Exclude<Category, "other">, RegExp> = {
 };
 
 export function suggestExpense(text: string): ExpenseSuggestion {
-  const normalized = text.normalize("NFKC").toLowerCase()
-    .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15))
+  const normalized = latinDigits(text.normalize("NFKC").toLowerCase())
     .replaceAll("٬", ",").replaceAll("٫", ".").replaceAll("−", "-")
     .replace(/[\u064B-\u065F\u0670ـ]/g, "").replace(/[أإآ]/g, "ا");
   const suggestion: ExpenseSuggestion = {};
   const amounts = [...normalized.matchAll(amountPattern)];
 
   if (amounts.length === 1) {
-    const [, value, scale] = amounts[0];
+    const [, value, scale, fraction] = amounts[0];
     const parts = value.split(/\s+و\s*|\s+|(?<=[a-z])-/);
     const amount = parseAmount(parts.every(part => Object.hasOwn(numberWords, part))
       ? String(parts.reduce((sum, part) => sum + numberWords[part], 0))
       : value.replace(/[.,]$/, ""));
     if (amount !== null) {
       const factor = scale ? (millions.test(scale) ? 1_000_000 : 1000) : 1;
-      const scaled = parseAmount(new Decimal(amount).times(factor).toFixed());
+      const total = new Decimal(amount).times(factor);
+      const fractionUnit = scale ? factor : implicitScales.get(value) ?? 1;
+      const withFraction = fraction ? total.plus(new Decimal(numberWords[fraction]).times(fractionUnit)) : total;
+      const scaled = parseAmount(withFraction.toFixed());
       if (scaled !== null) suggestion.amount = scaled;
     }
   }

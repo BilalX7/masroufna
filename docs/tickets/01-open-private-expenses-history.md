@@ -2,7 +2,7 @@
 
 ## 1. What this ticket delivers
 
-An approved parent can tap **Expenses** in the main navigation to review Paid and Voided Expenses across all payment months. The newest Payment Dates appear first. On a phone, the history is a compact list with Category icons. On a desktop, it is a table with the saved Payment Rate for LBP entries. **Load more** brings in older Expenses. Tapping an entry opens the existing details view, and **Back** returns to Expenses.
+An approved parent can tap **Expenses** in the main navigation to review Paid and Voided Expenses across all payment months. The newest Payment Dates appear first. On a phone, the history is a compact list with Category icons. On a desktop, it is an aligned table with the Payment Date, Note, Category, amount, and Recorder. **Load more** brings in older Expenses. Tapping an entry opens the existing details view, and **Back** returns to Expenses.
 
 The implementation commit is `8b1b60d`, based on `1f6dadd`. Review fixes matched Lovable's amount order and visual states, and kept loaded pages open when going Back from details. Ticket 02 owns the search, filters, and spending summary. [Ticket 01](../../.scratch/full-expenses-history/issues/01-open-private-expenses-history.md) · [Feature spec](../../.scratch/full-expenses-history/spec.md)
 
@@ -44,6 +44,8 @@ Tap Expenses in the phone bottom bar
 ```
 
 An LBP Payment displays its USD equivalent first and its original LBP amount below. The existing Payment Rate calculation supplies the equivalent from the rate recorded when the Payment was made. [History screen](../../src/ExpensesHistory.tsx) · [HTTP handler](../../server/http.ts) · [Household Expenses](../../server/household-expenses.ts)
+
+The UI follow-up used English digits for money and dates in both languages and hid the saved Payment Rate row in Expense details. It also labeled the then-current Void action **Remove expense**. Ticket 03 replaced that action with permanent Delete. [Formatting](../../src/copy.ts) · [Edit and Delete](03-edit-and-delete-expenses.md)
 
 ## 4. Decisions made
 

@@ -32,6 +32,17 @@ test("common compound number words from speech recognition are interpreted in bo
   });
 });
 
+test("Lebanese half-million phrases preserve the complete amount", () => {
+  for (const [phrase, amount] of [
+    ["دفعت مليون ونص ليرة عالبنزين", "1500000"],
+    ["دفعت مليونين و نصف ليرة عالبنزين", "2500000"],
+    ["دفعت ٣ ملايين ونص ليرة عالبنزين", "3500000"],
+    ["دفعت نص مليون ليرة عالبنزين", "500000"],
+  ]) {
+    assert.deepEqual(suggestExpense(phrase), { amount, currency: "LBP", category: "fuel" }, phrase);
+  }
+});
+
 test("quick entry recognizes the added Categories alongside specific school Expenses", () => {
   const cases = [
     ["$20 for education", "education"],
