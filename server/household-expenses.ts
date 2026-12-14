@@ -153,7 +153,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
   async function requireMembership(): Promise<Membership> {
     if (verifiedIdentity === null) throw new ExpenseError("sign-in", 401);
     const membership = await db.prepare(`SELECT id, household_id AS workspaceId, name, name_ar AS nameAr, workspace_role AS role
-      FROM household_members WHERE identity_id = ? AND active = 1 AND workspace_role IS NOT NULL`)
+      FROM household_members WHERE COALESCE(sign_in_identity, identity_id) = ? AND active = 1 AND workspace_role IS NOT NULL`)
       .bind(verifiedIdentity).first<Membership>();
     if (!membership) throw new ExpenseError("forbidden", 403);
     return membership;

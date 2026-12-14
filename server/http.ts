@@ -1,6 +1,7 @@
 import { canManageExpenses, type ErrorCode, type SignedInSession } from "../shared/expenses.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
+import { acceptPilotInvitation } from "./pilot-invitations.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -29,6 +30,16 @@ export async function jsonBody(request: Request): Promise<unknown> {
 
 export function sameOrigin(request: Request, url: URL) {
   return request.headers.get("Origin") === url.origin;
+}
+
+export async function pilotInvitationResponse(request: Request, url: URL, db: D1Database, identity: string | null, localSignIn: boolean, env: Env) {
+  if (request.method !== "POST") return problem("request", 405);
+  if (!sameOrigin(request, url)) return problem("forbidden", 403);
+  try {
+    return json(workspaceSession(await acceptPilotInvitation(db, identity, await jsonBody(request)), localSignIn, env));
+  } catch (error) {
+    return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
 }
 
 export async function expenseResponse(request: Request, domain: ReturnType<typeof householdExpenses>, env: Env) {

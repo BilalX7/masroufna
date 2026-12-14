@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { canManageExpenses, categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
+import { pilotFragment } from "../shared/pilot-invitations.ts";
 import { api, failureCode, hostedSessionExpired } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
@@ -12,10 +13,12 @@ import { ExpensesHistory } from "./ExpensesHistory.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
+import { PilotInvitation } from "./PilotInvitation.tsx";
 
 type Screen = { type: Destination } | { type: "detail" | "edit"; id: string; backTo: Destination };
 const localDemo = import.meta.env.DEV;
 const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
+const pilotStorageKey = "masroufna-pilot-invitation";
 
 function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
   return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
@@ -143,6 +146,7 @@ function ExpenseDetails({ id, lang, writeActions }: {
 export function App() {
   const [lang, setLang] = useState<Language>(() => localStorage.getItem("masroufna-language") === "ar" ? "ar" : "en");
   const [session, setSession] = useState<Session | null>(null);
+  const [pilotToken, setPilotToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get(pilotFragment) ?? sessionStorage.getItem(pilotStorageKey));
   const [error, setError] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ type: "month" });
   const [addingExpense, setAddingExpense] = useState(false);
@@ -154,7 +158,21 @@ export function App() {
     setError(null);
     return api.session().then(setSession, failure => setError(failureCode(failure)));
   }
-  useEffect(() => { if (!onHostedLanding) void loadSession(); }, []);
+  useEffect(() => {
+    function captureInvitation() {
+      const url = new URL(window.location.href);
+      const token = new URLSearchParams(url.hash.slice(1)).get(pilotFragment);
+      if (token === null) return;
+      sessionStorage.setItem(pilotStorageKey, token);
+      setPilotToken(token);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+    }
+    captureInvitation();
+    if (pilotToken === null && !onHostedLanding) void loadSession();
+    window.addEventListener("hashchange", captureInvitation);
+    return () => window.removeEventListener("hashchange", captureInvitation);
+  }, []);
   useEffect(() => {
     function askForSignIn() {
       setSession(null);
@@ -210,6 +228,19 @@ export function App() {
     catch (failure) { setError(failureCode(failure)); }
   }
 
+  function clearPilotInvitation() {
+    sessionStorage.removeItem(pilotStorageKey);
+    setPilotToken(null);
+  }
+
+  if (pilotToken !== null) return <PilotInvitation key={pilotToken} token={pilotToken} lang={lang} toggle={toggle}
+    onAccepted={membership => { clearPilotInvitation(); setSession(membership); setError(null); navigate("month"); }}
+    onContinue={() => { clearPilotInvitation(); void loadSession(); }}
+    onExit={() => {
+      clearPilotInvitation();
+      if (localDemo) void loadSession();
+      else window.location.assign("/");
+    }} />;
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
   const destination = "backTo" in screen ? screen.backTo : screen.type;
   const canManage = canManageExpenses(session.role);

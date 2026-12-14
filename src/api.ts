@@ -1,4 +1,5 @@
-import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session } from "../shared/expenses.ts";
+import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
+import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -28,6 +29,7 @@ export const api = {
   session: () => request<Session>("/api/session"),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),
+  acceptPilotInvitation: (token: string) => request<SignedInSession>(pilotAcceptancePath, { token }),
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),

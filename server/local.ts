@@ -1,17 +1,23 @@
 import type { Member, Session } from "../shared/expenses.ts";
+import { pilotAcceptancePath, pilotDemoAccounts } from "../shared/pilot-invitations.ts";
 import { ExpenseError, householdExpenses } from "./household-expenses.ts";
-import { expenseResponse, type Env, json, jsonBody, problem, sameOrigin, workspaceSession } from "./http.ts";
+import { expenseResponse, type Env, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, workspaceSession } from "./http.ts";
 
 const cookie = "masroufna-local";
-const testIdentities = new Map([["mom", "local-mom"], ["dad", "local-dad"], ["viewer", "local-viewer"]]);
+const testIdentities = new Map([
+  ["mom", "local-mom"], ["dad", "local-dad"], ["viewer", "local-viewer"],
+  ...Object.entries(pilotDemoAccounts).map(([id, account]): [string, string] => [id, `access:${account.email}`]),
+]);
+const accountIds = new Map(Array.from(testIdentities, ([id, identity]) => [identity, id]));
 const cookieAttributes = "; Path=/; HttpOnly; SameSite=Strict";
 const clearCookie = { "Set-Cookie": `${cookie}=${cookieAttributes}; Max-Age=0` };
 
 async function signedOutSession(db: D1Database): Promise<Session> {
   const placeholders = Array.from(testIdentities, () => "?").join(", ");
-  const { results: parents } = await db.prepare(`SELECT id, name, name_ar AS nameAr FROM household_members
-    WHERE identity_id IN (${placeholders}) AND active = 1 AND workspace_role IS NOT NULL ORDER BY id`)
-    .bind(...testIdentities.values()).all<Member>();
+  const { results } = await db.prepare(`SELECT name, name_ar AS nameAr, COALESCE(sign_in_identity, identity_id) AS identity FROM household_members
+    WHERE COALESCE(sign_in_identity, identity_id) IN (${placeholders}) AND active = 1 AND workspace_role IS NOT NULL ORDER BY id`)
+    .bind(...testIdentities.values()).all<Omit<Member, "id"> & { identity: string }>();
+  const parents = results.map(({ identity, ...member }) => ({ ...member, id: accountIds.get(identity)! }));
   return { parent: null, parents, localSignIn: true };
 }
 
@@ -23,6 +29,7 @@ export default {
     const cookieValue = request.headers.get("Cookie")?.split(";").map(value => value.trim())
       .find(value => value.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
     const identity = cookieValue ? testIdentities.get(cookieValue) ?? null : null;
+    if (url.pathname === pilotAcceptancePath) return pilotInvitationResponse(request, url, env.DB, identity, true, env);
     try {
       if (url.pathname === "/api/session" && request.method === "GET") {
         if (identity !== null) {
@@ -40,9 +47,13 @@ export default {
         const parentId = body && typeof body === "object" && "parentId" in body ? body.parentId : null;
         const selected = typeof parentId === "string" ? testIdentities.get(parentId) : undefined;
         if (!selected) return problem("forbidden", 403);
-        return json(workspaceSession(await householdExpenses(env.DB, selected).session(), true, env), 200, {
-          "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}`,
-        });
+        const headers = { "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}` };
+        try {
+          return json(workspaceSession(await householdExpenses(env.DB, selected).session(), true, env), 200, headers);
+        } catch (error) {
+          if (!(error instanceof ExpenseError && error.code === "forbidden" && typeof parentId === "string" && Object.hasOwn(pilotDemoAccounts, parentId))) throw error;
+          return json(await signedOutSession(env.DB), 200, headers);
+        }
       }
       if (url.pathname === "/api/local/sign-out" && request.method === "POST") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);

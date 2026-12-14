@@ -9,6 +9,7 @@ import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
 
 const workspaceMigration = "db/migrations/0005-workspace-roles.sql";
+const pilotMigration = "db/migrations/0006-pilot-invitations.sql";
 
 async function applySqlFile(db: D1Database, path: string) {
   const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -55,6 +56,44 @@ function localRequests(db: D1Database) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     }), env);
+}
+
+test("a Pilot Invitation opens one private Workspace where its Owner can record an Expense", async t => {
+  const db = await testHousehold(t);
+  const token = "ab".repeat(32);
+  const request = localRequests(db);
+  const signIn = await request("local/sign-in", { method: "POST", body: { parentId: "pilot" } });
+  assert.equal(signIn.status, 200);
+  assert.match(signIn.headers.get("Set-Cookie") ?? "", /^masroufna-local=pilot;/);
+  assert.equal((await request("expenses?month=2026-11", { member: "pilot" })).status, 403);
+
+  await addPilotInvitation(db, token, "pilot@example.test");
+  const accept = () => request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  const response = await accept();
+  assert.equal(response.status, 200);
+  const session = await response.json() as Session;
+  assert.ok(session.parent);
+  assert.equal(session.role, "owner");
+  assert.notEqual(session.workspaceId, "demo-household");
+  assert.deepEqual(session.parents, [session.parent]);
+  assert.deepEqual(await (await accept()).json(), session);
+
+  const stored = await request("expenses", { member: "pilot", method: "POST", body: {
+    category: "groceries", payerId: session.parent.id, paidOn: "2026-11-18", currency: "USD", amount: "12",
+  } });
+  assert.equal(stored.status, 201);
+  const expense = await stored.json() as Expense;
+  const review = await request("expenses?month=2026-11", { member: "pilot" });
+  assert.equal((await review.json() as MonthReview).convertedTotal, "12.00");
+  assert.equal((await request(`expenses/${expense.id}`, { member: "mom" })).status, 404);
+});
+
+async function addPilotInvitation(db: D1Database, token: string, email: string, expiresAt = Date.now() + 60_000) {
+  const { createHash } = await import("node:crypto");
+  const id = crypto.randomUUID();
+  await db.prepare(`INSERT INTO pilot_invitations (id, token_hash, invited_identity, expires_at) VALUES (?, ?, ?, ?)`)
+    .bind(id, createHash("sha256").update(token).digest("hex"), `access:${email}`, expiresAt).run();
+  return id;
 }
 
 test("the existing demo parents open the same Workspace with explicit roles", async t => {
@@ -138,6 +177,7 @@ test("the Workspace upgrade preserves legacy Expenses, Payments, Corrections, Vo
   ]);
   await seedLegacyVoid(db, voidedId, "Duplicate before the upgrade");
   await applySqlFile(db, workspaceMigration);
+  await applySqlFile(db, pilotMigration);
 
   const request = localRequests(db);
   const month = await request("expenses?month=2026-11", { member: "mom" });
@@ -384,24 +424,10 @@ test("a Correction preserves legacy Billing Months and a Note omitted by an olde
   ]);
 });
 
-test("hosted requests use the verified identity's active Workspace Membership for every Expense operation", async t => {
-  const db = await testHousehold(t);
-  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'mom'").bind("access:mom@example.test").run();
-  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'dad'").bind("access:dad@example.test").run();
-  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'child'").bind("access:child@example.test").run();
-  await db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar, active, workspace_role) VALUES
-    ('remote-owner', 'other-workspace', 'access:other@example.test', 'parent', 'Other Owner', 'مالك آخر', 1, 'owner'),
-    ('uninvited', 'demo-household', 'access:uninvited@example.test', 'parent', 'Uninvited', 'غير مدعو', 1, NULL),
-    ('inactive', 'demo-household', 'access:inactive@example.test', 'parent', 'Inactive', 'غير نشط', 0, 'editor')`).run();
-  const own = await householdExpenses(db, "access:dad@example.test").record({
-    category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "20",
-  });
-  const foreign = await householdExpenses(db, "access:other@example.test").record({
-    category: "groceries", payerId: "remote-owner", paidOn: "2026-11-18", currency: "USD", amount: "500",
-  });
+async function hostedRequests(t: TestContext, db: D1Database, issuerName: string) {
   const env = {
     DB: db,
-    ACCESS_ISSUER: "https://masroufna-tests.cloudflareaccess.com",
+    ACCESS_ISSUER: `https://${issuerName}.cloudflareaccess.com`,
     ACCESS_AUDIENCE: "test-application-audience",
     ASSETS: {
       async fetch(input: RequestInfo | URL) {
@@ -434,13 +460,32 @@ test("hosted requests use the verified identity's active Workspace Membership fo
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   }), env);
+  return { token, send, audience: env.ACCESS_AUDIENCE };
+}
+
+test("hosted requests use the verified identity's active Workspace Membership for every Expense operation", async t => {
+  const db = await testHousehold(t);
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'mom'").bind("access:mom@example.test").run();
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'dad'").bind("access:dad@example.test").run();
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'child'").bind("access:child@example.test").run();
+  await db.prepare(`INSERT INTO household_members (id, household_id, identity_id, role, name, name_ar, active, workspace_role) VALUES
+    ('remote-owner', 'other-workspace', 'access:other@example.test', 'parent', 'Other Owner', 'مالك آخر', 1, 'owner'),
+    ('uninvited', 'demo-household', 'access:uninvited@example.test', 'parent', 'Uninvited', 'غير مدعو', 1, NULL),
+    ('inactive', 'demo-household', 'access:inactive@example.test', 'parent', 'Inactive', 'غير نشط', 0, 'editor')`).run();
+  const own = await householdExpenses(db, "access:dad@example.test").record({
+    category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "20",
+  });
+  const foreign = await householdExpenses(db, "access:other@example.test").record({
+    category: "groceries", payerId: "remote-owner", paidOn: "2026-11-18", currency: "USD", amount: "500",
+  });
+  const { token, send, audience } = await hostedRequests(t, db, "masroufna-tests");
 
   assert.equal((await send("/")).status, 200);
   assert.equal((await send("/app")).status, 303);
   const november = "/api/expenses?month=2026-11";
   assert.equal((await send(november)).status, 401);
   assert.equal((await send(november, await token("mom@example.test", "different-app"))).status, 401);
-  assert.equal((await send(november, await token("mom@example.test", env.ACCESS_AUDIENCE, "0s"))).status, 401);
+  assert.equal((await send(november, await token("mom@example.test", audience, "0s"))).status, 401);
   for (const address of ["unapproved", "uninvited", "inactive", "child"]) {
     assert.equal((await send(november, await token(`${address}@example.test`))).status, 403, address);
   }
@@ -486,6 +531,80 @@ test("hosted requests use the verified identity's active Workspace Membership fo
   assert.equal((await send(ownDetail, editor, "DELETE", { revision: 0 })).status, 403);
   await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'dad'").run();
   assert.equal((await send(ownDetail, editor)).status, 403);
+});
+
+test("hosted Pilot Invitations are bound to the verified email and remain unused after a failed acceptance", async t => {
+  const db = await testHousehold(t);
+  const { token, send } = await hostedRequests(t, db, "masroufna-pilot-tests");
+  const invite = "01".repeat(32);
+  const expired = "02".repeat(32);
+  const withdrawn = "03".repeat(32);
+  const second = "04".repeat(32);
+  const email = "recipient@example.test";
+  await addPilotInvitation(db, invite, email);
+  await addPilotInvitation(db, expired, email, Date.now() - 1000);
+  const withdrawnId = await addPilotInvitation(db, withdrawn, email);
+  await addPilotInvitation(db, second, email);
+  await db.prepare("UPDATE pilot_invitations SET withdrawn_at = ? WHERE id = ?").bind(Date.now(), withdrawnId).run();
+
+  const recipient = await token("Recipient@Example.Test");
+  const uninvited = await token("other@example.test");
+  const accept = (linkToken: string, assertion?: string) => send("/api/pilot-invitations/accept", assertion, "POST", { token: linkToken });
+  for (const [linkToken, assertion, status, error] of [
+    [invite, undefined, 401, "sign-in"],
+    ["00".repeat(32), uninvited, 404, "invite-invalid"],
+    [invite, uninvited, 403, "invite-wrong-account"],
+    [expired, recipient, 410, "invite-expired"],
+    [withdrawn, recipient, 410, "invite-withdrawn"],
+  ] as const) {
+    const response = await accept(linkToken, assertion);
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error });
+  }
+  assert.equal((await send("/api/session", recipient)).status, 403);
+
+  const accepted = await accept(invite, recipient);
+  assert.equal(accepted.status, 200);
+  const membership = await accepted.json() as Session;
+  assert.ok(membership.parent);
+  assert.equal(membership.role, "owner");
+  assert.equal(membership.localSignIn, false);
+  const alreadyMember = await accept(second, recipient);
+  assert.equal(alreadyMember.status, 409);
+  assert.deepEqual(await alreadyMember.json(), { error: "already-in-workspace" });
+  assert.deepEqual(await (await send("/api/session", recipient)).json(), membership);
+});
+
+test("competing Pilot Invitations create only one Workspace and repeat acceptance restores the same session", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const invitations = ["51".repeat(32), "52".repeat(32)];
+  for (const token of invitations) await addPilotInvitation(db, token, "pilot@example.test");
+  const accept = (token: string) => request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  const responses = await Promise.all(invitations.map(accept));
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  const winner = responses.findIndex(response => response.ok);
+  assert.deepEqual(await responses[1 - winner].json(), { error: "already-in-workspace" });
+  const membership = await responses[winner].json() as Session;
+  assert.deepEqual(await (await accept(invitations[winner])).json(), membership);
+  assert.equal(await db.prepare("SELECT count(*) AS total FROM workspaces").first("total"), 2);
+  assert.equal(await db.prepare("SELECT count(*) AS total FROM pilot_invitations WHERE accepted_member_id IS NOT NULL").first("total"), 1);
+});
+
+test("a failed Owner Membership write leaves the Pilot Invitation available to retry", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const token = "61".repeat(32);
+  await addPilotInvitation(db, token, "pilot@example.test");
+  const accept = () => request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  await db.prepare(`CREATE TRIGGER reject_pilot_owner BEFORE INSERT ON household_members
+    WHEN NEW.workspace_role = 'owner' BEGIN SELECT RAISE(ABORT, 'simulated write interruption'); END`).run();
+  assert.equal((await accept()).status, 500);
+  assert.equal((await request("expenses?month=2026-11", { member: "pilot" })).status, 403);
+  assert.equal(await db.prepare("SELECT count(*) AS total FROM workspaces").first("total"), 1);
+  await db.prepare("DROP TRIGGER reject_pilot_owner").run();
+  assert.equal((await accept()).status, 200);
+  assert.equal(await db.prepare("SELECT count(*) AS total FROM workspaces").first("total"), 2);
 });
 
 test("an LBP EDL bill appears in its payment month with its original and converted amounts", async t => {

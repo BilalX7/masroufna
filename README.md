@@ -20,6 +20,19 @@ For a duplicate or mistaken entry, choose **Delete expense** and confirm. This p
 
 The local database and demo sign-in are for test data. The dev server binds to loopback. The hosted Worker uses Cloudflare Access and checks active Workspace Membership and its role on every Expense request.
 
+## Pilot Invitations
+
+Run `npm run db:local` before issuing a local invitation. Use the origin printed by Vite if its port differs from the example.
+
+```sh
+npm run pilot:invite -- issue pilot@example.test http://127.0.0.1:5173
+npm run pilot:invite -- withdraw <invitation-id>
+```
+
+The issue command prints a private link, its invitation ID, and its expiry time seven days from issue. Send the link only to the intended recipient. Keep the ID if you need to withdraw the invitation before acceptance. For a local walkthrough, open the link and choose **Pilot recipient**. **Other test account** exercises recovery from choosing the wrong email. Both are loopback-only identities.
+
+For a hosted invitation, apply the migrations to the hosted `masroufna` D1 database and add the approved recipient's exact email to the Cloudflare Access application policy. Run the issue command from an authenticated Wrangler shell with the real email and hosted HTTPS origin, adding `--remote` as the last argument. Use `--remote` for withdrawal from that database as well. Withdrawal revokes an unused invitation. An accepted Owner retains their Workspace access.
+
 ## Voice entry
 
 To enable OpenAI transcription locally, set `OPENAI_API_KEY` in the Git-ignored `.dev.vars` file at the project root and restart the dev server. The dev config declares the secret binding and Cloudflare loads its value from the file. Configure an `OPENAI_API_KEY` secret on the deployed Worker to enable transcription for signed-in parents on their phones. [Cloudflare local secrets](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/#local-secrets-and-environment-variables)
