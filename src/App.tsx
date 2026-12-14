@@ -8,6 +8,7 @@ import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTi
 import { Button } from "./components/ui.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { AppNavigation, type Destination } from "./components/AppNavigation.tsx";
+import { LanguageSwitch } from "./components/LanguageSwitch.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
 import { ExpensesHistory } from "./ExpensesHistory.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
@@ -19,10 +20,6 @@ type Screen = { type: Destination } | { type: "detail" | "edit"; id: string; bac
 const localDemo = import.meta.env.DEV;
 const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
 const pilotStorageKey = "masroufna-pilot-invitation";
-
-function LanguageSwitch({ lang, toggle }: { lang: Language; toggle: () => void }) {
-  return <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{copy[lang].language}</Button>;
-}
 
 function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
   lang: Language; session: Session | null; error: unknown; toggle: () => void;

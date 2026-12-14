@@ -1,18 +1,8 @@
-import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type ErrorCode, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview, type WorkspaceRole } from "../shared/expenses.ts";
+import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
+import { RequestError as ExpenseError } from "./request-error.ts";
+import { activeMembershipFilter, requireActiveMembership } from "./workspace-memberships.ts";
 
-export class ExpenseError extends Error {
-  readonly code: ErrorCode;
-  readonly status: number;
-
-  constructor(code: ErrorCode, status = 400) {
-    super(code);
-    this.code = code;
-    this.status = status;
-  }
-}
-
-type Membership = Member & { workspaceId: string; role: WorkspaceRole };
 type ExpenseRow = {
   id: string;
   createdAt: string;
@@ -150,16 +140,9 @@ function requireExpenseRevision(input: unknown, current: Expense): number {
 }
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
-  async function requireMembership(): Promise<Membership> {
-    if (verifiedIdentity === null) throw new ExpenseError("sign-in", 401);
-    const membership = await db.prepare(`SELECT id, household_id AS workspaceId, name, name_ar AS nameAr, workspace_role AS role
-      FROM household_members WHERE COALESCE(sign_in_identity, identity_id) = ? AND active = 1 AND workspace_role IS NOT NULL`)
-      .bind(verifiedIdentity).first<Membership>();
-    if (!membership) throw new ExpenseError("forbidden", 403);
-    return membership;
-  }
+  const requireMembership = () => requireActiveMembership(db, verifiedIdentity);
 
-  async function requireWriter(): Promise<Membership> {
+  async function requireWriter() {
     const membership = await requireMembership();
     if (!canManageExpenses(membership.role)) throw new ExpenseError("forbidden", 403);
     return membership;
@@ -173,18 +156,12 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
 
   async function requirePayer(workspaceId: string, id: string) {
     const payer = await db.prepare(`SELECT id FROM household_members
-      WHERE household_id = ? AND id = ? AND active = 1 AND workspace_role IS NOT NULL`).bind(workspaceId, id).first();
+      WHERE household_id = ? AND id = ? AND ${activeMembershipFilter}`).bind(workspaceId, id).first();
     if (!payer) throw new ExpenseError("payer");
   }
 
   return {
     requireWriter,
-    async session() {
-      const { workspaceId, role, ...parent } = await requireMembership();
-      const { results: parents } = await db.prepare(`SELECT id, name, name_ar AS nameAr FROM household_members
-        WHERE household_id = ? AND active = 1 AND workspace_role IS NOT NULL ORDER BY id`).bind(workspaceId).all<Member>();
-      return { parent, parents, workspaceId, role };
-    },
     async record(input: unknown) {
       const actor = await requireWriter();
       const expense = validateExpense(input);

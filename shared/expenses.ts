@@ -1,5 +1,3 @@
-import type { PilotInviteError } from "./pilot-invitations.ts";
-
 export const categories = {
   electricity: { en: "Electricity (EDL)", ar: "كهرباء لبنان" },
   water: { en: "Water", ar: "المياه" },
@@ -136,7 +134,3 @@ export type Session = SignedInSession | {
   localSignIn: boolean;
   audioTranscription?: never;
 };
-
-export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
-  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "note" | "month" | "request" | "unavailable" | "conflict" |
-  "voided" | PilotInviteError;

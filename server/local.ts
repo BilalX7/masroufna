@@ -1,7 +1,9 @@
 import type { Member, Session } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotDemoAccounts } from "../shared/pilot-invitations.ts";
-import { ExpenseError, householdExpenses } from "./household-expenses.ts";
+import { householdExpenses } from "./household-expenses.ts";
 import { expenseResponse, type Env, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, workspaceSession } from "./http.ts";
+import { RequestError } from "./request-error.ts";
+import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity } from "./workspace-memberships.ts";
 
 const cookie = "masroufna-local";
 const testIdentities = new Map([
@@ -14,8 +16,8 @@ const clearCookie = { "Set-Cookie": `${cookie}=${cookieAttributes}; Max-Age=0` }
 
 async function signedOutSession(db: D1Database): Promise<Session> {
   const placeholders = Array.from(testIdentities, () => "?").join(", ");
-  const { results } = await db.prepare(`SELECT name, name_ar AS nameAr, COALESCE(sign_in_identity, identity_id) AS identity FROM household_members
-    WHERE COALESCE(sign_in_identity, identity_id) IN (${placeholders}) AND active = 1 AND workspace_role IS NOT NULL ORDER BY id`)
+  const { results } = await db.prepare(`SELECT name, name_ar AS nameAr, ${membershipSignInIdentity} AS identity FROM household_members
+    WHERE ${membershipSignInIdentity} IN (${placeholders}) AND ${activeMembershipFilter} ORDER BY id`)
     .bind(...testIdentities.values()).all<Omit<Member, "id"> & { identity: string }>();
   const parents = results.map(({ identity, ...member }) => ({ ...member, id: accountIds.get(identity)! }));
   return { parent: null, parents, localSignIn: true };
@@ -34,9 +36,9 @@ export default {
       if (url.pathname === "/api/session" && request.method === "GET") {
         if (identity !== null) {
           try {
-            return json(workspaceSession(await householdExpenses(env.DB, identity).session(), true, env));
+            return json(workspaceSession(await loadWorkspaceSession(env.DB, identity), true, env));
           } catch (error) {
-            if (!(error instanceof ExpenseError && error.code === "forbidden")) throw error;
+            if (!(error instanceof RequestError && error.code === "forbidden")) throw error;
           }
         }
         return json(await signedOutSession(env.DB), 200, cookieValue ? clearCookie : undefined);
@@ -49,9 +51,9 @@ export default {
         if (!selected) return problem("forbidden", 403);
         const headers = { "Set-Cookie": `${cookie}=${parentId}${cookieAttributes}` };
         try {
-          return json(workspaceSession(await householdExpenses(env.DB, selected).session(), true, env), 200, headers);
+          return json(workspaceSession(await loadWorkspaceSession(env.DB, selected), true, env), 200, headers);
         } catch (error) {
-          if (!(error instanceof ExpenseError && error.code === "forbidden" && typeof parentId === "string" && Object.hasOwn(pilotDemoAccounts, parentId))) throw error;
+          if (!(error instanceof RequestError && error.code === "forbidden" && typeof parentId === "string" && Object.hasOwn(pilotDemoAccounts, parentId))) throw error;
           return json(await signedOutSession(env.DB), 200, headers);
         }
       }
@@ -61,7 +63,7 @@ export default {
       }
       return expenseResponse(request, householdExpenses(env.DB, identity), env);
     } catch (error) {
-      return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
+      return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
     }
   },
 };

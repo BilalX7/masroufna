@@ -1,8 +1,10 @@
 import { isHostedAppPath } from "../shared/expenses.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { accessIdentity } from "./access-identity.ts";
-import { ExpenseError, householdExpenses } from "./household-expenses.ts";
+import { householdExpenses } from "./household-expenses.ts";
 import { expenseResponse, type Env, json, pilotInvitationResponse, problem, workspaceSession } from "./http.ts";
+import { RequestError } from "./request-error.ts";
+import { loadWorkspaceSession } from "./workspace-memberships.ts";
 
 type HostedEnv = Env & { DB?: D1Database; ACCESS_ISSUER?: string; ACCESS_AUDIENCE?: string };
 
@@ -24,14 +26,13 @@ export default {
     if (!identity || !env.DB) return problem("sign-in", 401);
     if (url.pathname === pilotAcceptancePath) return pilotInvitationResponse(request, url, env.DB, identity, false, env);
 
-    const domain = householdExpenses(env.DB, identity);
     if (url.pathname === "/api/session" && request.method === "GET") {
       try {
-        return json(workspaceSession(await domain.session(), false, env));
+        return json(workspaceSession(await loadWorkspaceSession(env.DB, identity), false, env));
       } catch (error) {
-        return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
+        return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
       }
     }
-    return expenseResponse(request, domain, env);
+    return expenseResponse(request, householdExpenses(env.DB, identity), env);
   },
 };

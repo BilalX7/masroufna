@@ -1,0 +1,5 @@
+import type { PilotInviteError } from "./pilot-invitations.ts";
+
+export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "amount" | "currency" |
+  "rate" | "category" | "payer" | "payment-date" | "billing-months" | "note" | "month" | "request" | "unavailable" | "conflict" |
+  "voided" | PilotInviteError;

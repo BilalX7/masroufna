@@ -1,4 +1,4 @@
-import { ExpenseError } from "./household-expenses.ts";
+import { RequestError as ExpenseError } from "./request-error.ts";
 
 const maxAudioBytes = 1024 * 1024;
 const audioExtensions = new Map([

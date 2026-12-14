@@ -5,6 +5,7 @@ import { hostedAppPath, isHostedAppPath, type Language, type SignedInSession } f
 import { pilotDemoAccounts } from "../shared/pilot-invitations.ts";
 import { api, failureCode } from "./api.ts";
 import { Button } from "./components/ui.tsx";
+import { LanguageSwitch } from "./components/LanguageSwitch.tsx";
 import { copy, errorMessage } from "./copy.ts";
 
 const localDemo = import.meta.env.DEV;
@@ -21,7 +22,7 @@ export function PilotInvitation({ token, lang, toggle, onAccepted, onContinue, o
   const [localSignedIn, setLocalSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const signedIn = localDemo ? localSignedIn : isHostedAppPath(window.location.pathname) && error !== "sign-in";
+  const signedIn = error !== "sign-in" && (localDemo ? localSignedIn : isHostedAppPath(window.location.pathname));
   const wrongAccount = error === "invite-wrong-account";
   const existingWorkspace = error === "already-in-workspace";
   const canAccept = signedIn && (!error || error === "unavailable");
@@ -54,20 +55,20 @@ export function PilotInvitation({ token, lang, toggle, onAccepted, onContinue, o
     window.location.assign(`/cdn-cgi/access/logout?returnTo=${encodeURIComponent(home.href)}`);
   }
 
-  return <div className="min-h-dvh bg-background">
+  return <div className="pilot-invitation min-h-dvh bg-background">
     <header className="app-header border-b border-border bg-card">
       <div className="mx-auto flex min-h-15 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-10">
         <span className="flex items-center gap-2 font-bold text-primary">
           <img src={logo} alt="" width="32" height="32" className="rounded-md" />{t.app}
         </span>
-        <Button variant="outline" onClick={toggle} lang={lang === "en" ? "ar" : "en"}>{t.language}</Button>
+        <LanguageSwitch lang={lang} toggle={toggle} />
       </div>
     </header>
-    <main className="mx-auto max-w-xl px-4 py-6 sm:px-6 sm:py-12">
+    <main className="pilot-invitation-page mx-auto max-w-xl px-4 py-6 sm:px-6 sm:py-12">
       <section aria-labelledby="pilot-title" className="page-card grid justify-items-center px-5 py-10 text-center shadow-sm sm:px-8 sm:py-14">
-        <span className="mb-5 grid size-18 place-items-center rounded-3xl bg-primary/10 text-primary"><Mail size={32} strokeWidth={1.8} aria-hidden /></span>
+        <span className="pilot-invitation-icon mb-5 grid size-20 place-items-center rounded-[1.75rem]"><Mail size={32} strokeWidth={1.8} aria-hidden /></span>
         <h1 id="pilot-title" className="text-3xl font-bold">{t.pilotTitle}</h1>
-        <p className="mt-2 max-w-sm text-muted-foreground">{signedIn ? t.pilotReady : t.pilotSignIn}</p>
+        {(!signedIn || canAccept) && <p className="mt-2 max-w-sm text-muted-foreground">{signedIn ? t.pilotReady : t.pilotSignIn}</p>}
         {error != null && error !== "sign-in" && <p role="alert" className="mt-4 rounded-2xl bg-destructive-surface px-4 py-3 text-start text-sm">{errorMessage(error, lang)}</p>}
         <div className="mt-6 grid w-full max-w-xs gap-2">
           {!signedIn && (localDemo ? Object.entries(pilotDemoAccounts).map(([id, account]) =>

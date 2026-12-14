@@ -1,7 +1,9 @@
-import { canManageExpenses, type ErrorCode, type SignedInSession } from "../shared/expenses.ts";
-import { ExpenseError, householdExpenses } from "./household-expenses.ts";
+import { canManageExpenses, type SignedInSession } from "../shared/expenses.ts";
+import type { ErrorCode } from "../shared/request-errors.ts";
+import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
+import { RequestError } from "./request-error.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -22,10 +24,10 @@ export const problem = (error: ErrorCode, status: number) => json({ error }, sta
 
 export async function jsonBody(request: Request): Promise<unknown> {
   if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") {
-    throw new ExpenseError("request", 415);
+    throw new RequestError("request", 415);
   }
   try { return await request.json(); }
-  catch { throw new ExpenseError("request"); }
+  catch { throw new RequestError("request"); }
 }
 
 export function sameOrigin(request: Request, url: URL) {
@@ -38,7 +40,7 @@ export async function pilotInvitationResponse(request: Request, url: URL, db: D1
   try {
     return json(workspaceSession(await acceptPilotInvitation(db, identity, await jsonBody(request)), localSignIn, env));
   } catch (error) {
-    return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }
 
@@ -85,6 +87,6 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
     }
     return problem("not-found", 404);
   } catch (error) {
-    return error instanceof ExpenseError ? problem(error.code, error.status) : problem("unavailable", 500);
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

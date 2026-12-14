@@ -1,4 +1,5 @@
-import { expenseNoteMaxLength, type ErrorCode, type Language, type Parent } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, type Language, type Parent } from "../shared/expenses.ts";
+import type { ErrorCode } from "../shared/request-errors.ts";
 
 export const copy = {
   en: {

@@ -591,6 +591,19 @@ test("competing Pilot Invitations create only one Workspace and repeat acceptanc
   assert.equal(await db.prepare("SELECT count(*) AS total FROM pilot_invitations WHERE accepted_member_id IS NOT NULL").first("total"), 1);
 });
 
+test("Pilot Invitation expiry is evaluated when D1 attempts the write", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const token = "53".repeat(32);
+  const expiresAt = Date.now() - 60_000;
+  await addPilotInvitation(db, token, "pilot@example.test", expiresAt);
+  t.mock.method(Date, "now", () => expiresAt - 1000);
+  const expired = await request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  assert.equal(expired.status, 410);
+  assert.deepEqual(await expired.json(), { error: "invite-expired" });
+  assert.equal((await request("expenses?month=2026-11", { member: "pilot" })).status, 403);
+});
+
 test("a failed Owner Membership write leaves the Pilot Invitation available to retry", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);
