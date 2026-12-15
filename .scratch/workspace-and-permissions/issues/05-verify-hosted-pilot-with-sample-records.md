@@ -4,10 +4,20 @@
 
 **Blocked by:** 04: Change a member's role or remove access.
 
-**Status:** ready-for-agent
+**Status:** needs-info
 
 - [ ] Verify hosted sign-in and Pilot Invitation acceptance for a sample address outside the original two-address setup. Record and review an Expense in the new solo Workspace.
 - [ ] From Members, invite sample Editor and Viewer accounts. Confirm recipients can sign in with their invited emails and reach the right Workspace. Verify that an uninvited account and an account from another Workspace cannot read its records or totals.
 - [ ] Change the Editor to Viewer and remove access during an active session. Verify that the next request reflects each change and that the Owner can still see historical Expenses and attribution.
 - [ ] Verify that migrated sample records for the existing household still show the same USD and LBP amounts, Payment Rates, totals, and history for the assigned Owner and Editor.
 - [ ] Walk through onboarding, Members, and invitation acceptance on desktop and mobile in English LTR and Arabic RTL. Compare the shared shell and interaction patterns with Lovable. Record the hosted results and any open issues before real records are introduced.
+
+## Comments
+
+December 15, 2026. The authenticated deployment CLI found the original sample D1 database and its separate rehearsal restore. Before migration, both held identical application rows for the two parent identities, three Expenses and Payments, one Correction, and one Void. Applied migrations `0004` through `0007` to the sample database and assigned the documented sample roles by stable ID, with Mom as Owner and Dad as Editor.
+
+The post-migration D1 query matched all pre-existing application columns and rows. The active November sample still contains 20 USD and 900,000 LBP at the saved rate of 90,000 LBP per USD, for a combined 30.00 USD. The separate restore remains available as the pre-migration baseline. Live reads as the Owner and Editor still need verification.
+
+All 45 local tests, TypeScript, and the production build passed. The bilingual Members, invitation, and role-management browser checks from Tickets 03 and 04 serve as local evidence. [Invitation walkthrough](../../../docs/tickets/03-invite-editor-or-viewer-from-members.md#5-verification) · [Member access walkthrough](../../../docs/tickets/04-change-member-role-or-remove-access.md#5-verification)
+
+The Cloudflare inventory found no deployed Masroufna Worker, Masroufna Access application, or email one-time PIN provider. Automatic approval review blocked the PIN provider creation because it is a persistent account-level sign-in setting. The hosted walkthrough awaits explicit Access configuration approval and three sample addresses that can receive PINs. All hosted sign-in and in-app acceptance checks remain open. [Cloudflare email one-time PIN setup](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
