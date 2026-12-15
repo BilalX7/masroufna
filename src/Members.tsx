@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Mail, UserPlus, Users } from "lucide-react";
 import type { Language, WorkspaceRole } from "../shared/expenses.ts";
-import { workspaceFragment, type InvitedRole, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
+import { workspaceFragment, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 import { api, failureCode } from "./api.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { copy, errorMessage, parentName, readableDateTime } from "./copy.ts";
+import { MemberAccessAction } from "./MemberAccessAction.tsx";
 
 function RoleBadge({ role, lang }: { role: WorkspaceRole; lang: Language }) {
   return <span className="members-role shrink-0 rounded-full px-2.5 py-1 text-xs font-medium" data-role={role}>{copy[lang].workspaceRoles[role]}</span>;
 }
 
-export function Members({ lang }: { lang: Language }) {
+export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRemoved: (id: string) => void }) {
   const t = copy[lang];
   const [data, setData] = useState<WorkspaceMembers | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -23,8 +24,10 @@ export function Members({ lang }: { lang: Language }) {
   const [created, setCreated] = useState<{ id: string; token: string } | null>(null);
   const [copyStatus, setCopyStatus] = useState<"copied" | "selected" | null>(null);
   const [withdrawn, setWithdrawn] = useState(false);
+  const [memberStatus, setMemberStatus] = useState<"role" | "removed" | null>(null);
   const linkInput = useRef<HTMLInputElement>(null);
   const pendingTitle = useRef<HTMLHeadingElement>(null);
+  const membersTitle = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,6 +42,20 @@ export function Members({ lang }: { lang: Language }) {
   function refresh() {
     setLoadError(null);
     setAttempt(previous => previous + 1);
+  }
+
+  function memberChanged(id: string, updated: WorkspaceMember | null) {
+    setData(current => current && {
+      ...current,
+      members: updated ?
+        current.members.map(member => member.id === id ? updated : member) :
+        current.members.filter(member => member.id !== id),
+    });
+    setMemberStatus(updated ? "role" : "removed");
+    if (!updated) {
+      onMemberRemoved(id);
+      membersTitle.current?.focus();
+    }
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -131,13 +148,20 @@ export function Members({ lang }: { lang: Language }) {
       </section>
       <div className="grid min-w-0 gap-4 xl:gap-6">
         <section className="page-card members-card p-5 sm:p-6" aria-labelledby="current-members">
-          <h2 id="current-members" className="mb-2 flex items-center gap-2 text-lg font-semibold"><Users size={20} strokeWidth={1.8} aria-hidden />{t.currentMembers}</h2>
+          <h2 id="current-members" ref={membersTitle} tabIndex={-1} className="mb-2 flex items-center gap-2 text-lg font-semibold"><Users size={20} strokeWidth={1.8} aria-hidden />{t.currentMembers}</h2>
           <ul className="divide-y divide-border">
             {data.members.map(member => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={member.id}>
-              <bdi className="min-w-0 font-medium [overflow-wrap:anywhere]">{parentName(member, lang)}</bdi>
-              <RoleBadge role={member.role} lang={lang} />
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <bdi className="min-w-0 font-medium [overflow-wrap:anywhere]">{parentName(member, lang)}</bdi>
+                <RoleBadge role={member.role} lang={lang} />
+              </div>
+              {member.role !== "owner" && <MemberAccessAction member={member} lang={lang} onRefresh={refresh}
+                onChanged={updated => memberChanged(member.id, updated)} />}
             </li>)}
           </ul>
+          <div role="status" className="text-sm text-primary">
+            {memberStatus && (memberStatus === "role" ? t.memberRoleSaved : t.memberRemoved)}
+          </div>
         </section>
         <section className="page-card members-card p-5 sm:p-6" aria-labelledby="pending-invitations">
           <h2 id="pending-invitations" ref={pendingTitle} tabIndex={-1} className="text-lg font-semibold">{t.pendingInvitations}</h2>

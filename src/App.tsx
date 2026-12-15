@@ -4,7 +4,7 @@ import logo from "../assets/brand/masroufna-logo.png";
 import { canManageExpenses, categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { pilotFragment } from "../shared/pilot-invitations.ts";
 import { workspaceFragment } from "../shared/workspace-invitations.ts";
-import { api, failureCode, hostedSessionExpired } from "./api.ts";
+import { api, failureCode, hostedSessionExpired, workspaceAccessNeedsRefresh } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount } from "./components/Amount.tsx";
@@ -51,6 +51,7 @@ function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
   const t = copy[lang];
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const accessDenied = error === "forbidden" || error === "workspace-access-lost";
   async function chooseParent(id: string) {
     setBusy(true);
     try { await onSignIn(id); } finally { setBusy(false); }
@@ -63,7 +64,7 @@ function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
       <p className="mx-auto mt-3 max-w-72 leading-relaxed">{t.landingBody}</p>
       <div className="mt-7 grid gap-2">
         {!localDemo && (onHostedLanding || error === "sign-in") && <Button className="landing-action min-h-12" onClick={() => window.location.assign(hostedAppPath)}>{t.signIn}</Button>}
-        {!localDemo && error === "forbidden" && <Button className="landing-action min-h-12" onClick={onSignOut}>{t.signOut}</Button>}
+        {!localDemo && accessDenied && <Button className="landing-action min-h-12" onClick={onSignOut}>{t.signOut}</Button>}
         {localDemo && !choosing && <Button className="landing-action min-h-12" disabled={!session} onClick={() => setChoosing(true)}>{t.signIn}</Button>}
         {localDemo && choosing && session?.localSignIn && <div className="grid gap-2">
           <p className="mb-1 text-sm">{t.chooseParent}</p>
@@ -74,7 +75,7 @@ function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
           </div>
         </div>}
         {!onHostedLanding && !session && !error && <p role="status" className="text-sm">{t.loading}</p>}
-        {error != null && <><p role="alert" className="text-sm">{errorMessage(error, lang)}</p>{!session && (localDemo || (error !== "sign-in" && error !== "forbidden")) && <Button variant="outline" onClick={retry}>{t.retry}</Button>}</>}
+        {error != null && <><p role="alert" className="text-sm">{errorMessage(error, lang)}</p>{!session && (localDemo || (error !== "sign-in" && !accessDenied)) && <Button variant="outline" onClick={retry}>{t.retry}</Button>}</>}
       </div>
     </main>
   </div>;
@@ -173,6 +174,7 @@ export function App() {
   const [month, setMonth] = useState(() => dateToday().slice(0, 7));
   const [historyVersion, setHistoryVersion] = useState(0);
   const t = copy[lang];
+  const activeMemberId = session?.parent?.id;
 
   function loadSession() {
     setError(null);
@@ -205,6 +207,48 @@ export function App() {
     window.addEventListener(hostedSessionExpired, askForSignIn);
     return () => window.removeEventListener(hostedSessionExpired, askForSignIn);
   }, []);
+  useEffect(() => {
+    if (!activeMemberId || invitation) return;
+    let pending: AbortController | undefined;
+
+    function loseAccess(next: Session | null) {
+      setSession(next);
+      setError("workspace-access-lost");
+      setScreen({ type: "month" });
+      setAddingExpense(false);
+    }
+
+    function refreshAccess() {
+      pending?.abort();
+      const check = new AbortController();
+      pending = check;
+      api.session(check.signal).then(next => {
+        if (check.signal.aborted) return;
+        if (!next.parent) {
+          loseAccess(next);
+          return;
+        }
+        setSession(current => current?.parent?.id === activeMemberId ? next : current);
+        if (next.parent.id !== activeMemberId) {
+          setScreen({ type: "month" });
+          setAddingExpense(false);
+        } else if (!canManageExpenses(next.role)) {
+          setAddingExpense(false);
+          setScreen(current => current.type === "edit" ? { ...current, type: "detail" } : current);
+        }
+      }, failure => {
+        if (!check.signal.aborted && failureCode(failure) === "forbidden") loseAccess(null);
+      });
+    }
+
+    window.addEventListener("focus", refreshAccess);
+    window.addEventListener(workspaceAccessNeedsRefresh, refreshAccess);
+    return () => {
+      pending?.abort();
+      window.removeEventListener("focus", refreshAccess);
+      window.removeEventListener(workspaceAccessNeedsRefresh, refreshAccess);
+    };
+  }, [activeMemberId, invitation]);
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
@@ -256,6 +300,11 @@ export function App() {
     navigate("month");
   }
 
+  function memberRemoved(id: string) {
+    setSession(current => current?.parent ? { ...current, parents: current.parents.filter(member => member.id !== id) } : current);
+    window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
+  }
+
   if (invitation !== null) return <Invitation key={`${invitation.kind}:${invitation.token}`} kind={invitation.kind} token={invitation.token} lang={lang} toggle={toggle}
     onAccepted={membership => { finishInvitation(); setSession(membership); setError(null); }}
     onContinue={() => { finishInvitation(); void loadSession(); }}
@@ -269,7 +318,7 @@ export function App() {
   const canManage = canManageExpenses(session.role);
   const showMembers = session.role === "owner";
   const openAddExpense = canManage ? () => setAddingExpense(true) : undefined;
-  return <div className="signed-in-shell min-h-dvh" data-destination={destination}>
+  return <div key={session.parent.id} className="signed-in-shell min-h-dvh" data-destination={destination}>
     <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={openAddExpense} addDisabled={screen.type === "edit"} showMembers={showMembers} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
@@ -290,7 +339,7 @@ export function App() {
           <ExpensesHistory version={historyVersion} lang={lang} canManage={canManage}
             onOpen={id => openExpense(id, "history")} onEdit={id => editExpense(id, "history")} />
         </div>}
-        {screen.type === "members" && showMembers && <Members key={session.workspaceId} lang={lang} />}
+        {screen.type === "members" && showMembers && <Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} />}
         {screen.type === "edit" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => {
             if (screen.backTo === "history") {

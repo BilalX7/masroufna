@@ -6,6 +6,7 @@ import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
+import { changeWorkspaceMemberRole, removeWorkspaceMember } from "./workspace-memberships.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -47,16 +48,27 @@ export async function pilotInvitationResponse(request: Request, url: URL, db: D1
 }
 
 const workspaceInvitationPrefix = `${workspaceInvitationsPath}/`;
+const workspaceMemberPrefix = `${membersPath}/`;
 
 export function isWorkspaceMembersPath(path: string) {
-  return path === membersPath || path === workspaceInvitationsPath || path.startsWith(workspaceInvitationPrefix);
+  return path === membersPath || path.startsWith(workspaceMemberPrefix) || path === workspaceInvitationsPath || path.startsWith(workspaceInvitationPrefix);
 }
 
 export async function workspaceMembersResponse(request: Request, url: URL, db: D1Database, identity: string | null, localSignIn: boolean, env: Env) {
   try {
     if (url.pathname === membersPath && request.method === "GET") return json(await listWorkspaceMembers(db, identity));
-    if (request.method !== "POST" && request.method !== "DELETE") return problem("request", 405);
+    if (request.method !== "POST" && request.method !== "DELETE" && request.method !== "PATCH") return problem("request", 405);
     if (!sameOrigin(request, url)) return problem("forbidden", 403);
+    if (url.pathname.startsWith(workspaceMemberPrefix) && (request.method === "PATCH" || request.method === "DELETE")) {
+      const segment = url.pathname.slice(workspaceMemberPrefix.length);
+      if (!segment || segment.includes("/")) return problem("request", 404);
+      const memberId = decodeURIComponent(segment);
+      if (request.method === "PATCH") {
+        return json(await changeWorkspaceMemberRole(db, identity, memberId, await jsonBody(request)));
+      }
+      await removeWorkspaceMember(db, identity, memberId);
+      return json({ removed: true });
+    }
     if (url.pathname === workspaceAcceptancePath && request.method === "POST") {
       return json(workspaceSession(await acceptWorkspaceInvitation(db, identity, await jsonBody(request)), localSignIn, env));
     }
@@ -72,6 +84,7 @@ export async function workspaceMembersResponse(request: Request, url: URL, db: D
     }
     return problem("request", 405);
   } catch (error) {
+    if (error instanceof URIError) return problem("request", 400);
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

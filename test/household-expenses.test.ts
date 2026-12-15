@@ -635,6 +635,165 @@ test("an Owner invites an Editor and a Viewer who get the assigned Expense acces
   assert.equal((await send(detailPath, viewer, "DELETE", { revision: 0 })).status, 403);
 });
 
+test("an Owner changes the Expense permissions of a member who is already signed in", async t => {
+  const request = localRequests(await testHousehold(t));
+  const login = await request("local/sign-in", { method: "POST", body: { parentId: "dad" } });
+  assert.equal(login.status, 200);
+  assert.match(login.headers.get("Set-Cookie") ?? "", /^masroufna-local=dad;/);
+  const changeRole = (role: string) => request("members/dad", { member: "mom", method: "PATCH", body: { role } });
+  const input = { category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "22" };
+  const original = await request("expenses", { member: "dad", method: "POST", body: input });
+  assert.equal(original.status, 201);
+  const recorded = await original.json() as Expense;
+  const detail = `expenses/${recorded.id}`;
+
+  assert.equal((await changeRole("viewer")).status, 200);
+  const roster = await (await request("members", { member: "mom" })).json() as { members: { id: string; role: string }[] };
+  assert.equal(roster.members.find(member => member.id === "dad")?.role, "viewer");
+  const session = await (await request("session", { member: "dad" })).json() as Session;
+  assert.ok(session.parent);
+  assert.equal(session.role, "viewer");
+  assert.equal((await request(detail, { member: "dad" })).status, 200);
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: input })).status, 403);
+  assert.equal((await request(detail, { member: "dad", method: "PATCH", body: { ...input, revision: 0, amount: "23" } })).status, 403);
+  assert.equal((await request(detail, { member: "dad", method: "DELETE", body: { revision: 0 } })).status, 403);
+
+  assert.equal((await changeRole("editor")).status, 200);
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: input })).status, 201);
+  assert.equal((await request(detail, { member: "dad", method: "PATCH", body: { ...input, revision: 0, amount: "23" } })).status, 200);
+  assert.equal((await request(detail, { member: "dad", method: "DELETE", body: { revision: 1 } })).status, 200);
+});
+
+test("removing a member ends their access and preserves their Expense attribution", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "22" };
+  const recorded = await request("expenses", { member: "dad", method: "POST", body: input });
+  assert.equal(recorded.status, 201);
+  const entry = await recorded.json() as Expense;
+  const detail = `expenses/${entry.id}`;
+  assert.equal((await request(detail, { member: "dad", method: "PATCH", body: { ...input, revision: 0, amount: "23" } })).status, 200);
+  const alternate = await request("expenses", { member: "mom", method: "POST", body: { ...input, payerId: "mom" } });
+  assert.equal(alternate.status, 201);
+  const otherEntry = await alternate.json() as Expense;
+
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE", body: {} })).status, 200);
+  assert.equal((await request(detail, { member: "dad" })).status, 403);
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: input })).status, 403);
+  const session = await (await request("session", { member: "dad" })).json() as Session;
+  assert.equal(session.parent, null);
+  const ownerSession = await (await request("session", { member: "mom" })).json() as Session;
+  assert.ok(!ownerSession.parents.some(member => member.id === "dad"));
+  const roster = await (await request("members", { member: "mom" })).json() as { members: { id: string }[] };
+  assert.ok(!roster.members.some(member => member.id === "dad"));
+
+  const history = await (await request("expenses/history?recorder=dad", { member: "mom" })).json() as ExpenseHistoryPage;
+  assert.deepEqual(history.recorders.find(member => member.id === "dad"), entry.recorder);
+  assert.deepEqual(history.expenses.map(expense => expense.id), [entry.id]);
+  const correction = await request(detail, { member: "mom", method: "PATCH", body: { ...input, revision: 1, amount: "23", note: "Receipt kept" } });
+  assert.equal(correction.status, 200);
+  const retained = await (await request(detail, { member: "mom" })).json() as ExpenseDetails;
+  assert.equal(retained.payment.id, entry.payment.id);
+  assert.deepEqual(retained.payment.payer, entry.recorder);
+  assert.deepEqual(retained.recorder, entry.recorder);
+  assert.deepEqual(retained.corrections[1].correctedBy, entry.recorder);
+  assert.deepEqual(retained.corrections[1].previousValues.original, { amount: "22", currency: "USD" });
+  const newExpense = await request("expenses", { member: "mom", method: "POST", body: input });
+  assert.equal(newExpense.status, 400);
+  assert.deepEqual(await newExpense.json(), { error: "payer" });
+  const changedPayer = await request(`expenses/${otherEntry.id}`, { member: "mom", method: "PATCH", body: { ...input, revision: 0 } });
+  assert.equal(changedPayer.status, 400);
+  assert.deepEqual(await changedPayer.json(), { error: "payer" });
+});
+
+test("only the issuing Owner can manage active non-Owner Memberships in their Workspace", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const pilot = "73".repeat(32);
+  await addPilotInvitation(db, pilot, "pilot-other@example.test");
+  const accepted = await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: pilot } });
+  assert.equal(accepted.status, 200);
+  const other = await accepted.json() as Session;
+  assert.ok(other.parent);
+  for (const method of ["PATCH", "DELETE"]) {
+    const body = method === "PATCH" ? { role: "viewer" } : {};
+    for (const [member, status] of [[undefined, 401], ["dad", 403], ["viewer", 403], ["pilot-other", 404]] as const) {
+      assert.equal((await request("members/dad", { member, method, body })).status, status);
+    }
+    assert.equal((await request("members/mom", { member: "mom", method, body })).status, 404);
+    assert.equal((await request(`members/${other.parent.id}`, { member: "mom", method, body })).status, 404);
+  }
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "owner" } })).status, 400);
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE" })).status, 403);
+  const before = await (await request("members", { member: "mom" })).json() as { members: { id: string; role: string }[] };
+  assert.deepEqual(new Map(before.members.map(member => [member.id, member.role])), new Map([
+    ["mom", "owner"], ["dad", "editor"], ["viewer", "viewer"],
+  ]));
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE", body: {} })).status, 200);
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } })).status, 404);
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE", body: {} })).status, 404);
+  assert.equal((await request("members", { member: "mom" })).status, 200);
+  assert.equal((await request("members", { member: "pilot-other" })).status, 200);
+});
+
+test("an Expense write honors Membership changes that reach D1 first", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const input = { category: "groceries", payerId: "viewer", paidOn: "2026-11-18", currency: "USD", amount: "22" };
+  const recorded = await request("expenses", { member: "dad", method: "POST", body: input });
+  assert.equal(recorded.status, 201);
+  const entry = await recorded.json() as Expense;
+  const detail = `expenses/${entry.id}`;
+
+  async function duringWrite(begin: (delayed: ReturnType<typeof localRequests>) => Promise<Response>, change: () => Promise<Response>) {
+    let signalWrite!: () => void;
+    let resumeWrite!: () => void;
+    const atWrite = new Promise<void>(resolve => { signalWrite = resolve; });
+    const paused = new Promise<void>(resolve => { resumeWrite = resolve; });
+    const delayedDb = new Proxy(db, {
+      get(target, key) {
+        if (key === "batch") return async (statements: D1PreparedStatement[]) => {
+          signalWrite();
+          await paused;
+          return target.batch(statements);
+        };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const response = begin(localRequests(delayedDb));
+    await Promise.race([atWrite, response.then(() => assert.fail("Expense request ended before its write"))]);
+    try {
+      assert.equal((await change()).status, 200);
+    } finally {
+      resumeWrite();
+    }
+    return response;
+  }
+
+  const payerRemoved = await duringWrite(
+    delayed => delayed("expenses", { member: "mom", method: "POST", body: input }),
+    () => request("members/viewer", { member: "mom", method: "DELETE", body: {} }),
+  );
+  assert.equal(payerRemoved.status, 400);
+  assert.deepEqual(await payerRemoved.json(), { error: "payer" });
+  const editorDemoted = await duringWrite(
+    delayed => delayed(detail, { member: "dad", method: "PATCH", body: { ...input, revision: 0, amount: "23" } }),
+    () => request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } }),
+  );
+  assert.equal(editorDemoted.status, 403);
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "editor" } })).status, 200);
+  const editorRemoved = await duringWrite(
+    delayed => delayed(detail, { member: "dad", method: "DELETE", body: { revision: 0 } }),
+    () => request("members/dad", { member: "mom", method: "DELETE", body: {} }),
+  );
+  assert.equal(editorRemoved.status, 403);
+  const review = await (await request("expenses?month=2026-11", { member: "mom" })).json() as MonthReview;
+  assert.deepEqual(review.expenses.map(expense => expense.id), [entry.id]);
+  const current = await (await request(detail, { member: "mom" })).json() as ExpenseDetails;
+  assert.equal(current.payment.originalAmount, "22");
+  assert.deepEqual(current.corrections, []);
+});
+
 test("only the issuing Owner can list or withdraw a pending Workspace Invitation", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);

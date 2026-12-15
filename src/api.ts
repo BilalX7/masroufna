@@ -1,6 +1,6 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
-import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
+import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -8,15 +8,21 @@ export class ApiError extends Error {
 
 export const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
 export const hostedSessionExpired = "masroufna-session-expired";
+export const workspaceAccessNeedsRefresh = "masroufna-access-refresh";
 
 async function request<T>(path: string, body?: object, method: "POST" | "PATCH" | "DELETE" = "POST", signal?: AbortSignal): Promise<T> {
   const binary = body instanceof Blob;
   const headers = new Headers({ Accept: "application/json", "X-Requested-With": "XMLHttpRequest" });
   if (body !== undefined) headers.set("Content-Type", binary ? body.type : "application/json");
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
+  const expenseRequest = path.startsWith("/api/expenses");
   if (response.status === 401) {
-    if (!import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
+    if (!signal?.aborted && !import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
+    if (!signal?.aborted && import.meta.env.DEV && expenseRequest) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
     throw new ApiError("sign-in");
+  }
+  if (!signal?.aborted && expenseRequest && (response.ok || response.status === 403)) {
+    window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   }
   const data = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : null;
   if (!response.ok) {
@@ -27,12 +33,14 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
 }
 
 export const api = {
-  session: () => request<Session>("/api/session"),
+  session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),
   acceptPilotInvitation: (token: string) => request<SignedInSession>(pilotAcceptancePath, { token }),
   acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
   members: (signal: AbortSignal) => request<WorkspaceMembers>(membersPath, undefined, undefined, signal),
+  changeMemberRole: (id: string, role: InvitedRole) => request<WorkspaceMember>(`${membersPath}/${encodeURIComponent(id)}`, { role }, "PATCH"),
+  removeMember: (id: string) => request<{ removed: true }>(`${membersPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),
   withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),

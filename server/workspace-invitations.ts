@@ -1,19 +1,13 @@
 import type { CreatedWorkspaceInvitation, PendingWorkspaceInvitation, WorkspaceMember, WorkspaceMembers } from "../shared/workspace-invitations.ts";
 import { createInvitationToken, hashPresentedInvitationToken, invitationExpired, invitationHash, invitationNow, invitationStateFields, invitedMemberName, resolveInvitationAcceptance, type InvitationState } from "./invitation-links.ts";
 import { RequestError } from "./request-error.ts";
-import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity, requireActiveMembership } from "./workspace-memberships.ts";
+import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity, requireWorkspaceOwner } from "./workspace-memberships.ts";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 const pendingInvitation = `withdrawn_at IS NULL AND accepted_member_id IS NULL AND NOT (${invitationExpired})`;
 
-async function ownerWorkspace(db: D1Database, identity: string | null) {
-  const member = await requireActiveMembership(db, identity);
-  if (member.role !== "owner") throw new RequestError("forbidden", 403);
-  return member.workspaceId;
-}
-
 export async function listWorkspaceMembers(db: D1Database, identity: string | null): Promise<WorkspaceMembers> {
-  const workspaceId = await ownerWorkspace(db, identity);
+  const { workspaceId } = await requireWorkspaceOwner(db, identity);
   const [members, invitations] = await db.batch([
     db.prepare(`SELECT id, name, name_ar AS nameAr, workspace_role AS role FROM household_members
       WHERE household_id = ? AND ${activeMembershipFilter} ORDER BY workspace_role != 'owner', name, id`).bind(workspaceId),
@@ -24,7 +18,7 @@ export async function listWorkspaceMembers(db: D1Database, identity: string | nu
 }
 
 export async function createWorkspaceInvitation(db: D1Database, identity: string | null, input: unknown): Promise<CreatedWorkspaceInvitation> {
-  const workspaceId = await ownerWorkspace(db, identity);
+  const { workspaceId } = await requireWorkspaceOwner(db, identity);
   const rawEmail = input && typeof input === "object" && "email" in input ? input.email : null;
   const role = input && typeof input === "object" && "role" in input ? input.role : null;
   const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
@@ -41,7 +35,7 @@ export async function createWorkspaceInvitation(db: D1Database, identity: string
 }
 
 export async function withdrawWorkspaceInvitation(db: D1Database, identity: string | null, id: string) {
-  const workspaceId = await ownerWorkspace(db, identity);
+  const { workspaceId } = await requireWorkspaceOwner(db, identity);
   const result = await db.prepare(`UPDATE workspace_invitations SET withdrawn_at = ${invitationNow}
     WHERE id = ? AND workspace_id = ? AND ${pendingInvitation}`).bind(id, workspaceId).run();
   if (result.meta.changes === 0) throw new RequestError("invite-not-pending", 404);

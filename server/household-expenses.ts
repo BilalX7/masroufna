@@ -1,7 +1,7 @@
 import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
-import { activeMembershipFilter, requireActiveMembership } from "./workspace-memberships.ts";
+import { activeMembershipFilter, requireActiveMembership, type Membership } from "./workspace-memberships.ts";
 
 type ExpenseRow = {
   id: string;
@@ -139,6 +139,10 @@ function requireExpenseRevision(input: unknown, current: Expense): number {
   return revision;
 }
 
+const activeWorkspaceMember = `SELECT 1 FROM household_members WHERE household_id = ? AND id = ? AND ${activeMembershipFilter}`;
+const writerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role IN ('owner', 'editor'))`;
+const payerStillActive = `EXISTS (${activeWorkspaceMember})`;
+
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
   const requireMembership = () => requireActiveMembership(db, verifiedIdentity);
 
@@ -155,9 +159,15 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
   }
 
   async function requirePayer(workspaceId: string, id: string) {
-    const payer = await db.prepare(`SELECT id FROM household_members
-      WHERE household_id = ? AND id = ? AND ${activeMembershipFilter}`).bind(workspaceId, id).first();
+    const payer = await db.prepare(activeWorkspaceMember).bind(workspaceId, id).first();
     if (!payer) throw new ExpenseError("payer");
+  }
+
+  async function explainRejectedWrite(actor: Membership, payerId?: string): Promise<never> {
+    const current = await requireWriter();
+    if (current.id !== actor.id || current.workspaceId !== actor.workspaceId) throw new ExpenseError("forbidden", 403);
+    if (payerId !== undefined) await requirePayer(actor.workspaceId, payerId);
+    throw new ExpenseError("conflict", 409);
   }
 
   return {
@@ -167,14 +177,17 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const expense = validateExpense(input);
       await requirePayer(actor.workspaceId, expense.payerId);
       const expenseId = crypto.randomUUID();
-      await db.batch([
+      // Check active access in the same batch as the write, including any new Payer.
+      const [created] = await db.batch([
         db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, note, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(expenseId, actor.workspaceId, expense.category, actor.id,
-          expense.billingFrom, expense.billingThrough, expense.note, new Date().toISOString()),
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${payerStillActive}`)
+          .bind(expenseId, actor.workspaceId, expense.category, actor.id, expense.billingFrom, expense.billingThrough,
+            expense.note, new Date().toISOString(), actor.workspaceId, actor.id, actor.workspaceId, expense.payerId),
         db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), expenseId, expense.payerId, expense.paidOn,
-          expense.amount, expense.currency, expense.rate),
+          SELECT ?, id, ?, ?, ?, ?, ? FROM expenses WHERE id = ?`)
+          .bind(crypto.randomUUID(), expense.payerId, expense.paidOn, expense.amount, expense.currency, expense.rate, expenseId),
       ]);
+      if (created.meta.changes === 0) return explainRejectedWrite(actor, expense.payerId);
       return getExpense(actor.workspaceId, expenseId);
     },
     async lookup(id: string): Promise<ExpenseDetails> {
@@ -197,7 +210,8 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const next = validateExpense(input, current);
       if (current.voided) throw new ExpenseError("voided", 409);
       const revision = requireExpenseRevision(input, current);
-      if (current.payment.payer.id !== next.payerId) await requirePayer(actor.workspaceId, next.payerId);
+      const payerChanged = current.payment.payer.id !== next.payerId;
+      if (payerChanged) await requirePayer(actor.workspaceId, next.payerId);
       const previousValues = previousValuesOfCorrection(current, next);
       if (Object.keys(previousValues).length === 0) return current;
 
@@ -207,8 +221,10 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         db.prepare(`INSERT INTO expense_corrections (id, expense_id, revision, corrected_by, corrected_at, previous_values)
           SELECT ?, id, revision + 1, ?, ?, ? FROM expenses
           WHERE id = ? AND household_id = ? AND revision = ?
-            AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)`).bind(correctionId, actor.id, new Date().toISOString(),
-          JSON.stringify(previousValues), id, actor.workspaceId, revision),
+            AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)
+            AND ${writerStillActive} AND (? = 0 OR ${payerStillActive})`)
+          .bind(correctionId, actor.id, new Date().toISOString(), JSON.stringify(previousValues), id, actor.workspaceId, revision,
+            actor.workspaceId, actor.id, Number(payerChanged), actor.workspaceId, next.payerId),
         db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, note = ?, revision = revision + 1
           WHERE id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
           .bind(next.category, next.billingFrom, next.billingThrough, next.note, correctionId),
@@ -217,15 +233,15 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           .bind(next.payerId, next.paidOn, next.amount, next.currency, next.rate, correctionId),
         db.prepare(`${expenseDetails} WHERE e.id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`).bind(correctionId),
       ]);
-      if (history.meta.changes === 0) throw new ExpenseError("conflict", 409);
+      if (history.meta.changes === 0) return explainRejectedWrite(actor, payerChanged ? next.payerId : undefined);
       return asExpense(updated.results[0]);
     },
     async delete(id: string, input: unknown): Promise<void> {
       const actor = await requireWriter();
       const current = await getExpense(actor.workspaceId, id);
       const revision = requireExpenseRevision(input, current);
-      const target = "id = ? AND household_id = ? AND revision = ?";
-      const values = [id, actor.workspaceId, revision];
+      const target = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
+      const values = [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
       const linked = `expense_id = (SELECT id FROM expenses WHERE ${target})`;
       const [, , , deleted] = await db.batch([
         db.prepare(`DELETE FROM expense_corrections WHERE ${linked}`).bind(...values),
@@ -233,7 +249,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         db.prepare(`DELETE FROM payments WHERE ${linked}`).bind(...values),
         db.prepare(`DELETE FROM expenses WHERE ${target}`).bind(...values),
       ]);
-      if (deleted.meta.changes === 0) throw new ExpenseError("conflict", 409);
+      if (deleted.meta.changes === 0) await explainRejectedWrite(actor);
     },
     async history(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {
       const actor = await requireMembership();
@@ -268,7 +284,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           JOIN expenses e ON e.id = p.expense_id WHERE e.household_id = ? ORDER BY month DESC`)
           .bind(actor.workspaceId).all<{ month: string }>(),
         db.prepare(`SELECT m.id, m.name, m.name_ar AS nameAr FROM household_members m
-          WHERE m.household_id = ? AND (m.workspace_role IN ('owner', 'editor') OR EXISTS (
+          WHERE m.household_id = ? AND ((m.active = 1 AND m.workspace_role IN ('owner', 'editor')) OR EXISTS (
             SELECT 1 FROM expenses e WHERE e.household_id = m.household_id AND e.recorder_id = m.id
           )) ORDER BY m.id`).bind(actor.workspaceId).all<Member>(),
       ]);
