@@ -1,4 +1,4 @@
-import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
+import { canManageExpenses, categories, expenseNoteMaxLength, expenseWriterRoles, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
 import { activeMembershipFilter, requireActiveMembership, type Membership } from "./workspace-memberships.ts";
@@ -140,7 +140,8 @@ function requireExpenseRevision(input: unknown, current: Expense): number {
 }
 
 const activeWorkspaceMember = `SELECT 1 FROM household_members WHERE household_id = ? AND id = ? AND ${activeMembershipFilter}`;
-const writerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role IN ('owner', 'editor'))`;
+const expenseWriterRoleList = expenseWriterRoles.map(role => `'${role}'`).join(", ");
+const writerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role IN (${expenseWriterRoleList}))`;
 const payerStillActive = `EXISTS (${activeWorkspaceMember})`;
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
@@ -284,7 +285,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           JOIN expenses e ON e.id = p.expense_id WHERE e.household_id = ? ORDER BY month DESC`)
           .bind(actor.workspaceId).all<{ month: string }>(),
         db.prepare(`SELECT m.id, m.name, m.name_ar AS nameAr FROM household_members m
-          WHERE m.household_id = ? AND ((m.active = 1 AND m.workspace_role IN ('owner', 'editor')) OR EXISTS (
+          WHERE m.household_id = ? AND ((m.active = 1 AND m.workspace_role IN (${expenseWriterRoleList})) OR EXISTS (
             SELECT 1 FROM expenses e WHERE e.household_id = m.household_id AND e.recorder_id = m.id
           )) ORDER BY m.id`).bind(actor.workspaceId).all<Member>(),
       ]);

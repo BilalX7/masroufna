@@ -75,6 +75,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const originalPayer = originalPayment?.payer;
   const payerOptions = originalPayer && !parents.some(person => person.id === originalPayer.id)
     ? [...parents, originalPayer] : parents;
+  const payerSelected = payerOptions.some(person => person.id === draft.payerId);
 
   function dismiss() {
     if (busy) return;
@@ -99,6 +100,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
     if (!draft.category) { setError("category"); return; }
+    if (!payerSelected) { setError("payer"); return; }
     setBusy(true);
     setError(null);
     try {
@@ -144,7 +146,8 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       </div>
       <div className="field-grid">
         {categoryField}
-        <Field label={t.payer}><Select value={draft.payerId} onChange={e => set("payerId", e.target.value)} aria-invalid={error === "payer" || undefined} required>
+        <Field label={t.payer}><Select value={payerSelected ? draft.payerId : ""} onChange={e => set("payerId", e.target.value)} aria-invalid={error === "payer" || undefined} required>
+          {!payerSelected && <option value="" disabled>{t.choosePayer}</option>}
           {payerOptions.map(person => <option key={person.id} value={person.id}>{parentName(person, lang)}</option>)}
         </Select></Field>
       </div>

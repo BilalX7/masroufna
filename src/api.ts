@@ -21,12 +21,13 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
     if (!signal?.aborted && import.meta.env.DEV && expenseRequest) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
     throw new ApiError("sign-in");
   }
-  if (!signal?.aborted && expenseRequest && (response.ok || response.status === 403)) {
+  const data = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : null;
+  const code = data && typeof data === "object" && "error" in data ? data.error : undefined;
+  if (!signal?.aborted && expenseRequest && (response.ok || response.status === 403 || code === "payer")) {
     window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   }
-  const data = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : null;
   if (!response.ok) {
-    throw new ApiError(data && typeof data === "object" && "error" in data ? data.error : response.status === 403 ? "forbidden" : "unavailable");
+    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"));
   }
   if (data === null) throw new ApiError("unavailable");
   return data as T;

@@ -37,8 +37,10 @@ export type Member = { id: string; name: string; nameAr: string };
 export type Parent = Member;
 export type WorkspaceRole = "owner" | "editor" | "viewer";
 
+export const expenseWriterRoles = ["owner", "editor"] as const satisfies readonly WorkspaceRole[];
+
 export function canManageExpenses(role: WorkspaceRole): boolean {
-  return role === "owner" || role === "editor";
+  return expenseWriterRoles.some(writerRole => role === writerRole);
 }
 export type BillingMonths = { from: string; through: string };
 
