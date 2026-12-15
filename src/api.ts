@@ -1,5 +1,6 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
+import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -30,6 +31,10 @@ export const api = {
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),
   acceptPilotInvitation: (token: string) => request<SignedInSession>(pilotAcceptancePath, { token }),
+  acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
+  members: (signal: AbortSignal) => request<WorkspaceMembers>(membersPath, undefined, undefined, signal),
+  createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),
+  withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),

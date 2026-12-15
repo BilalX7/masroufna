@@ -1,9 +1,9 @@
-import { Home, Plus, Wallet, type LucideIcon } from "lucide-react";
+import { Home, Plus, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
 import { copy } from "../copy.ts";
 import { Button } from "./ui.tsx";
 
-export type Destination = "month" | "history";
+export type Destination = "month" | "history" | "members";
 
 function NavigationItem({ label, icon: Icon, current, onClick }: {
   label: string; icon: LucideIcon; current: boolean; onClick: () => void;
@@ -14,15 +14,17 @@ function NavigationItem({ label, icon: Icon, current, onClick }: {
   </button>;
 }
 
-export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled }: {
+export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, showMembers }: {
   lang: Language;
   current: Destination;
   onNavigate: (destination: Destination) => void;
   onAdd?: () => void;
   addDisabled?: boolean;
+  showMembers: boolean;
 }) {
   const t = copy[lang];
-  return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)}>
+  const expenses = <NavigationItem label={t.expenses} icon={Wallet} current={current === "history"} onClick={() => onNavigate("history")} />;
+  return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-show-members={showMembers}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
       <span className="app-navigation-mark grid size-10 place-items-center rounded-2xl" aria-hidden="true">
         <svg viewBox="0 0 32 32" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -37,10 +39,12 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled }:
       <Plus size={20} aria-hidden="true" />{t.addExpense}
     </Button>}
     <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
+    {showMembers && expenses}
     {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] active:scale-95 lg:hidden"
       aria-label={t.addExpense} aria-haspopup="dialog" onClick={onAdd} disabled={addDisabled}>
       <Plus size={28} aria-hidden="true" />
     </Button>}
-    <NavigationItem label={t.expenses} icon={Wallet} current={current === "history"} onClick={() => onNavigate("history")} />
+    {!showMembers && expenses}
+    {showMembers && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />}
   </nav>;
 }

@@ -591,6 +591,156 @@ test("competing Pilot Invitations create only one Workspace and repeat acceptanc
   assert.equal(await db.prepare("SELECT count(*) AS total FROM pilot_invitations WHERE accepted_member_id IS NOT NULL").first("total"), 1);
 });
 
+test("an Owner invites an Editor and a Viewer who get the assigned Expense access", async t => {
+  const db = await testHousehold(t);
+  await db.prepare("UPDATE household_members SET identity_id = ? WHERE id = 'mom'").bind("access:owner@example.test").run();
+  const { token, send } = await hostedRequests(t, db, "masroufna-workspace-tests");
+  const [owner, editor, viewer] = await Promise.all(["owner", "editor", "viewer"].map(name => token(`${name}@example.test`)));
+  const invitationPath = "/api/workspace-invitations";
+  const membersPath = "/api/members";
+  const joined = [];
+  for (const [role, recipient] of [["editor", editor], ["viewer", viewer]] as const) {
+    const created = await send(invitationPath, owner, "POST", { email: ` ${role.toUpperCase()}@Example.test `, role });
+    assert.equal(created.status, 201);
+    const invitation = await created.json() as { id: string; token: string; expiresAt: number };
+    assert.match(invitation.token, /^[0-9a-f]{64}$/);
+    assert.ok(invitation.expiresAt > Date.now());
+    const members = await send(membersPath, owner);
+    assert.equal(members.status, 200);
+    assert.deepEqual((await members.json() as { invitations: unknown[] }).invitations, [
+      { id: invitation.id, email: `${role}@example.test`, role, expiresAt: invitation.expiresAt },
+    ]);
+    const accepted = await send(`${invitationPath}/accept`, recipient, "POST", { token: invitation.token });
+    assert.equal(accepted.status, 200);
+    const session = await accepted.json() as Session;
+    assert.ok(session.parent);
+    assert.equal(session.workspaceId, "demo-household");
+    assert.equal(session.role, role);
+    joined.push(session.parent.id);
+  }
+  const listing = await (await send(membersPath, owner)).json() as { members: { id: string; role: string }[]; invitations: unknown[] };
+  assert.deepEqual(listing.invitations, []);
+  assert.deepEqual(new Map(listing.members.map(member => [member.id, member.role])), new Map([
+    ["mom", "owner"], ["dad", "editor"], ["viewer", "viewer"], [joined[0], "editor"], [joined[1], "viewer"],
+  ]));
+  const input = { category: "groceries", payerId: joined[0], paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  const recorded = await send("/api/expenses", editor, "POST", input);
+  assert.equal(recorded.status, 201);
+  const detailPath = `/api/expenses/${(await recorded.json() as Expense).id}`;
+  assert.equal((await send(detailPath, viewer)).status, 200);
+  assert.equal((await send("/api/expenses", viewer, "POST", input)).status, 403);
+  assert.equal((await send(detailPath, viewer, "PATCH", { ...input, revision: 0 })).status, 403);
+  assert.equal((await send(detailPath, viewer, "DELETE", { revision: 0 })).status, 403);
+});
+
+test("only the issuing Owner can list or withdraw a pending Workspace Invitation", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const pilot = "71".repeat(32);
+  await addPilotInvitation(db, pilot, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: pilot } })).status, 200);
+  const body = { email: "pilot@example.test", role: "editor" };
+  const created = await request("workspace-invitations", { member: "mom", method: "POST", body });
+  assert.equal(created.status, 201);
+  const { id, token } = await created.json() as { id: string; token: string };
+  const withdraw = (member?: string) => request(`workspace-invitations/${id}`, { member, method: "DELETE", body: {} });
+
+  for (const [member, status] of [[undefined, 401], ["dad", 403], ["viewer", 403]] as const) {
+    assert.equal((await request("members", { member })).status, status);
+    assert.equal((await request("workspace-invitations", { member, method: "POST", body })).status, status);
+    assert.equal((await withdraw(member)).status, status);
+  }
+  const other = await (await request("members", { member: "pilot-other" })).json() as { invitations: unknown[] };
+  assert.deepEqual(other.invitations, []);
+  assert.equal((await withdraw("pilot-other")).status, 404);
+  assert.equal((await request(`workspace-invitations/${id}`, { member: "mom", method: "DELETE" })).status, 403);
+  assert.equal((await withdraw("mom")).status, 200);
+  assert.equal((await withdraw("mom")).status, 404);
+  const withdrawn = await request("workspace-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  assert.equal(withdrawn.status, 410);
+  assert.deepEqual(await withdrawn.json(), { error: "invite-withdrawn" });
+  const members = await (await request("members", { member: "mom" })).json() as { invitations: unknown[] };
+  assert.deepEqual(members.invitations, []);
+});
+
+test("wrong and expired Workspace Invitations leave existing access and valid invitations intact", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const issue = async () => {
+    const response = await request("workspace-invitations", { member: "mom", method: "POST", body: { email: "pilot@example.test", role: "viewer" } });
+    assert.equal(response.status, 201);
+    return response.json() as Promise<{ id: string; token: string }>;
+  };
+  const valid = await issue();
+  const expired = await issue();
+  await db.prepare("UPDATE workspace_invitations SET expires_at = ? WHERE id = ?").bind(Date.now() - 60_000, expired.id).run();
+  const before = await (await request("session", { member: "dad" })).json();
+  const accept = (token: string, member: string) => request("workspace-invitations/accept", { member, method: "POST", body: { token } });
+  const wrongAccount = await accept(valid.token, "dad");
+  assert.equal(wrongAccount.status, 403);
+  assert.deepEqual(await wrongAccount.json(), { error: "invite-wrong-account" });
+  assert.deepEqual(await (await request("session", { member: "dad" })).json(), before);
+  const expiredResponse = await accept(expired.token, "pilot");
+  assert.equal(expiredResponse.status, 410);
+  assert.deepEqual(await expiredResponse.json(), { error: "invite-expired" });
+  const members = await (await request("members", { member: "mom" })).json() as { invitations: { id: string }[] };
+  assert.deepEqual(members.invitations.map(invitation => invitation.id), [valid.id]);
+  assert.equal((await accept(valid.token, "pilot")).status, 200);
+});
+
+test("competing Workspace Invitations grant one active Membership and a retry returns current access", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const pilot = "72".repeat(32);
+  await addPilotInvitation(db, pilot, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: pilot } })).status, 200);
+  const invitations = await Promise.all(["mom", "pilot-other"].map(async member => {
+    const created = await request("workspace-invitations", { member, method: "POST", body: { email: "pilot@example.test", role: "editor" } });
+    assert.equal(created.status, 201);
+    return await created.json() as { id: string; token: string };
+  }));
+  const accept = (token: string) => request("workspace-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  const responses = await Promise.all(invitations.map(invitation => accept(invitation.token)));
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  const winner = responses.findIndex(response => response.ok);
+  const accepted = await responses[winner].json() as Session;
+  assert.ok(accepted.parent);
+  assert.deepEqual(await responses[1 - winner].json(), { error: "already-in-workspace" });
+  const losingOwner = winner === 0 ? "pilot-other" : "mom";
+  const pending = await (await request("members", { member: losingOwner })).json() as { invitations: { id: string }[] };
+  assert.deepEqual(pending.invitations.map(invitation => invitation.id), [invitations[1 - winner].id]);
+
+  await db.prepare("UPDATE household_members SET workspace_role = 'viewer' WHERE id = ?").bind(accepted.parent.id).run();
+  const retry = await accept(invitations[winner].token);
+  assert.equal(retry.status, 200);
+  const updated = await retry.json() as Session;
+  assert.ok(updated.parent);
+  assert.equal(updated.role, "viewer");
+  assert.deepEqual(updated, await (await request("session", { member: "pilot" })).json());
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = ?").bind(accepted.parent.id).run();
+  const used = await accept(invitations[winner].token);
+  assert.equal(used.status, 410);
+  assert.deepEqual(await used.json(), { error: "invite-used" });
+  assert.equal((await accept(invitations[1 - winner].token)).status, 200);
+});
+
+test("a failed invitation claim rolls back the new Membership and can be retried", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const created = await request("workspace-invitations", { member: "mom", method: "POST", body: { email: "pilot@example.test", role: "viewer" } });
+  assert.equal(created.status, 201);
+  const { id, token } = await created.json() as { id: string; token: string };
+  const accept = () => request("workspace-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  await db.prepare(`CREATE TRIGGER reject_workspace_invitation_claim BEFORE UPDATE OF accepted_member_id ON workspace_invitations
+    BEGIN SELECT RAISE(ABORT, 'simulated write interruption'); END`).run();
+  assert.equal((await accept()).status, 500);
+  assert.equal((await request("expenses?month=2026-11", { member: "pilot" })).status, 403);
+  const pending = await (await request("members", { member: "mom" })).json() as { invitations: { id: string }[] };
+  assert.deepEqual(pending.invitations.map(invitation => invitation.id), [id]);
+  await db.prepare("DROP TRIGGER reject_workspace_invitation_claim").run();
+  assert.equal((await accept()).status, 200);
+});
+
 test("Pilot Invitation expiry is evaluated when D1 attempts the write", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);

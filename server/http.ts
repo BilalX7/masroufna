@@ -1,9 +1,11 @@
 import { canManageExpenses, type SignedInSession } from "../shared/expenses.ts";
 import type { ErrorCode } from "../shared/request-errors.ts";
+import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath } from "../shared/workspace-invitations.ts";
 import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
+import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -39,6 +41,32 @@ export async function pilotInvitationResponse(request: Request, url: URL, db: D1
   if (!sameOrigin(request, url)) return problem("forbidden", 403);
   try {
     return json(workspaceSession(await acceptPilotInvitation(db, identity, await jsonBody(request)), localSignIn, env));
+  } catch (error) {
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
+}
+
+export function isWorkspaceMembersPath(path: string) {
+  return path === membersPath || path === workspaceInvitationsPath || path.startsWith(`${workspaceInvitationsPath}/`);
+}
+
+export async function workspaceMembersResponse(request: Request, url: URL, db: D1Database, identity: string | null, localSignIn: boolean, env: Env) {
+  try {
+    if (url.pathname === membersPath && request.method === "GET") return json(await listWorkspaceMembers(db, identity));
+    if (request.method !== "POST" && request.method !== "DELETE") return problem("request", 405);
+    if (!sameOrigin(request, url)) return problem("forbidden", 403);
+    if (url.pathname === workspaceAcceptancePath && request.method === "POST") {
+      return json(workspaceSession(await acceptWorkspaceInvitation(db, identity, await jsonBody(request)), localSignIn, env));
+    }
+    if (url.pathname === workspaceInvitationsPath && request.method === "POST") {
+      return json(await createWorkspaceInvitation(db, identity, await jsonBody(request)), 201);
+    }
+    const invitationRoute = /^\/api\/workspace-invitations\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (invitationRoute && request.method === "DELETE") {
+      await withdrawWorkspaceInvitation(db, identity, invitationRoute[1]);
+      return json({ withdrawn: true });
+    }
+    return problem("request", 405);
   } catch (error) {
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }

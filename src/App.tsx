@@ -3,6 +3,7 @@ import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
 import { canManageExpenses, categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { pilotFragment } from "../shared/pilot-invitations.ts";
+import { workspaceFragment } from "../shared/workspace-invitations.ts";
 import { api, failureCode, hostedSessionExpired } from "./api.ts";
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
@@ -14,12 +15,34 @@ import { ExpensesHistory } from "./ExpensesHistory.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
-import { PilotInvitation } from "./PilotInvitation.tsx";
+import { Invitation, type InvitationKind } from "./Invitation.tsx";
+import { Members } from "./Members.tsx";
 
 type Screen = { type: Destination } | { type: "detail" | "edit"; id: string; backTo: Destination };
 const localDemo = import.meta.env.DEV;
 const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
-const pilotStorageKey = "masroufna-pilot-invitation";
+type PendingInvitation = { kind: InvitationKind; token: string };
+const invitationStorage = { pilot: "masroufna-pilot-invitation", workspace: "masroufna-workspace-invitation" };
+
+function fragmentInvitation(): PendingInvitation | null {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const workspace = params.get(workspaceFragment);
+  if (workspace !== null) return { kind: "workspace", token: workspace };
+  const pilot = params.get(pilotFragment);
+  return pilot === null ? null : { kind: "pilot", token: pilot };
+}
+
+function storedInvitation(): PendingInvitation | null {
+  const workspace = sessionStorage.getItem(invitationStorage.workspace);
+  if (workspace !== null) return { kind: "workspace", token: workspace };
+  const pilot = sessionStorage.getItem(invitationStorage.pilot);
+  return pilot === null ? null : { kind: "pilot", token: pilot };
+}
+
+function clearStoredInvitation() {
+  sessionStorage.removeItem(invitationStorage.pilot);
+  sessionStorage.removeItem(invitationStorage.workspace);
+}
 
 function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
   lang: Language; session: Session | null; error: unknown; toggle: () => void;
@@ -143,7 +166,7 @@ function ExpenseDetails({ id, lang, writeActions }: {
 export function App() {
   const [lang, setLang] = useState<Language>(() => localStorage.getItem("masroufna-language") === "ar" ? "ar" : "en");
   const [session, setSession] = useState<Session | null>(null);
-  const [pilotToken, setPilotToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get(pilotFragment) ?? sessionStorage.getItem(pilotStorageKey));
+  const [invitation, setInvitation] = useState(() => fragmentInvitation() ?? storedInvitation());
   const [error, setError] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ type: "month" });
   const [addingExpense, setAddingExpense] = useState(false);
@@ -157,16 +180,18 @@ export function App() {
   }
   useEffect(() => {
     function captureInvitation() {
+      const next = fragmentInvitation();
+      if (!next) return;
       const url = new URL(window.location.href);
-      const token = new URLSearchParams(url.hash.slice(1)).get(pilotFragment);
-      if (token === null) return;
-      sessionStorage.setItem(pilotStorageKey, token);
-      setPilotToken(token);
+      clearStoredInvitation();
+      sessionStorage.setItem(invitationStorage[next.kind], next.token);
+      setInvitation(next);
+      setSession(null);
       url.hash = "";
       window.history.replaceState(window.history.state, "", url);
     }
     captureInvitation();
-    if (pilotToken === null && !onHostedLanding) void loadSession();
+    if (invitation === null && !onHostedLanding) void loadSession();
     window.addEventListener("hashchange", captureInvitation);
     return () => window.removeEventListener("hashchange", captureInvitation);
   }, []);
@@ -225,25 +250,27 @@ export function App() {
     catch (failure) { setError(failureCode(failure)); }
   }
 
-  function clearPilotInvitation() {
-    sessionStorage.removeItem(pilotStorageKey);
-    setPilotToken(null);
+  function finishInvitation() {
+    clearStoredInvitation();
+    setInvitation(null);
+    navigate("month");
   }
 
-  if (pilotToken !== null) return <PilotInvitation key={pilotToken} token={pilotToken} lang={lang} toggle={toggle}
-    onAccepted={membership => { clearPilotInvitation(); setSession(membership); setError(null); navigate("month"); }}
-    onContinue={() => { clearPilotInvitation(); void loadSession(); }}
+  if (invitation !== null) return <Invitation key={`${invitation.kind}:${invitation.token}`} kind={invitation.kind} token={invitation.token} lang={lang} toggle={toggle}
+    onAccepted={membership => { finishInvitation(); setSession(membership); setError(null); }}
+    onContinue={() => { finishInvitation(); void loadSession(); }}
     onExit={() => {
-      clearPilotInvitation();
+      finishInvitation();
       if (localDemo) void loadSession();
       else window.location.assign("/");
     }} />;
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
   const destination = "backTo" in screen ? screen.backTo : screen.type;
   const canManage = canManageExpenses(session.role);
+  const showMembers = session.role === "owner";
   const openAddExpense = canManage ? () => setAddingExpense(true) : undefined;
   return <div className="signed-in-shell min-h-dvh" data-destination={destination}>
-    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={openAddExpense} addDisabled={screen.type === "edit"} />
+    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={openAddExpense} addDisabled={screen.type === "edit"} showMembers={showMembers} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
         <div className="flex min-h-15 flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-10">
@@ -253,7 +280,8 @@ export function App() {
           <div className="ms-auto flex items-center gap-2"><LanguageSwitch lang={lang} toggle={toggle} /><Button variant="ghost" onClick={signOut}>{t.signOut}</Button></div>
         </div>
       </header>
-      <main className={screen.type === "history" ? "history-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8" : "frame py-6 sm:py-9"}>
+      <main className={screen.type === "history" || screen.type === "members"
+        ? `${screen.type}-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8` : "frame py-6 sm:py-9"}>
         {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
         {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
         {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
@@ -262,6 +290,7 @@ export function App() {
           <ExpensesHistory version={historyVersion} lang={lang} canManage={canManage}
             onOpen={id => openExpense(id, "history")} onEdit={id => editExpense(id, "history")} />
         </div>}
+        {screen.type === "members" && showMembers && <Members key={session.workspaceId} lang={lang} />}
         {screen.type === "edit" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => {
             if (screen.backTo === "history") {

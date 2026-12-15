@@ -1,14 +1,16 @@
 import type { Member, Session } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotDemoAccounts } from "../shared/pilot-invitations.ts";
+import { workspaceDemoAccounts } from "../shared/workspace-invitations.ts";
 import { householdExpenses } from "./household-expenses.ts";
-import { expenseResponse, type Env, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, workspaceSession } from "./http.ts";
+import { expenseResponse, type Env, isWorkspaceMembersPath, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, workspaceMembersResponse, workspaceSession } from "./http.ts";
 import { RequestError } from "./request-error.ts";
 import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity } from "./workspace-memberships.ts";
 
 const cookie = "masroufna-local";
+const demoInvitationAccounts = { ...pilotDemoAccounts, ...workspaceDemoAccounts };
 const testIdentities = new Map([
   ["mom", "local-mom"], ["dad", "local-dad"], ["viewer", "local-viewer"],
-  ...Object.entries(pilotDemoAccounts).map(([id, account]): [string, string] => [id, `access:${account.email}`]),
+  ...Object.entries(demoInvitationAccounts).map(([id, account]): [string, string] => [id, `access:${account.email}`]),
 ]);
 const accountIds = new Map(Array.from(testIdentities, ([id, identity]) => [identity, id]));
 const cookieAttributes = "; Path=/; HttpOnly; SameSite=Strict";
@@ -32,6 +34,7 @@ export default {
       .find(value => value.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
     const identity = cookieValue ? testIdentities.get(cookieValue) ?? null : null;
     if (url.pathname === pilotAcceptancePath) return pilotInvitationResponse(request, url, env.DB, identity, true, env);
+    if (isWorkspaceMembersPath(url.pathname)) return workspaceMembersResponse(request, url, env.DB, identity, true, env);
     try {
       if (url.pathname === "/api/session" && request.method === "GET") {
         if (identity !== null) {
@@ -53,7 +56,7 @@ export default {
         try {
           return json(workspaceSession(await loadWorkspaceSession(env.DB, selected), true, env), 200, headers);
         } catch (error) {
-          if (!(error instanceof RequestError && error.code === "forbidden" && typeof parentId === "string" && Object.hasOwn(pilotDemoAccounts, parentId))) throw error;
+          if (!(error instanceof RequestError && error.code === "forbidden" && typeof parentId === "string" && Object.hasOwn(demoInvitationAccounts, parentId))) throw error;
           return json(await signedOutSession(env.DB), 200, headers);
         }
       }

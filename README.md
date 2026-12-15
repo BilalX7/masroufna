@@ -33,6 +33,12 @@ The issue command prints a private link, its invitation ID, and its expiry time 
 
 For a hosted invitation, apply the migrations to the hosted `masroufna` D1 database and add the approved recipient's exact email to the Cloudflare Access application policy. Run the issue command from an authenticated Wrangler shell with the real email and hosted HTTPS origin, adding `--remote` as the last argument. Use `--remote` for withdrawal from that database as well. Withdrawal revokes an unused invitation. An accepted Owner retains their Workspace access.
 
+## Workspace Invitations
+
+As the Workspace Owner, open **Members**, enter the recipient’s email, and choose **Editor** or **Viewer**. Create the invitation and copy the private link from the confirmation. The link is shown when created and expires after seven days. Members lists current roles and pending invitations. Use **Withdraw** to cancel a pending invitation.
+
+For a local walkthrough, sign in as **Mom** and invite `member-one@example.test` or `member-two@example.test`. Open the link in a separate browser profile and choose the matching demo recipient. For hosted sign-in, the invited address must also be allowed by the existing Cloudflare Access policy. The recipient signs in with that address and accepts the invitation to join the issuing Workspace.
+
 ## Voice entry
 
 To enable OpenAI transcription locally, set `OPENAI_API_KEY` in the Git-ignored `.dev.vars` file at the project root and restart the dev server. The dev config declares the secret binding and Cloudflare loads its value from the file. Configure an `OPENAI_API_KEY` secret on the deployed Worker to enable transcription for signed-in parents on their phones. [Cloudflare local secrets](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/#local-secrets-and-environment-variables)
