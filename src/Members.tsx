@@ -92,14 +92,14 @@ export function Members({ lang }: { lang: Language }) {
   }
 
   return <>
-    <h1 className="mb-6 text-3xl font-bold tracking-tight sm:mb-8 sm:text-4xl">{t.members}</h1>
+    <h1 className="mb-6 text-3xl font-bold sm:mb-8 sm:text-4xl">{t.members}</h1>
     {loadError != null && <div className="page-card mb-4 grid justify-items-start gap-3 p-5">
       <p role="alert">{errorMessage(loadError, lang)}</p><Button variant="outline" className="rounded-full" onClick={refresh}>{t.retry}</Button>
     </div>}
     {!data && loadError == null && <p role="status">{t.loading}</p>}
     {data && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] xl:gap-6">
       <section className="page-card members-card p-5 sm:p-6" aria-labelledby="invite-someone">
-        <h2 id="invite-someone" className="mb-4 flex items-center gap-2 text-lg font-semibold"><UserPlus size={20} aria-hidden />{t.inviteSomeone}</h2>
+        <h2 id="invite-someone" className="mb-4 flex items-center gap-2 text-lg font-semibold"><UserPlus size={20} strokeWidth={1.8} aria-hidden />{t.inviteSomeone}</h2>
         <form className="grid gap-4" onSubmit={create}>
           <label className="grid gap-1.5 text-sm font-medium">
             {t.inviteEmail}
@@ -114,7 +114,7 @@ export function Members({ lang }: { lang: Language }) {
             </Select>
           </label>
           <Button type="submit" className="justify-self-start rounded-full" disabled={busy !== null}>
-            <Mail size={17} aria-hidden />{busy === "create" ? t.creatingInvitation : t.createInvitation}
+            <Mail size={17} strokeWidth={1.8} aria-hidden />{busy === "create" ? t.creatingInvitation : t.createInvitation}
           </Button>
         </form>
         {created && <div className="mt-5 grid gap-2 border-t border-border pt-4">
@@ -124,14 +124,14 @@ export function Members({ lang }: { lang: Language }) {
               value={`${window.location.origin}/#${workspaceFragment}=${created.token}`} onFocus={event => event.target.select()} />
           </label>
           <p className="text-sm text-muted-foreground">{t.shareInvitation}</p>
-          <Button variant="outline" className="justify-self-start rounded-full" onClick={() => void copyLink()}><Copy size={16} aria-hidden />{t.copyInvitation}</Button>
+          <Button variant="outline" className="justify-self-start rounded-full" onClick={() => void copyLink()}><Copy size={16} strokeWidth={1.8} aria-hidden />{t.copyInvitation}</Button>
           <p role="status" className="text-sm text-primary">{copyStatus && (copyStatus === "copied" ? t.invitationCopied : t.selectInvitation)}</p>
         </div>}
         {createError != null && <p role="alert" className="mt-4 rounded-xl bg-destructive-surface px-4 py-3 text-sm">{errorMessage(createError, lang)}</p>}
       </section>
       <div className="grid min-w-0 gap-4 xl:gap-6">
         <section className="page-card members-card p-5 sm:p-6" aria-labelledby="current-members">
-          <h2 id="current-members" className="mb-2 flex items-center gap-2 text-lg font-semibold"><Users size={20} aria-hidden />{t.currentMembers}</h2>
+          <h2 id="current-members" className="mb-2 flex items-center gap-2 text-lg font-semibold"><Users size={20} strokeWidth={1.8} aria-hidden />{t.currentMembers}</h2>
           <ul className="divide-y divide-border">
             {data.members.map(member => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={member.id}>
               <bdi className="min-w-0 font-medium [overflow-wrap:anywhere]">{parentName(member, lang)}</bdi>
@@ -146,7 +146,7 @@ export function Members({ lang }: { lang: Language }) {
               {data.invitations.map(invitation => <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                 <div className="grid min-w-0 gap-1">
                   <bdi className="font-medium [overflow-wrap:anywhere]">{invitation.email}</bdi>
-                  <span className="text-xs text-muted-foreground">{t.invitationExpires} <time dateTime={new Date(invitation.expiresAt).toISOString()}>
+                  <span className="text-xs text-muted-foreground">{t.invitationExpires} <time dir="ltr" className="money" dateTime={new Date(invitation.expiresAt).toISOString()}>
                     {readableDateTime(new Date(invitation.expiresAt).toISOString(), lang)}
                   </time></span>
                 </div>

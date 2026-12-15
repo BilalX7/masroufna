@@ -1,5 +1,5 @@
 import type { CreatedWorkspaceInvitation, PendingWorkspaceInvitation, WorkspaceMember, WorkspaceMembers } from "../shared/workspace-invitations.ts";
-import { createInvitationToken, invitationAcceptanceInput, invitationExpired, invitationHash, invitationNow, invitationStateFields, invitedMemberName, resolveInvitationAcceptance, type InvitationState } from "./invitation-links.ts";
+import { createInvitationToken, hashPresentedInvitationToken, invitationExpired, invitationHash, invitationNow, invitationStateFields, invitedMemberName, resolveInvitationAcceptance, type InvitationState } from "./invitation-links.ts";
 import { RequestError } from "./request-error.ts";
 import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity, requireActiveMembership } from "./workspace-memberships.ts";
 
@@ -49,7 +49,7 @@ export async function withdrawWorkspaceInvitation(db: D1Database, identity: stri
 
 export async function acceptWorkspaceInvitation(db: D1Database, identity: string | null, input: unknown) {
   if (identity === null) throw new RequestError("sign-in", 401);
-  const hash = await invitationAcceptanceInput(input);
+  const hash = await hashPresentedInvitationToken(input);
   const memberId = crypto.randomUUID();
   const name = invitedMemberName(identity);
   // D1 serializes the batch with other Membership writes and rolls back both statements on failure.

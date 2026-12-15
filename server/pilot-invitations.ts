@@ -1,10 +1,10 @@
 import { RequestError } from "./request-error.ts";
 import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity } from "./workspace-memberships.ts";
-import { invitationAcceptanceInput, invitationExpired, invitationStateFields, invitedMemberName, resolveInvitationAcceptance, type InvitationState } from "./invitation-links.ts";
+import { hashPresentedInvitationToken, invitationExpired, invitationStateFields, invitedMemberName, resolveInvitationAcceptance, type InvitationState } from "./invitation-links.ts";
 
 export async function acceptPilotInvitation(db: D1Database, identity: string | null, input: unknown) {
   if (identity === null) throw new RequestError("sign-in", 401);
-  const hash = await invitationAcceptanceInput(input);
+  const hash = await hashPresentedInvitationToken(input);
   const workspaceId = crypto.randomUUID();
   const memberId = crypto.randomUUID();
   const name = invitedMemberName(identity);

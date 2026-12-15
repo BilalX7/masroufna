@@ -27,7 +27,7 @@ export async function invitationHash(token: string) {
   return hex(new Uint8Array(digest));
 }
 
-export async function invitationAcceptanceInput(input: unknown) {
+export async function hashPresentedInvitationToken(input: unknown) {
   const token = input && typeof input === "object" && "token" in input ? input.token : null;
   if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) throw new RequestError("invite-invalid", 404);
   return invitationHash(token);

@@ -10,6 +10,7 @@ import localWorker from "../server/local.ts";
 
 const workspaceMigration = "db/migrations/0005-workspace-roles.sql";
 const pilotMigration = "db/migrations/0006-pilot-invitations.sql";
+const workspaceInvitationMigration = "db/migrations/0007-workspace-invitations.sql";
 
 async function applySqlFile(db: D1Database, path: string) {
   const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -178,6 +179,7 @@ test("the Workspace upgrade preserves legacy Expenses, Payments, Corrections, Vo
   await seedLegacyVoid(db, voidedId, "Duplicate before the upgrade");
   await applySqlFile(db, workspaceMigration);
   await applySqlFile(db, pilotMigration);
+  await applySqlFile(db, workspaceInvitationMigration);
 
   const request = localRequests(db);
   const month = await request("expenses?month=2026-11", { member: "mom" });

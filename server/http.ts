@@ -46,8 +46,10 @@ export async function pilotInvitationResponse(request: Request, url: URL, db: D1
   }
 }
 
+const workspaceInvitationPrefix = `${workspaceInvitationsPath}/`;
+
 export function isWorkspaceMembersPath(path: string) {
-  return path === membersPath || path === workspaceInvitationsPath || path.startsWith(`${workspaceInvitationsPath}/`);
+  return path === membersPath || path === workspaceInvitationsPath || path.startsWith(workspaceInvitationPrefix);
 }
 
 export async function workspaceMembersResponse(request: Request, url: URL, db: D1Database, identity: string | null, localSignIn: boolean, env: Env) {
@@ -61,10 +63,12 @@ export async function workspaceMembersResponse(request: Request, url: URL, db: D
     if (url.pathname === workspaceInvitationsPath && request.method === "POST") {
       return json(await createWorkspaceInvitation(db, identity, await jsonBody(request)), 201);
     }
-    const invitationRoute = /^\/api\/workspace-invitations\/([0-9a-f-]{36})$/.exec(url.pathname);
-    if (invitationRoute && request.method === "DELETE") {
-      await withdrawWorkspaceInvitation(db, identity, invitationRoute[1]);
-      return json({ withdrawn: true });
+    if (request.method === "DELETE" && url.pathname.startsWith(workspaceInvitationPrefix)) {
+      const id = url.pathname.slice(workspaceInvitationPrefix.length);
+      if (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
+        await withdrawWorkspaceInvitation(db, identity, id);
+        return json({ withdrawn: true });
+      }
     }
     return problem("request", 405);
   } catch (error) {
