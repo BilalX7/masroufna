@@ -35,3 +35,5 @@ December 15, 2026. Workers & Pages initialized the account hostname, which the C
 Issued the sample Pilot Invitation and opened its live sign-in flow. The invitation page rendered in English LTR and Arabic RTL at phone and desktop widths. The authenticated checks await the pilot recipients’ email PIN sign-ins. [Hosted Masroufna landing page](https://masroufna.bilalkoubar014.workers.dev/)
 
 December 16, 2026. The sample Pilot Owner signed in with a Gmail plus alias, accepted the invitation in the hosted app, and opened a solo Workspace. The browser recorded a USD 12.00 Expense and confirmed the same monthly total through the hosted API. The Owner created the Editor and Viewer invitations from Members.
+
+December 16, 2026. Before accepting the invitation, the signed-in sample Viewer received 403 responses for the session, a known pilot Expense, and the pilot’s monthly totals. After accepting, the Viewer entered the issuing Workspace, could read its Expense, and received 403 when attempting to record an Expense. The Editor invitation rendered at phone and desktop widths in both languages. The browser closed during the Editor’s email PIN step.
