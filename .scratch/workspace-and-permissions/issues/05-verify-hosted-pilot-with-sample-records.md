@@ -6,7 +6,7 @@
 
 **Status:** needs-info
 
-- [ ] Verify hosted sign-in and Pilot Invitation acceptance for a sample address outside the original two-address setup. Record and review an Expense in the new solo Workspace.
+- [x] Verify hosted sign-in and Pilot Invitation acceptance for a sample address outside the original two-address setup. Record and review an Expense in the new solo Workspace.
 - [ ] From Members, invite sample Editor and Viewer accounts. Confirm recipients can sign in with their invited emails and reach the right Workspace. Verify that an uninvited account and an account from another Workspace cannot read its records or totals.
 - [ ] Change the Editor to Viewer and remove access during an active session. Verify that the next request reflects each change and that the Owner can still see historical Expenses and attribution.
 - [ ] Verify that migrated sample records for the existing household still show the same USD and LBP amounts, Payment Rates, totals, and history for the assigned Owner and Editor.
@@ -33,3 +33,5 @@ December 15, 2026. The owner approved the deployment permissions and completed C
 December 15, 2026. Workers & Pages initialized the account hostname, which the CLI verified. Created the Masroufna Access application for `/app`, `/api`, and `/api/*` with email PIN and the five approved sample identities. Deployed Worker version `7d21090a-d658-4c69-ae33-6b2ace318657` with the hosted sample D1 binding and the real Access audience. The live landing page returned 200. Signed-out requests to the private routes redirected to Cloudflare Access, and the Worker subdomain settings confirmed preview URLs are disabled.
 
 Issued the sample Pilot Invitation and opened its live sign-in flow. The invitation page rendered in English LTR and Arabic RTL at phone and desktop widths. The authenticated checks await the pilot recipients’ email PIN sign-ins. [Hosted Masroufna landing page](https://masroufna.bilalkoubar014.workers.dev/)
+
+December 16, 2026. The sample Pilot Owner signed in with a Gmail plus alias, accepted the invitation in the hosted app, and opened a solo Workspace. The browser recorded a USD 12.00 Expense and confirmed the same monthly total through the hosted API. The Owner created the Editor and Viewer invitations from Members.
