@@ -1,0 +1,166 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, HandCoins, Plus } from "lucide-react";
+import { dateToday } from "../shared/calendar.ts";
+import { firstMonth, type Language } from "../shared/expenses.ts";
+import type { Income } from "../shared/income.ts";
+import { api, failureCode } from "./api.ts";
+import { Amount } from "./components/Amount.tsx";
+import { Button } from "./components/ui.tsx";
+import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
+import { IncomeForm } from "./IncomeForm.tsx";
+
+function useIncomeRead<T>(load: (value: string, signal: AbortSignal) => Promise<T>, value: string) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const request = new AbortController();
+    load(value, request.signal).then(
+      next => { if (!request.signal.aborted) setData(next); },
+      failure => { if (!request.signal.aborted) setError(failureCode(failure)); },
+    );
+    return () => request.abort();
+  }, [load, value, attempt]);
+
+  return {
+    data, error,
+    retry() {
+      setError(null);
+      setAttempt(previous => previous + 1);
+    },
+  };
+}
+
+function ReadError({ error, retry, lang }: { error: unknown; retry: () => void; lang: Language }) {
+  const t = copy[lang];
+  return <div className="history-card grid justify-items-center gap-3 px-6 py-12 text-center">
+    <p role="alert">{error === "not-found" ? t.incomeNotFound : errorMessage(error, lang)}</p>
+    <Button variant="outline" className="rounded-full" onClick={retry}>{t.retry}</Button>
+  </div>;
+}
+
+function IncomeDate({ entry, lang }: { entry: Income; lang: Language }) {
+  return <time dateTime={entry.receivedOn} dir="ltr" className="numerals"><bdi>{readableDate(entry.receivedOn, lang)}</bdi></time>;
+}
+
+function IncomeAmount({ entry, className }: { entry: Income; className?: string }) {
+  return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={2} className={className} />;
+}
+
+function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string; onOpen: (id: string) => void }) {
+  const t = copy[lang];
+  const { data, error, retry } = useIncomeRead(api.incomeMonth, month);
+  if (error != null) return <ReadError error={error} retry={retry} lang={lang} />;
+  if (!data) return <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>;
+  if (!data.length) return <div className="history-card grid justify-items-center gap-5 px-6 py-14 text-center">
+    <div className="history-empty-icon grid size-20 place-items-center rounded-[1.75rem]"><HandCoins size={34} strokeWidth={1.8} aria-hidden /></div>
+    <h2 className="text-lg font-semibold">{t.incomeEmpty}</h2>
+  </div>;
+
+  return <div className="history-card">
+    <table className="hidden w-full text-sm md:table" aria-label={t.income}>
+      <thead className="bg-muted/60 text-xs text-muted-foreground">
+        <tr>
+          <th scope="col" className="px-4 py-3 text-start font-medium">{t.incomeDate}</th>
+          <th scope="col" className="px-4 py-3 text-start font-medium">{t.note}</th>
+          <th scope="col" className="px-4 py-3 text-start font-medium">{t.original}</th>
+          <th scope="col" className="px-4 py-3 text-start font-medium"><span className="sr-only">{t.expenseActions}</span></th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {data.map(entry => <tr key={entry.id} className="transition-colors hover:bg-muted/40">
+          <td className="whitespace-nowrap px-4 py-3"><IncomeDate entry={entry} lang={lang} /></td>
+          <td className="w-1/2 px-4 py-3 font-medium"><span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note ?? "—"}</span></td>
+          <td className="px-4 py-3"><IncomeAmount entry={entry} className="font-semibold" /></td>
+          <td className="px-4 py-2 text-end">
+            <Button variant="ghost" className="whitespace-nowrap rounded-full text-primary" onClick={() => onOpen(entry.id)}>{t.viewDetails}</Button>
+          </td>
+        </tr>)}
+      </tbody>
+    </table>
+    <ul className="divide-y divide-border md:hidden" aria-label={t.income}>
+      {data.map(entry => <li key={entry.id}>
+        <button type="button" className="flex min-h-18 w-full items-center gap-3 p-4 text-start hover:bg-muted/40" onClick={() => onOpen(entry.id)}>
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><HandCoins size={18} strokeWidth={1.8} aria-hidden /></span>
+          <span className="min-w-0 flex-1 text-sm">
+            {entry.note && <span dir="auto" className="block whitespace-pre-wrap font-medium [overflow-wrap:anywhere]">{entry.note}</span>}
+            <span className="text-xs text-muted-foreground"><IncomeDate entry={entry} lang={lang} /></span>
+          </span>
+          <IncomeAmount entry={entry} className="text-sm font-semibold" />
+        </button>
+      </li>)}
+    </ul>
+  </div>;
+}
+
+function IncomeDetails({ id, lang, onBack }: { id: string; lang: Language; onBack: () => void }) {
+  const t = copy[lang];
+  const { data: entry, error, retry } = useIncomeRead(api.incomeDetails, id);
+  return <div className="mx-auto max-w-2xl">
+    <Button variant="ghost" className="mb-3 rounded-full" onClick={onBack}>
+      <ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}
+    </Button>
+    {error != null ? <ReadError error={error} retry={retry} lang={lang} /> : entry ? (
+      <section className="history-card p-5 sm:p-7" aria-labelledby="income-details-title">
+        <h1 id="income-details-title" className="mb-5 text-3xl font-bold">{t.incomeDetails}</h1>
+        <dl>
+          <div className="money-entry mb-4">
+            <dt className="text-sm font-semibold">{t.original}</dt>
+            <dd className="mt-1"><IncomeAmount entry={entry} className="text-xl font-bold sm:text-3xl" /></dd>
+          </div>
+          <div className="flex justify-between gap-3 border-b border-border py-3">
+            <dt className="text-sm text-muted-foreground">{t.incomeDate}</dt>
+            <dd className="text-end font-semibold"><IncomeDate entry={entry} lang={lang} /></dd>
+          </div>
+          <div className="flex justify-between gap-3 py-3">
+            <dt className="text-sm text-muted-foreground">{t.recorder}</dt>
+            <dd dir="auto" className="text-end font-semibold">{parentName(entry.recorder, lang)}</dd>
+          </div>
+          {entry.note && <div className="grid gap-1 border-t border-border py-3">
+            <dt className="text-sm text-muted-foreground">{t.note}</dt>
+            <dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note}</dd>
+          </div>}
+        </dl>
+      </section>
+    ) : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
+  </div>;
+}
+
+export function IncomeScreen({ lang, canManage }: { lang: Language; canManage: boolean }) {
+  const t = copy[lang];
+  const currentMonth = dateToday().slice(0, 7);
+  const [month, setMonth] = useState(currentMonth);
+  const [entryId, setEntryId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (!canManage) setAdding(false);
+  }, [canManage]);
+
+  if (entryId) return <IncomeDetails key={entryId} id={entryId} lang={lang} onBack={() => setEntryId(null)} />;
+  return <section aria-labelledby="income-title">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-7">
+      <h1 id="income-title" className="text-3xl font-bold sm:text-4xl">{t.income}</h1>
+      {canManage && <Button className="rounded-full" aria-haspopup="dialog" onClick={() => setAdding(true)}>
+        <Plus size={18} aria-hidden />{t.addIncome}
+      </Button>}
+    </div>
+    <div className="history-filter-control mb-5 inline-flex items-center gap-1 border bg-card p-1">
+      <Button variant="ghost" className="min-w-11 rounded-full px-2" aria-label={t.previousMonth}
+        disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}>
+        <ChevronLeft className="rtl:rotate-180" size={17} aria-hidden />
+      </Button>
+      <span aria-live="polite" className="min-w-36 text-center text-sm font-semibold">{readableDate(month, lang, true)}</span>
+      <Button variant="ghost" className="min-w-11 rounded-full px-2" aria-label={t.nextMonth}
+        disabled={month >= currentMonth} onClick={() => setMonth(adjacentMonth(month, 1))}>
+        <ChevronRight className="rtl:rotate-180" size={17} aria-hidden />
+      </Button>
+    </div>
+    <MonthlyIncome key={`${month}:${version}`} lang={lang} month={month} onOpen={setEntryId} />
+    {canManage && adding && <IncomeForm lang={lang} onClose={() => setAdding(false)} onSaved={entry => {
+      setMonth(entry.receivedOn.slice(0, 7));
+      setVersion(previous => previous + 1);
+      setAdding(false);
+    }} />}
+  </section>;
+}

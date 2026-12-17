@@ -2,7 +2,7 @@ import { isHostedAppPath } from "../shared/expenses.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { accessIdentity } from "./access-identity.ts";
 import { householdExpenses } from "./household-expenses.ts";
-import { expenseResponse, type Env, isWorkspaceMembersPath, json, pilotInvitationResponse, problem, workspaceMembersResponse, workspaceSession } from "./http.ts";
+import { expenseResponse, type Env, incomeResponse, isIncomePath, isWorkspaceMembersPath, json, pilotInvitationResponse, problem, workspaceMembersResponse, workspaceSession } from "./http.ts";
 import { RequestError } from "./request-error.ts";
 import { loadWorkspaceSession } from "./workspace-memberships.ts";
 
@@ -34,6 +34,7 @@ export default {
         return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
       }
     }
+    if (isIncomePath(url.pathname)) return incomeResponse(request, url, env.DB, identity);
     return expenseResponse(request, householdExpenses(env.DB, identity), env);
   },
 };

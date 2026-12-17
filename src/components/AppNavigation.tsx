@@ -1,9 +1,9 @@
-import { Home, Plus, Users, Wallet, type LucideIcon } from "lucide-react";
+import { HandCoins, Home, Plus, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
 import { copy } from "../copy.ts";
 import { Button } from "./ui.tsx";
 
-export type Destination = "month" | "history" | "members";
+export type Destination = "month" | "history" | "income" | "members";
 
 function NavigationItem({ label, icon: Icon, current, onClick }: {
   label: string; icon: LucideIcon; current: boolean; onClick: () => void;
@@ -45,6 +45,7 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, s
       <Plus size={28} aria-hidden="true" />
     </Button>}
     {!showMembers && expenses}
+    <NavigationItem label={t.income} icon={HandCoins} current={current === "income"} onClick={() => onNavigate("income")} />
     {showMembers && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />}
   </nav>;
 }

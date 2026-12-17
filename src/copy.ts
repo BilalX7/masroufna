@@ -16,6 +16,9 @@ export const copy = {
     invitationSwitchAccount: "Use another account", invitationContinue: "Continue to my Workspace", invitationHome: "Back to Masroufna",
     addExpense: "Add expense", monthView: "Monthly expenses", month: "Payment month", empty: "No expenses this month yet.",
     navigation: "Main navigation", home: "Home", expenses: "Expenses",
+    income: "Income", addIncome: "Add income", saveIncome: "Save income", incomeDetails: "Income details",
+    incomeDate: "Income date", incomeAmount: "Amount received", incomeEmpty: "No income recorded for this month.",
+    incomeNotFound: "This income entry could not be found.", viewDetails: "View details",
     members: "Members", currentMembers: "Current members", pendingInvitations: "Pending invitations",
     noPendingInvitations: "No pending invitations.", inviteSomeone: "Invite someone",
     inviteEmail: "Email address", inviteRole: "Role", createInvitation: "Create invitation",
@@ -75,6 +78,9 @@ export const copy = {
     invitationSwitchAccount: "استخدم حساب تاني", invitationContinue: "تابع لمساحة عملي", invitationHome: "العودة إلى مصروفنا",
     addExpense: "إضافة مصروف", monthView: "مصروف الشهر", month: "شهر الدفع", empty: "ما في مصاريف مسجّلة لهذا الشهر بعد.",
     navigation: "التنقّل الرئيسي", home: "الرئيسية", expenses: "المصاريف",
+    income: "الدخل", addIncome: "إضافة دخل", saveIncome: "حفظ الدخل", incomeDetails: "تفاصيل الدخل",
+    incomeDate: "تاريخ الاستلام", incomeAmount: "المبلغ المستلَم", incomeEmpty: "ما في دخل مسجّل لهالشهر.",
+    incomeNotFound: "تعذّر العثور على هيدا الدخل.", viewDetails: "عرض التفاصيل",
     members: "الأعضاء", currentMembers: "الأعضاء الحاليّون", pendingInvitations: "الدعوات المعلّقة",
     noPendingInvitations: "ما في دعوات معلّقة.", inviteSomeone: "ادعُ شخصًا",
     inviteEmail: "البريد الإلكتروني", inviteRole: "الدور", createInvitation: "إنشاء دعوة",
@@ -146,6 +152,7 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
   },
   category: { en: "Choose an expense category.", ar: "اختر فئة المصروف." },
   payer: { en: "Choose who paid from your household.", ar: "اختر من دفع من أفراد البيت." },
+  "income-date": { en: "Enter a valid income date on or before today.", ar: "أدخل تاريخ استلام صحيحًا لا يتجاوز اليوم." },
   "payment-date": { en: "Enter a valid payment date.", ar: "أدخل تاريخ دفع صحيحًا." },
   "billing-months": { en: "Enter a starting month and a valid ending month if needed.", ar: "أدخل شهر البداية وشهر نهاية صحيحًا إذا لزم الأمر." },
   note: { en: `Keep the note to ${expenseNoteMaxLength} characters or fewer.`, ar: `اكتب ملاحظة من ${expenseNoteMaxLength} حرفًا أو أقلّ.` },
@@ -175,12 +182,7 @@ export function historyResultCount(count: number, lang: Language) {
   return `${number} ${count === 1 ? "expense" : "expenses"}`;
 }
 
-export function dateToday() {
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: "Asia/Beirut", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date());
-  return ["year", "month", "day"].map(kind => parts.find(part => part.type === kind)?.value).join("-");
-}
+export { dateToday } from "../shared/calendar.ts";
 
 export function readableDate(value: string, lang: Language, month = false) {
   return new Intl.DateTimeFormat(displayLocale(lang), {

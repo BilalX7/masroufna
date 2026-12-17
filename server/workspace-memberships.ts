@@ -1,4 +1,4 @@
-import type { Member, WorkspaceRole } from "../shared/expenses.ts";
+import { expenseWriterRoles, type Member, type WorkspaceRole } from "../shared/expenses.ts";
 import type { WorkspaceMember } from "../shared/workspace-invitations.ts";
 import { RequestError } from "./request-error.ts";
 
@@ -7,6 +7,9 @@ export type Membership = Member & { workspaceId: string; role: WorkspaceRole };
 // Legacy rows use identity_id. New rows separate sign-in from historical attribution.
 export const membershipSignInIdentity = "COALESCE(sign_in_identity, identity_id)";
 export const activeMembershipFilter = "active = 1 AND workspace_role IS NOT NULL";
+export const activeWorkspaceMember = `SELECT 1 FROM household_members WHERE household_id = ? AND id = ? AND ${activeMembershipFilter}`;
+export const writerRoleList = expenseWriterRoles.map(role => `'${role}'`).join(", ");
+export const writerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role IN (${writerRoleList}))`;
 const manageableMember = "household_id = ? AND id = ? AND active = 1 AND workspace_role IN ('editor', 'viewer')";
 
 export async function requireActiveMembership(db: D1Database, identity: string | null): Promise<Membership> {

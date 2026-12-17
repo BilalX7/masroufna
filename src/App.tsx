@@ -17,6 +17,7 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
 import { Invitation, type InvitationKind } from "./Invitation.tsx";
 import { Members } from "./Members.tsx";
+import { IncomeScreen } from "./IncomeScreen.tsx";
 
 type Screen = { type: Destination } | { type: "detail" | "edit"; id: string; backTo: Destination };
 const localDemo = import.meta.env.DEV;
@@ -329,7 +330,7 @@ export function App() {
           <div className="ms-auto flex items-center gap-2"><LanguageSwitch lang={lang} toggle={toggle} /><Button variant="ghost" onClick={signOut}>{t.signOut}</Button></div>
         </div>
       </header>
-      <main className={screen.type === "history" || screen.type === "members"
+      <main className={screen.type === "history" || screen.type === "members" || screen.type === "income"
         ? `${screen.type}-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8` : "frame py-6 sm:py-9"}>
         {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
         {screen.type === "detail" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
@@ -339,6 +340,7 @@ export function App() {
           <ExpensesHistory version={historyVersion} lang={lang} canManage={canManage}
             onOpen={id => openExpense(id, "history")} onEdit={id => editExpense(id, "history")} />
         </div>}
+        {screen.type === "income" && <IncomeScreen key={session.workspaceId} lang={lang} canManage={canManage} />}
         {screen.type === "members" && showMembers && <Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} />}
         {screen.type === "edit" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => {

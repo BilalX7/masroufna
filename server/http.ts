@@ -1,3 +1,6 @@
+import { dateToday } from "../shared/calendar.ts";
+import { incomePath } from "../shared/income.ts";
+import { workspaceIncome } from "./workspace-income.ts";
 import { canManageExpenses, type SignedInSession } from "../shared/expenses.ts";
 import type { ErrorCode } from "../shared/request-errors.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath } from "../shared/workspace-invitations.ts";
@@ -85,6 +88,32 @@ export async function workspaceMembersResponse(request: Request, url: URL, db: D
     return problem("request", 405);
   } catch (error) {
     if (error instanceof URIError) return problem("request", 400);
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
+}
+
+export function isIncomePath(path: string) {
+  return path === incomePath || path.startsWith(`${incomePath}/`);
+}
+
+export async function incomeResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
+  const income = workspaceIncome(db, identity);
+  try {
+    if (url.pathname === incomePath) {
+      if (request.method === "GET") {
+        return json(await income.list(url.searchParams.get("month") ?? dateToday().slice(0, 7)));
+      }
+      if (request.method === "POST") {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await income.record(await jsonBody(request)), 201);
+      }
+      return problem("request", 405);
+    }
+    const id = url.pathname.slice(incomePath.length + 1);
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return problem("not-found", 404);
+    if (request.method === "GET") return json(await income.lookup(id));
+    return problem("request", 405);
+  } catch (error) {
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

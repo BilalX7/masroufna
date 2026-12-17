@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session } from "../shared/expenses.ts";
+import type { Income } from "../shared/income.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
@@ -1218,4 +1219,122 @@ test("an inactive local parent has their cookie cleared and the other parent can
   }), env);
   assert.equal(signedIn.status, 200);
   assert.match(signedIn.headers.get("Set-Cookie") ?? "", /^masroufna-local=dad;/);
+});
+
+test("a Workspace records USD Income and finds it in the month it was received", async t => {
+  const request = localRequests(await testHousehold(t));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T22:30:00Z") });
+  const november = "income?month=2026-11";
+  const december = "income?month=2026-12";
+  const income = { amount: "1,250.50", currency: "USD", receivedOn: "2026-11-30", note: "November salary" };
+  const created = await request("income", { member: "mom", method: "POST", body: { ...income, recorderId: "dad", rate: "90000" } });
+  assert.equal(created.status, 201);
+  const entry = await created.json() as Income;
+  assert.deepEqual(entry, {
+    id: entry.id,
+    originalAmount: "1250.5",
+    currency: "USD",
+    receivedOn: "2026-11-30",
+    note: "November salary",
+    recorder: { id: "mom", name: "Mom", nameAr: "ماما" },
+    rate: null,
+  });
+  const earlier = await request("income", {
+    member: "dad", method: "POST", body: { amount: "20", currency: "USD", receivedOn: "2026-11-04" },
+  });
+  assert.equal(earlier.status, 201);
+  const earlierEntry = await earlier.json() as Income;
+  assert.equal(earlierEntry.note, null);
+  assert.equal(earlierEntry.recorder.id, "dad");
+
+  for (const member of ["mom", "viewer"]) {
+    const listed = await request(november, { member });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(await listed.json(), [entry, earlierEntry]);
+    const found = await request(`income/${entry.id}`, { member });
+    assert.equal(found.status, 200);
+    assert.deepEqual(await found.json(), entry);
+  }
+  assert.deepEqual(await (await request(december, { member: "mom" })).json(), []);
+  assert.deepEqual(await (await request("income", { member: "mom" })).json(), []);
+  assert.deepEqual(await (await request(november, { member: "dad" })).json(), [entry, earlierEntry]);
+});
+
+test("Income accepts dates through today in Beirut and rejects invalid dates and amounts", async t => {
+  const request = localRequests(await testHousehold(t));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T22:30:00Z") });
+  const input = { amount: "٠٫٥٠", currency: "USD", receivedOn: "2026-12-01" };
+
+  for (const [changes, error] of [
+    [{ receivedOn: "2026-12-02" }, "income-date"],
+    [{ receivedOn: "2026-11-31" }, "income-date"],
+    [{ receivedOn: "2026-02-29" }, "income-date"],
+    [{ receivedOn: "2026-2-03" }, "income-date"],
+    [{ amount: "0" }, "amount"],
+    [{ amount: "-12" }, "amount"],
+    [{ amount: "4.001" }, "amount"],
+    [{ amount: "2e3" }, "amount"],
+    [{ amount: 5 }, "amount"],
+    [{ currency: "LBP" }, "currency"],
+  ] as const) {
+    const rejected = await request("income", { member: "mom", method: "POST", body: { ...input, ...changes } });
+    assert.equal(rejected.status, 400, JSON.stringify(changes));
+    assert.deepEqual(await rejected.json(), { error });
+  }
+
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const entry = await created.json() as Income;
+  assert.equal(entry.originalAmount, "0.5");
+  assert.deepEqual(await (await request("income", { member: "mom" })).json(), [entry]);
+});
+
+test("Income checks current Membership on each request and retains Recorder attribution", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const token = "9c".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  const accepted = await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } });
+  assert.equal(accepted.status, 200);
+
+  const input = { amount: "200", currency: "USD", receivedOn: "2026-11-20" };
+  const record = (member?: string) => request("income", { member, method: "POST", body: input });
+  const created = await record("dad");
+  assert.equal(created.status, 201);
+  const entry = await created.json() as Income;
+  const november = "income?month=2026-11";
+  const detail = `income/${entry.id}`;
+
+  assert.equal((await record("viewer")).status, 403);
+  assert.equal((await record("pilot")).status, 403);
+  assert.equal((await record()).status, 401);
+  for (const path of [november, detail]) {
+    assert.equal((await request(path, { member: "pilot" })).status, 403);
+    assert.equal((await request(path)).status, 401);
+  }
+
+  const otherEntry = await record("pilot-other");
+  assert.equal(otherEntry.status, 201);
+  const other = await otherEntry.json() as Income;
+  assert.deepEqual(await (await request(november, { member: "pilot-other" })).json(), [other]);
+  assert.equal((await request(detail, { member: "pilot-other" })).status, 404);
+  assert.equal((await request(`income/${other.id}`, { member: "mom" })).status, 404);
+
+  const roleChanged = await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } });
+  assert.equal(roleChanged.status, 200);
+  assert.equal((await record("dad")).status, 403);
+  assert.deepEqual(await (await request(november, { member: "dad" })).json(), [entry]);
+  assert.deepEqual(await (await request(detail, { member: "dad" })).json(), entry);
+
+  const removed = await request("members/dad", { member: "mom", method: "DELETE", body: {} });
+  assert.equal(removed.status, 200);
+  assert.equal((await record("dad")).status, 403);
+  assert.equal((await request(november, { member: "dad" })).status, 403);
+  assert.equal((await request(detail, { member: "dad" })).status, 403);
+
+  const retained = await request(detail, { member: "viewer" });
+  assert.equal(retained.status, 200);
+  assert.equal(entry.recorder.id, "dad");
+  assert.deepEqual(await retained.json(), entry);
+  assert.deepEqual(await (await request(november, { member: "viewer" })).json(), [entry]);
 });
