@@ -1,5 +1,5 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
-import { incomePath, type Income, type IncomeInput } from "../shared/income.ts";
+import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
@@ -46,8 +46,9 @@ export const api = {
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),
   withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   incomeMonth: (month: string, signal: AbortSignal) => request<Income[]>(`${incomePath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
-  incomeDetails: (id: string, signal: AbortSignal) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
+  incomeDetails: (id: string, signal: AbortSignal) => request<IncomeDetails>(`${incomePath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
   recordIncome: (input: IncomeInput) => request<Income>(incomePath, input),
+  correctIncome: (id: string, input: IncomeCorrectionInput) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),

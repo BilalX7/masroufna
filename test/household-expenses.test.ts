@@ -4,7 +4,7 @@ import { test, type TestContext } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session } from "../shared/expenses.ts";
-import type { Income } from "../shared/income.ts";
+import type { Income, IncomeDetails } from "../shared/income.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
@@ -13,6 +13,7 @@ const workspaceMigration = "db/migrations/0005-workspace-roles.sql";
 const pilotMigration = "db/migrations/0006-pilot-invitations.sql";
 const workspaceInvitationMigration = "db/migrations/0007-workspace-invitations.sql";
 const incomeRateMigration = "db/migrations/0009-lbp-income.sql";
+const incomeCorrectionsMigration = "db/migrations/0010-income-corrections.sql";
 
 async function applySqlFile(db: D1Database, path: string) {
   const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -1256,7 +1257,7 @@ test("a Workspace records USD Income and finds it in the month it was received",
     assert.deepEqual(await listed.json(), [entry, earlierEntry]);
     const found = await request(`income/${entry.id}`, { member });
     assert.equal(found.status, 200);
-    assert.deepEqual(await found.json(), entry);
+    assert.deepEqual(await found.json(), { ...entry, revision: 0, corrections: [] });
   }
   assert.deepEqual(await (await request(december, { member: "mom" })).json(), []);
   assert.deepEqual(await (await request("income", { member: "mom" })).json(), []);
@@ -1285,7 +1286,7 @@ test("Owners and Editors record LBP Income with the confirmed rate and find it b
     assert.deepEqual({ originalAmount, currency, receivedOn, rate }, expected);
     const detail = await request(`income/${entry.id}`, { member: "viewer" });
     assert.equal(detail.status, 200);
-    assert.deepEqual(await detail.json(), entry);
+    assert.deepEqual(await detail.json(), { ...entry, revision: 0, corrections: [] });
     const listed = await request(`income?month=${input.receivedOn.slice(0, 7)}`, { member: "viewer" });
     assert.equal(listed.status, 200);
     assert.deepEqual(await listed.json(), [entry]);
@@ -1314,11 +1315,14 @@ test("changing the Income schema preserves already recorded USD Income", async t
   await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at)
     VALUES (?, 'demo-household', 'dad', '25.75', 'USD', '2026-11-30', 'Existing salary', '2026-12-01T10:00:00Z')`).bind(id).run();
   await applySqlFile(db, incomeRateMigration);
+  await applySqlFile(db, incomeCorrectionsMigration);
 
   const request = localRequests(db);
   const detail = await request(`income/${id}`, { member: "viewer" });
   assert.equal(detail.status, 200);
-  const entry = await detail.json();
+  const { revision, corrections, ...entry } = await detail.json() as IncomeDetails;
+  assert.equal(revision, 0);
+  assert.deepEqual(corrections, []);
   assert.deepEqual(entry, {
     id, originalAmount: "25.75", currency: "USD", receivedOn: "2026-11-30", note: "Existing salary",
     recorder: { id: "dad", name: "Dad", nameAr: "بابا" }, rate: null,
@@ -1387,22 +1391,139 @@ test("Income checks current Membership on each request and retains Recorder attr
   assert.deepEqual(await (await request(november, { member: "pilot-other" })).json(), [other]);
   assert.equal((await request(detail, { member: "pilot-other" })).status, 404);
   assert.equal((await request(`income/${other.id}`, { member: "mom" })).status, 404);
+  const correct = (member?: string, revision = 0, path = detail) => request(path, {
+    member, method: "PATCH", body: { ...input, amount: "250", revision },
+  });
+  assert.equal((await correct()).status, 401);
+  assert.equal((await correct("viewer")).status, 403);
+  assert.equal((await correct("pilot-other")).status, 404);
+  assert.equal((await correct("mom", 0, `income/${other.id}`)).status, 404);
+
+  const saved = await correct("dad");
+  assert.equal(saved.status, 200);
+  const corrected = await saved.json() as Income;
 
   const roleChanged = await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } });
   assert.equal(roleChanged.status, 200);
   assert.equal((await record("dad")).status, 403);
-  assert.deepEqual(await (await request(november, { member: "dad" })).json(), [entry]);
-  assert.deepEqual(await (await request(detail, { member: "dad" })).json(), entry);
+  assert.equal((await correct("dad", 1)).status, 403);
+  assert.deepEqual(await (await request(november, { member: "dad" })).json(), [corrected]);
+  const afterRoleChange = await (await request(detail, { member: "dad" })).json() as IncomeDetails;
+  assert.deepEqual(afterRoleChange.corrections[0].correctedBy, entry.recorder);
 
   const removed = await request("members/dad", { member: "mom", method: "DELETE", body: {} });
   assert.equal(removed.status, 200);
   assert.equal((await record("dad")).status, 403);
+  assert.equal((await correct("dad", 1)).status, 403);
   assert.equal((await request(november, { member: "dad" })).status, 403);
   assert.equal((await request(detail, { member: "dad" })).status, 403);
 
   const retained = await request(detail, { member: "viewer" });
   assert.equal(retained.status, 200);
   assert.equal(entry.recorder.id, "dad");
-  assert.deepEqual(await retained.json(), entry);
-  assert.deepEqual(await (await request(november, { member: "viewer" })).json(), [entry]);
+  assert.deepEqual(await retained.json(), { ...corrected, recorder: entry.recorder, revision: 1, corrections: afterRoleChange.corrections });
+  assert.deepEqual(await (await request(november, { member: "viewer" })).json(), [corrected]);
+});
+
+test("an Editor can correct Income across months and a Viewer can review the previous values", async t => {
+  const request = localRequests(await testHousehold(t));
+  const now = new Date("2026-12-01T10:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const original = { amount: "895000", currency: "LBP", rate: "89500", receivedOn: "2026-11-30", note: "Salary" };
+  const recorded = await request("income", { member: "mom", method: "POST", body: original });
+  assert.equal(recorded.status, 201);
+  const entry = await recorded.json() as Income;
+  const path = `income/${entry.id}`;
+
+  const corrected = await request(path, { member: "dad", method: "PATCH", body: {
+    amount: "10.50", currency: "USD", rate: original.rate, receivedOn: "2026-12-01", revision: 0,
+  } });
+  assert.equal(corrected.status, 200);
+  const current = { ...entry, originalAmount: "10.5", currency: "USD", rate: null, receivedOn: "2026-12-01", note: null };
+  assert.deepEqual(await corrected.json(), current);
+  assert.deepEqual(await (await request("income?month=2026-11", { member: "viewer" })).json(), []);
+  assert.deepEqual(await (await request("income?month=2026-12", { member: "viewer" })).json(), [current]);
+
+  const details = await request(path, { member: "viewer" });
+  assert.equal(details.status, 200);
+  const { corrections, ...rest } = await details.json() as IncomeDetails;
+  assert.deepEqual(rest, { ...current, revision: 1 });
+  assert.equal(corrections.length, 1);
+  assert.deepEqual(corrections[0], {
+    id: corrections[0].id,
+    correctedBy: { id: "dad", name: "Dad", nameAr: "بابا" },
+    correctedAt: now.toISOString(),
+    previousValues: {
+      original: { originalAmount: "895000", currency: "LBP" },
+      rate: "89500", receivedOn: "2026-11-30", note: "Salary",
+    },
+  });
+});
+
+test("a Correction requires a new LBP rate on currency change and keeps the saved rate when omitted", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { amount: "10", currency: "USD", receivedOn: "2026-11-30" };
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const entry = await created.json() as Income;
+  const path = `income/${entry.id}`;
+  const correct = (body: object) => request(path, { member: "mom", method: "PATCH", body });
+  const lbp = { ...input, amount: "895000", currency: "LBP", revision: 0 };
+  const noRate = await correct(lbp);
+  assert.equal(noRate.status, 400);
+  assert.deepEqual(await noRate.json(), { error: "rate" });
+  const noAmount = await correct({ ...lbp, amount: "", rate: "89500.123456" });
+  assert.equal(noAmount.status, 400);
+  assert.deepEqual(await noAmount.json(), { error: "amount" });
+  assert.equal((await correct({ ...lbp, rate: "89500.123456" })).status, 200);
+  const retained = await correct({ ...lbp, revision: 1, note: "Freelance" });
+  assert.equal(retained.status, 200);
+  assert.equal((await retained.json() as Income).rate, "89500.123456");
+  assert.equal((await correct({ ...lbp, revision: 2, note: "Freelance", rate: "89600" })).status, 200);
+  const details = await (await request(path, { member: "viewer" })).json() as IncomeDetails;
+  assert.deepEqual(details.corrections.map(correction => correction.previousValues), [
+    { rate: "89500.123456" },
+    { note: null },
+    { original: { originalAmount: "10", currency: "USD" }, rate: null },
+  ]);
+});
+
+test("simultaneous Income Corrections reject a stale save and identical values leave history intact", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { amount: "10", currency: "USD", receivedOn: "2026-11-30", note: "Salary" };
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as Income;
+  const path = `income/${id}`;
+  const correct = (member: string, amount: string, revision: number) =>
+    request(path, { member, method: "PATCH", body: { ...input, amount, revision } });
+
+  const saves = await Promise.all([correct("mom", "15", 0), correct("dad", "20", 0)]);
+  assert.deepEqual(saves.map(response => response.status).sort(), [200, 409]);
+  assert.deepEqual(await saves.find(response => response.status === 409)!.json(), { error: "conflict" });
+  const current = await (await request(path, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(current.revision, 1);
+  assert.equal(current.corrections.length, 1);
+  assert.deepEqual(current.corrections[0].previousValues, { original: { originalAmount: "10", currency: "USD" } });
+  assert.equal((await correct("dad", current.originalAmount, 0)).status, 409);
+  assert.equal((await correct("dad", `${current.originalAmount}.00`, 1)).status, 200);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), current);
+});
+
+test("an Income update that fails leaves the entry and its Correction history intact", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const input = { amount: "10", currency: "USD", receivedOn: "2026-11-30" };
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const entry = await created.json() as Income;
+  await db.prepare(`CREATE TRIGGER reject_income_update BEFORE UPDATE ON income
+    BEGIN SELECT RAISE(ABORT, 'test failure'); END`).run();
+
+  const path = `income/${entry.id}`;
+  const rejected = await request(path, { member: "mom", method: "PATCH", body: { ...input, amount: "15", revision: 0 } });
+  assert.equal(rejected.status, 500);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), {
+    ...entry, revision: 0, corrections: [],
+  });
 });

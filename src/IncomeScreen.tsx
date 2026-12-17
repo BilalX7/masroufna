@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, HandCoins, Plus } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, HandCoins, Pencil, Plus } from "lucide-react";
 import { dateToday } from "../shared/calendar.ts";
 import { firstMonth, type Language } from "../shared/expenses.ts";
-import type { Income } from "../shared/income.ts";
+import type { Income, IncomeDetails } from "../shared/income.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { Button } from "./components/ui.tsx";
 import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
+import { IncomeCorrectionHistory } from "./CorrectionHistory.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
 import { cn } from "./lib/utils.ts";
 
@@ -26,6 +27,7 @@ function useIncomeRead<T>(load: (value: string, signal: AbortSignal) => Promise<
   return {
     data, error,
     retry() {
+      setData(undefined);
       setError(null);
       setAttempt(previous => previous + 1);
     },
@@ -96,16 +98,28 @@ function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string;
   </div>;
 }
 
-function IncomeDetails({ id, lang, onBack }: { id: string; lang: Language; onBack: () => void }) {
+function IncomeDetailScreen({ id, lang, canManage, onBack, onSaved }: {
+  id: string; lang: Language; canManage: boolean; onBack: () => void; onSaved: (entry: Income) => void;
+}) {
   const t = copy[lang];
   const { data: entry, error, retry } = useIncomeRead(api.incomeDetails, id);
+  const [editing, setEditing] = useState<IncomeDetails | null>(null);
+  useEffect(() => {
+    if (!canManage) setEditing(null);
+  }, [canManage]);
+
   return <div className="mx-auto max-w-2xl">
     <Button variant="ghost" className="mb-3 rounded-full" onClick={onBack}>
       <ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}
     </Button>
     {error != null ? <ReadError error={error} retry={retry} lang={lang} /> : entry ? (
       <section className="history-card p-5 sm:p-7" aria-labelledby="income-details-title">
-        <h1 id="income-details-title" className="mb-5 text-3xl font-bold">{t.incomeDetails}</h1>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <h1 id="income-details-title" className="text-3xl font-bold">{t.incomeDetails}</h1>
+          {canManage && <Button variant="outline" className="rounded-full" aria-haspopup="dialog" onClick={() => setEditing(entry)}>
+            <Pencil size={17} aria-hidden />{t.correctIncome}
+          </Button>}
+        </div>
         <dl>
           <div className="money-entry mb-4">
             <dt className="text-sm font-semibold">{t.original}</dt>
@@ -130,6 +144,11 @@ function IncomeDetails({ id, lang, onBack }: { id: string; lang: Language; onBac
             <dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note}</dd>
           </div>}
         </dl>
+        <IncomeCorrectionHistory corrections={entry.corrections} lang={lang} />
+        {canManage && editing && <IncomeForm lang={lang} correction={{ entry: editing, onRefresh: () => {
+          setEditing(null);
+          retry();
+        } }} onClose={() => setEditing(null)} onSaved={onSaved} />}
       </section>
     ) : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
   </div>;
@@ -146,7 +165,15 @@ export function IncomeScreen({ lang, canManage }: { lang: Language; canManage: b
     if (!canManage) setAdding(false);
   }, [canManage]);
 
-  if (entryId) return <IncomeDetails key={entryId} id={entryId} lang={lang} onBack={() => setEntryId(null)} />;
+  function showSavedIncome(entry: Income) {
+    setMonth(entry.receivedOn.slice(0, 7));
+    setVersion(previous => previous + 1);
+    setAdding(false);
+    setEntryId(null);
+  }
+
+  if (entryId) return <IncomeDetailScreen key={entryId} id={entryId} lang={lang} canManage={canManage}
+    onBack={() => setEntryId(null)} onSaved={showSavedIncome} />;
   return <section aria-labelledby="income-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-7">
       <h1 id="income-title" className="text-3xl font-bold sm:text-4xl">{t.income}</h1>
@@ -168,10 +195,6 @@ export function IncomeScreen({ lang, canManage }: { lang: Language; canManage: b
       </Button>
     </div>
     <MonthlyIncome key={`${month}:${version}`} lang={lang} month={month} onOpen={setEntryId} />
-    {canManage && adding && <IncomeForm lang={lang} onClose={() => setAdding(false)} onSaved={entry => {
-      setMonth(entry.receivedOn.slice(0, 7));
-      setVersion(previous => previous + 1);
-      setAdding(false);
-    }} />}
+    {canManage && adding && <IncomeForm lang={lang} onClose={() => setAdding(false)} onSaved={showSavedIncome} />}
   </section>;
 }

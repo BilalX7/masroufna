@@ -19,3 +19,15 @@ export type IncomeInput = {
   receivedOn: string;
   note?: string;
 } & ({ currency: "USD"; rate?: never } | { currency: "LBP"; rate: string });
+
+export type IncomeCorrection = {
+  id: string;
+  correctedBy: Member;
+  correctedAt: string;
+  previousValues: Partial<Pick<Income, "rate" | "receivedOn" | "note"> & {
+    original: Pick<Income, "originalAmount" | "currency">;
+  }>;
+};
+
+export type IncomeDetails = Income & { revision: number; corrections: IncomeCorrection[] };
+export type IncomeCorrectionInput = IncomeInput & { revision: number };

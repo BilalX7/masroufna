@@ -1,33 +1,34 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
-import { canManageExpenses, isMonth } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, type Income } from "../shared/income.ts";
+import { canManageExpenses, isMonth, type Member } from "../shared/expenses.ts";
+import { incomeNoteMaxLength, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireActiveMembership, writerStillActive } from "./workspace-memberships.ts";
 
 type IncomeRow = Omit<Income, "recorder"> & {
+  revision: number;
   recorderId: string;
   recorderName: string;
   recorderNameAr: string;
 };
 
-const entries = `SELECT i.id, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate,
+const entries = `SELECT i.id, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate, i.revision,
   m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
   FROM income i JOIN household_members m ON m.id = i.recorder_id
   WHERE i.household_id = ?`;
 
-function asIncome({ recorderId, recorderName, recorderNameAr, ...entry }: IncomeRow): Income {
+function asIncome({ recorderId, recorderName, recorderNameAr, revision, ...entry }: IncomeRow): Income {
   return { ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } };
 }
 
-function validateIncome(input: unknown, today: string): Omit<Income, "id" | "recorder"> {
+function validateIncome(input: unknown, today: string, savedRate: string | null = null): Omit<Income, "id" | "recorder"> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
   const { currency, receivedOn, amount, note, rate: submittedRate } = input as Record<string, unknown>;
   if (currency !== "USD" && currency !== "LBP") throw new RequestError("currency");
   if (!isCalendarDate(receivedOn) || receivedOn > today) throw new RequestError("income-date");
   const originalAmount = parseAmount(amount);
   if (originalAmount === null) throw new RequestError("amount");
-  const rate = currency === "LBP" ? parseExchangeRate(submittedRate) : null;
+  const rate = currency === "LBP" ? (submittedRate === undefined ? savedRate : parseExchangeRate(submittedRate)) : null;
   if (currency === "LBP" && rate === null) throw new RequestError("rate");
   if (note != null && (typeof note !== "string" || note.trim().length > incomeNoteMaxLength)) {
     throw new RequestError("note");
@@ -35,13 +36,39 @@ function validateIncome(input: unknown, today: string): Omit<Income, "id" | "rec
   return { currency, originalAmount, receivedOn, note: note?.trim() || null, rate };
 }
 
+function previousValuesOfCorrection(current: Income, next: ReturnType<typeof validateIncome>): IncomeCorrection["previousValues"] {
+  const previous: IncomeCorrection["previousValues"] = {};
+  if (current.originalAmount !== next.originalAmount || current.currency !== next.currency) {
+    previous.original = { originalAmount: current.originalAmount, currency: current.currency };
+  }
+  if (current.rate !== next.rate) previous.rate = current.rate;
+  if (current.receivedOn !== next.receivedOn) previous.receivedOn = current.receivedOn;
+  if (current.note !== next.note) previous.note = current.note;
+  return previous;
+}
+
 export function workspaceIncome(db: D1Database, identity: string | null) {
   const requireMembership = () => requireActiveMembership(db, identity);
+  async function requireWriter() {
+    const actor = await requireMembership();
+    if (!canManageExpenses(actor.role)) throw new RequestError("forbidden", 403);
+    return actor;
+  }
+
+  async function getIncome(workspaceId: string, id: string) {
+    const row = await db.prepare(`${entries} AND i.id = ?`).bind(workspaceId, id).first<IncomeRow>();
+    if (!row) throw new RequestError("not-found", 404);
+    return row;
+  }
+
+  async function rejectCorrection(): Promise<never> {
+    await requireWriter();
+    throw new RequestError("conflict", 409);
+  }
 
   return {
     async record(input: unknown): Promise<Income> {
-      const actor = await requireMembership();
-      if (!canManageExpenses(actor.role)) throw new RequestError("forbidden", 403);
+      const actor = await requireWriter();
       const now = new Date();
       const entry = validateIncome(input, dateToday(now));
       const id = crypto.randomUUID();
@@ -62,11 +89,49 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
         .bind(actor.workspaceId, `${month}-01`, `${month}-31`).all<IncomeRow>();
       return results.map(asIncome);
     },
-    async lookup(id: string): Promise<Income> {
+    async lookup(id: string): Promise<IncomeDetails> {
       const actor = await requireMembership();
-      const row = await db.prepare(`${entries} AND i.id = ?`).bind(actor.workspaceId, id).first<IncomeRow>();
-      if (!row) throw new RequestError("not-found", 404);
-      return asIncome(row);
+      const row = await getIncome(actor.workspaceId, id);
+      const { results } = await db.prepare(`
+        SELECT c.id AS correctionId, c.corrected_at AS correctedAt, c.previous_values AS previousValues,
+          m.id, m.name, m.name_ar AS nameAr
+        FROM income_corrections c JOIN household_members m ON m.id = c.corrected_by
+        WHERE c.income_id = ? AND c.revision <= ?
+        ORDER BY c.revision DESC`).bind(id, row.revision)
+        .all<Member & { correctionId: string; correctedAt: string; previousValues: string }>();
+      return { ...asIncome(row), revision: row.revision, corrections: results.map(({ correctionId, correctedAt, previousValues, ...correctedBy }) => ({
+        id: correctionId, correctedAt, correctedBy, previousValues: JSON.parse(previousValues) as IncomeCorrection["previousValues"],
+      })) };
+    },
+    async correct(id: string, input: unknown): Promise<Income> {
+      const actor = await requireWriter();
+      const row = await getIncome(actor.workspaceId, id);
+      const revision = input && typeof input === "object" && "revision" in input ? input.revision : undefined;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new RequestError("request");
+      if (revision !== row.revision) throw new RequestError("conflict", 409);
+      const current = asIncome(row);
+      const now = new Date();
+      const next = validateIncome(input, dateToday(now), current.rate);
+      const previous = previousValuesOfCorrection(current, next);
+      const target = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
+      const targetValues = [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
+      if (Object.keys(previous).length === 0) {
+        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${target}`).bind(...targetValues).first();
+        return unchanged ? current : rejectCorrection();
+      }
+
+      // The batch can update Income only if it appended a Correction for the reviewed revision.
+      const correctionId = crypto.randomUUID();
+      const [history] = await db.batch([
+        db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
+          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${target}`)
+          .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
+        db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, revision = revision + 1
+          WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)
+          .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, correctionId),
+      ]);
+      if (history.meta.changes === 0) return rejectCorrection();
+      return { ...current, ...next };
     },
   };
 }
