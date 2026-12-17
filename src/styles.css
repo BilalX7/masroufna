@@ -124,7 +124,7 @@ button, input, select { font: inherit; }
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
 :root[lang="ar"] :is(.history-page, .income-page, .members-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
-:is(.history-page, .expense-dialog) .numerals, :is(.income-page, .members-page) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+:is(.history-page, .expense-dialog) .numerals, :is(.income-page, .members-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
 :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: -0.015em; }
 :root[lang="ar"] :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: 0; }
 .history-page {
@@ -238,7 +238,7 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
   background: color-mix(in oklab, currentColor 16%, transparent);
 }
 .expense-choices { border: 1px solid transparent; border-radius: 9999px; }
-.expense-choices:has([name="currency"]) { border-color: var(--input); padding: .2rem; }
+.expense-choices[data-variant="currency"] { border-color: var(--input); padding: .2rem; }
 .expense-choice {
   display: grid;
   place-items: center;
@@ -252,7 +252,7 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.expense-choices:has([name="currency"]) .expense-choice {
+.expense-choices[data-variant="currency"] .expense-choice {
   min-inline-size: 2.4rem;
   border-color: transparent;
   white-space: nowrap;
@@ -262,7 +262,7 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
   border-color: var(--primary);
   color: var(--primary);
 }
-.expense-choices [name="currency"]:checked + .expense-choice {
+.expense-choices[data-variant="currency"] :checked + .expense-choice {
   background: var(--primary);
   color: var(--primary-foreground);
 }
@@ -276,7 +276,7 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
 }
 
 @media (max-width: 359px) {
-  .expense-payment-fields { grid-template-columns: minmax(0, 1fr); }
+  .stack-narrow { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {

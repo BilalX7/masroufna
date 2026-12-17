@@ -1,5 +1,5 @@
 import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
-import { compareAmounts, parseAmount, parsePaymentRate, sumPayments, usdEquivalent } from "../shared/money.ts";
+import { compareAmounts, parseAmount, parseExchangeRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
 import { activeMembershipFilter, activeWorkspaceMember, requireActiveMembership, writerRoleList, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
@@ -92,7 +92,7 @@ function validateExpense(input: unknown, current?: Expense) {
   if (typeof payerId !== "string" || !payerId) throw new ExpenseError("payer");
   const amount = parseAmount(data.amount);
   if (amount === null) throw new ExpenseError("amount");
-  const rate = currency === "LBP" ? parsePaymentRate(data.rate) : null;
+  const rate = currency === "LBP" ? parseExchangeRate(data.rate) : null;
   if (currency === "LBP" && rate === null) throw new ExpenseError("rate");
   // The current form omits Billing Months. Preserve saved ranges when a Correction omits both fields.
   const hasBillingMonths = "billingFrom" in data || "billingThrough" in data;

@@ -5,7 +5,7 @@ import type { Currency, Language } from "../shared/expenses.ts";
 import { incomeNoteMaxLength, suggestedIncomeRate, type Income, type IncomeInput } from "../shared/income.ts";
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
-import { ChoicePills } from "./components/ChoicePills.tsx";
+import { CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
 import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
 
@@ -79,19 +79,15 @@ export function IncomeForm({ lang, onClose, onSaved }: {
       </div>
       <form onSubmit={save} noValidate className="grid gap-4">
         <fieldset disabled={busy} className="grid min-w-0 gap-4">
-          <div className="expense-payment-fields grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+          <div className="stack-narrow grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeAmount}
               <Input ref={amountField} dir="ltr" inputMode="decimal" required placeholder="0.00" className="money min-h-12 font-normal"
                 value={amount} aria-invalid={error === "amount"} onChange={event => { setAmount(event.target.value); setError(null); }} />
             </label>
-            <ChoicePills<Currency> label={t.currency} name="currency" value={currency}
-              onChange={value => { setCurrency(value); setError(null); }} choices={[
-                { value: "USD", label: "$", accessibleLabel: t.currencyName.USD },
-                { value: "LBP", label: "L.L.", accessibleLabel: t.currencyName.LBP },
-              ]} />
+            <CurrencyPills lang={lang} value={currency} onChange={value => { setCurrency(value); setError(null); }} />
           </div>
-          <div className={currency === "LBP" ? "grid min-w-0 items-end gap-4 sm:grid-cols-2" : "grid min-w-0"}>
+          <div className={currency === "LBP" ? "field-grid stack-narrow items-end" : "grid min-w-0"}>
             {currency === "LBP" && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeRate}
               <Input dir="ltr" inputMode="decimal" required maxLength={64} className="money font-normal"

@@ -1,5 +1,5 @@
 import type { Currency } from "../../shared/expenses.ts";
-import { maxPaymentRateDecimals } from "../../shared/money.ts";
+import { maxExchangeRateDecimals } from "../../shared/money.ts";
 import { numberText } from "../copy.ts";
 import { cn } from "../lib/utils.ts";
 
@@ -11,6 +11,6 @@ export function Amount({ value, currency, minimumFractionDigits = 0, className }
   </bdi>;
 }
 
-export function PaymentRate({ value }: { value: string }) {
-  return <bdi dir="ltr" className="numerals">{numberText(value, { maximumFractionDigits: maxPaymentRateDecimals })}</bdi>;
+export function ExchangeRate({ value }: { value: string }) {
+  return <bdi dir="ltr" className="numerals money">{numberText(value, { maximumFractionDigits: maxExchangeRateDecimals })}</bdi>;
 }

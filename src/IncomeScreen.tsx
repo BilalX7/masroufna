@@ -3,11 +3,10 @@ import { ArrowLeft, ChevronLeft, ChevronRight, HandCoins, Plus } from "lucide-re
 import { dateToday } from "../shared/calendar.ts";
 import { firstMonth, type Language } from "../shared/expenses.ts";
 import type { Income } from "../shared/income.ts";
-import { maxExchangeRateDecimals } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
-import { Amount } from "./components/Amount.tsx";
+import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { Button } from "./components/ui.tsx";
-import { adjacentMonth, copy, errorMessage, numberText, parentName, readableDate } from "./copy.ts";
+import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
 import { IncomeForm } from "./IncomeForm.tsx";
 import { cn } from "./lib/utils.ts";
 
@@ -119,7 +118,7 @@ function IncomeDetails({ id, lang, onBack }: { id: string; lang: Language; onBac
           {entry.rate !== null && <div className="flex justify-between gap-3 border-b border-border py-3">
             <dt className="text-sm text-muted-foreground">{t.incomeRate}</dt>
             <dd className="text-end font-semibold">
-              <bdi dir="ltr" className="money">{numberText(entry.rate, { maximumFractionDigits: maxExchangeRateDecimals })}</bdi>
+              <ExchangeRate value={entry.rate} />
             </dd>
           </div>}
           <div className="flex justify-between gap-3 py-3">

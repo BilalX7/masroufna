@@ -1,12 +1,12 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
-import { latinDigits, parseAmount, parsePaymentRate, usdEquivalent } from "../shared/money.ts";
+import { latinDigits, parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { Amount } from "./components/Amount.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
-import { ChoicePills } from "./components/ChoicePills.tsx";
+import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
@@ -52,7 +52,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   };
   const lbp = draft.currency === "LBP";
   const amount = parseAmount(draft.amount);
-  const rate = lbp ? parsePaymentRate(draft.rate) : null;
+  const rate = lbp ? parseExchangeRate(draft.rate) : null;
   const originalPayer = originalPayment?.payer;
   const payerOptions = originalPayer && !parents.some(person => person.id === originalPayer.id)
     ? [...parents, originalPayer] : parents;
@@ -138,14 +138,10 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       <ExpenseQuickEntry lang={lang} busy={busy} audioTranscription={audioTranscription} onApply={applySuggestion} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {amountField}
-        <ChoicePills<Currency> label={t.currency} name="currency" value={draft.currency} invalid={error === "currency"}
-          onChange={value => set("currency", value)} choices={[
-            { value: "USD", label: "$", accessibleLabel: t.currencyName.USD },
-            { value: "LBP", label: "L.L.", accessibleLabel: t.currencyName.LBP },
-          ]} />
+        <CurrencyPills lang={lang} value={draft.currency} invalid={error === "currency"} onChange={value => set("currency", value)} />
       </div>
       {equivalence}
-      <div className={lbp ? "field-grid expense-payment-fields" : undefined}>
+      <div className={lbp ? "field-grid stack-narrow" : undefined}>
         {lbp && rateField}
         {dateField}
       </div>

@@ -1,5 +1,5 @@
 import { categories, type Correction, type Language, type Parent } from "../shared/expenses.ts";
-import { Amount, PaymentRate } from "./components/Amount.tsx";
+import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { copy, parentName, readableDate, readableDateTime } from "./copy.ts";
 
 export function CorrectionHistory({ corrections, recorder, lang }: { corrections: Correction[]; recorder?: Parent; lang: Language }) {
@@ -17,7 +17,7 @@ export function CorrectionHistory({ corrections, recorder, lang }: { corrections
         const { category, original, rate, payer, paidOn, note } = previousValues;
         const values = [
           { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} /> },
-          { label: t.rate, value: rate === null ? t.none : rate && <PaymentRate value={rate} /> },
+          { label: t.rate, value: rate === null ? t.none : rate && <ExchangeRate value={rate} /> },
           { label: t.category, value: category && categories[category][lang] },
           { label: t.payer, value: payer && parentName(payer, lang) },
           { label: t.date, value: paidOn && readableDate(paidOn, lang) },
