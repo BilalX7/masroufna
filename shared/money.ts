@@ -3,7 +3,8 @@ import type { Expense } from "./expenses.ts";
 
 const Money = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 
-export const maxPaymentRateDecimals = 6;
+export const maxExchangeRateDecimals = 6;
+export { maxExchangeRateDecimals as maxPaymentRateDecimals };
 const amountDecimals = 2;
 const maximumWholeDigits = 12;
 
@@ -21,7 +22,8 @@ function positiveDecimal(value: unknown, maximumDecimals: number): string | null
 }
 
 export const parseAmount = (value: unknown) => positiveDecimal(value, amountDecimals);
-export const parsePaymentRate = (value: unknown) => positiveDecimal(value, maxPaymentRateDecimals);
+export const parseExchangeRate = (value: unknown) => positiveDecimal(value, maxExchangeRateDecimals);
+export { parseExchangeRate as parsePaymentRate };
 
 export function usdEquivalent(amount: string, rate: string | null): string {
   const value = new Money(amount);
@@ -57,9 +59,9 @@ export function sumPayments(payments: Pick<Expense["payment"], "originalAmount" 
   // Track an exact fraction of a USD cent so repeating conversions can cross a rounding boundary together.
   let numerator = original.USD;
   let denominator = 1n;
-  const rateScale = 10n ** BigInt(maxPaymentRateDecimals);
+  const rateScale = 10n ** BigInt(maxExchangeRateDecimals);
   for (const [rate, amount] of lbpByRate) {
-    const rateUnits = scaledInteger(rate, maxPaymentRateDecimals);
+    const rateUnits = scaledInteger(rate, maxExchangeRateDecimals);
     numerator = numerator * rateUnits + amount * rateScale * denominator;
     denominator *= rateUnits;
     const divisor = greatestCommonDivisor(numerator, denominator);

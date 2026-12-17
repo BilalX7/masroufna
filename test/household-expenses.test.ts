@@ -12,13 +12,14 @@ import localWorker from "../server/local.ts";
 const workspaceMigration = "db/migrations/0005-workspace-roles.sql";
 const pilotMigration = "db/migrations/0006-pilot-invitations.sql";
 const workspaceInvitationMigration = "db/migrations/0007-workspace-invitations.sql";
+const incomeRateMigration = "db/migrations/0009-lbp-income.sql";
 
 async function applySqlFile(db: D1Database, path: string) {
   const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
   await db.batch(sql.split(";").map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
 }
 
-async function testHousehold(t: TestContext, { legacy = false } = {}) {
+async function testHousehold(t: TestContext, { legacy = false, migrateBefore }: { legacy?: boolean; migrateBefore?: string } = {}) {
   const worker = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     script: 'export default { fetch() { return new Response("test"); } }',
@@ -27,10 +28,11 @@ async function testHousehold(t: TestContext, { legacy = false } = {}) {
   t.after(() => worker.dispose());
   const db = await worker.getD1Database("DB") as unknown as D1Database;
   const migrations = (await readdir(new URL("../db/migrations/", import.meta.url))).filter(file => file.endsWith(".sql")).sort();
-  for (const path of [...migrations.map(file => `db/migrations/${file}`), "db/local-parents.sql"]) {
-    if (legacy && path === workspaceMigration) break;
+  for (const path of migrations.map(file => `db/migrations/${file}`)) {
+    if (path === (legacy ? workspaceMigration : migrateBefore)) break;
     await applySqlFile(db, path);
   }
+  if (!legacy) await applySqlFile(db, "db/local-parents.sql");
   return db;
 }
 
@@ -1261,6 +1263,71 @@ test("a Workspace records USD Income and finds it in the month it was received",
   assert.deepEqual(await (await request(november, { member: "dad" })).json(), [entry, earlierEntry]);
 });
 
+test("Owners and Editors record LBP Income with the confirmed rate and find it by Income Date", async t => {
+  const request = localRequests(await testHousehold(t));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T22:30:00Z") });
+  const examples = [
+    { member: "mom", input: { amount: "900,000", currency: "LBP", receivedOn: "2026-12-01", rate: "90,000" },
+      expected: { originalAmount: "900000", currency: "LBP", receivedOn: "2026-12-01", rate: "90000" } },
+    { member: "dad", input: { amount: "٨٩٥٬٠٠٠", currency: "LBP", receivedOn: "2026-11-30", rate: "٨٩٬٥٠٠" },
+      expected: { originalAmount: "895000", currency: "LBP", receivedOn: "2026-11-30", rate: "89500" } },
+    { member: "dad", input: { amount: "12.75", currency: "USD", receivedOn: "2026-10-31" },
+      expected: { originalAmount: "12.75", currency: "USD", receivedOn: "2026-10-31", rate: null } },
+    { member: "mom", input: { amount: "900000", currency: "LBP", receivedOn: "2026-09-30", rate: "89500.123456" },
+      expected: { originalAmount: "900000", currency: "LBP", receivedOn: "2026-09-30", rate: "89500.123456" } },
+  ];
+
+  for (const { member, input, expected } of examples) {
+    const created = await request("income", { member, method: "POST", body: input });
+    assert.equal(created.status, 201);
+    const entry = await created.json() as Income;
+    const { originalAmount, currency, receivedOn, rate } = entry;
+    assert.deepEqual({ originalAmount, currency, receivedOn, rate }, expected);
+    const detail = await request(`income/${entry.id}`, { member: "viewer" });
+    assert.equal(detail.status, 200);
+    assert.deepEqual(await detail.json(), entry);
+    const listed = await request(`income?month=${input.receivedOn.slice(0, 7)}`, { member: "viewer" });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(await listed.json(), [entry]);
+  }
+  const december = await request("income?month=2026-12", { member: "viewer" });
+  assert.deepEqual((await december.json() as Income[]).map(entry => entry.receivedOn), ["2026-12-01"]);
+});
+
+test("LBP Income rejects missing or invalid confirmation even when the amount and Income Date are valid", async t => {
+  const request = localRequests(await testHousehold(t));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T22:30:00Z") });
+  const input = { amount: "895000", currency: "LBP", receivedOn: "2026-11-30" };
+  for (const rate of [undefined, null, "", "0", "-89500", "89,50", "89500.1234567", 89500]) {
+    const rejected = await request("income", { member: "dad", method: "POST", body: { ...input, rate } });
+    assert.equal(rejected.status, 400, JSON.stringify({ rate }));
+    assert.deepEqual(await rejected.json(), { error: "rate" });
+  }
+  const november = await request("income?month=2026-11", { member: "viewer" });
+  assert.equal(november.status, 200);
+  assert.deepEqual(await november.json(), []);
+});
+
+test("changing the Income schema preserves already recorded USD Income", async t => {
+  const db = await testHousehold(t, { migrateBefore: incomeRateMigration });
+  const id = crypto.randomUUID();
+  await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at)
+    VALUES (?, 'demo-household', 'dad', '25.75', 'USD', '2026-11-30', 'Existing salary', '2026-12-01T10:00:00Z')`).bind(id).run();
+  await applySqlFile(db, incomeRateMigration);
+
+  const request = localRequests(db);
+  const detail = await request(`income/${id}`, { member: "viewer" });
+  assert.equal(detail.status, 200);
+  const entry = await detail.json();
+  assert.deepEqual(entry, {
+    id, originalAmount: "25.75", currency: "USD", receivedOn: "2026-11-30", note: "Existing salary",
+    recorder: { id: "dad", name: "Dad", nameAr: "بابا" }, rate: null,
+  });
+  const list = await request("income?month=2026-11", { member: "viewer" });
+  assert.equal(list.status, 200);
+  assert.deepEqual(await list.json(), [entry]);
+});
+
 test("Income accepts dates through today in Beirut and rejects invalid dates and amounts", async t => {
   const request = localRequests(await testHousehold(t));
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T22:30:00Z") });
@@ -1276,7 +1343,7 @@ test("Income accepts dates through today in Beirut and rejects invalid dates and
     [{ amount: "4.001" }, "amount"],
     [{ amount: "2e3" }, "amount"],
     [{ amount: 5 }, "amount"],
-    [{ currency: "LBP" }, "currency"],
+    [{ currency: "EUR" }, "currency"],
   ] as const) {
     const rejected = await request("income", { member: "mom", method: "POST", body: { ...input, ...changes } });
     assert.equal(rejected.status, 400, JSON.stringify(changes));

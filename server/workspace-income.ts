@@ -1,36 +1,38 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import { canManageExpenses, isMonth } from "../shared/expenses.ts";
 import { incomeNoteMaxLength, type Income } from "../shared/income.ts";
-import { parseAmount } from "../shared/money.ts";
+import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireActiveMembership, writerStillActive } from "./workspace-memberships.ts";
 
-type IncomeRow = Omit<Income, "recorder" | "rate"> & {
+type IncomeRow = Omit<Income, "recorder"> & {
   recorderId: string;
   recorderName: string;
   recorderNameAr: string;
 };
 
-const entries = `SELECT i.id, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note,
+const entries = `SELECT i.id, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate,
   m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
   FROM income i JOIN household_members m ON m.id = i.recorder_id
   WHERE i.household_id = ?`;
 
 function asIncome({ recorderId, recorderName, recorderNameAr, ...entry }: IncomeRow): Income {
-  return { ...entry, rate: null, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } };
+  return { ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } };
 }
 
-function validateIncome(input: unknown, today: string) {
+function validateIncome(input: unknown, today: string): Omit<Income, "id" | "recorder"> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
-  const { currency, receivedOn, amount, note } = input as Record<string, unknown>;
-  if (currency !== "USD") throw new RequestError("currency");
+  const { currency, receivedOn, amount, note, rate: submittedRate } = input as Record<string, unknown>;
+  if (currency !== "USD" && currency !== "LBP") throw new RequestError("currency");
   if (!isCalendarDate(receivedOn) || receivedOn > today) throw new RequestError("income-date");
   const originalAmount = parseAmount(amount);
   if (originalAmount === null) throw new RequestError("amount");
+  const rate = currency === "LBP" ? parseExchangeRate(submittedRate) : null;
+  if (currency === "LBP" && rate === null) throw new RequestError("rate");
   if (note != null && (typeof note !== "string" || note.trim().length > incomeNoteMaxLength)) {
     throw new RequestError("note");
   }
-  return { currency, originalAmount, receivedOn, note: note?.trim() || null } as const;
+  return { currency, originalAmount, receivedOn, note: note?.trim() || null, rate };
 }
 
 export function workspaceIncome(db: D1Database, identity: string | null) {
@@ -43,13 +45,13 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const now = new Date();
       const entry = validateIncome(input, dateToday(now));
       const id = crypto.randomUUID();
-      const result = await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive}`)
-        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), actor.workspaceId, actor.id)
+      const result = await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive}`)
+        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, actor.workspaceId, actor.id)
         .run();
       if (result.meta.changes === 0) throw new RequestError("forbidden", 403);
       const { workspaceId, role, ...recorder } = actor;
-      return { ...entry, id, recorder, rate: null };
+      return { ...entry, id, recorder };
     },
     async list(month: string): Promise<Income[]> {
       const actor = await requireMembership();

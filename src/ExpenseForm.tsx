@@ -6,6 +6,7 @@ import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { Amount } from "./components/Amount.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
+import { ChoicePills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
@@ -13,26 +14,6 @@ import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
-}
-
-function ChoicePills<Value extends string>({ label, name, value, choices, onChange, invalid }: {
-  label: string;
-  name: string;
-  value: Value | "";
-  choices: { value: Value; label: string; accessibleLabel?: string }[];
-  onChange: (value: Value) => void;
-  invalid?: boolean;
-}) {
-  return <fieldset className="min-w-0" aria-invalid={invalid || undefined}>
-    <legend className="mb-1.5 text-sm font-semibold">{label}</legend>
-    <div className="expense-choices flex gap-1">
-      {choices.map(choice => <label key={choice.value} className="min-w-0 flex-1">
-        <input type="radio" className="peer sr-only" name={name} value={choice.value} checked={value === choice.value}
-          onChange={() => onChange(choice.value)} aria-label={choice.accessibleLabel} />
-        <span className="expense-choice">{choice.label}</span>
-      </label>)}
-    </div>
-  </fieldset>;
 }
 
 export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack }: {
@@ -157,7 +138,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       <ExpenseQuickEntry lang={lang} busy={busy} audioTranscription={audioTranscription} onApply={applySuggestion} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {amountField}
-        <ChoicePills<Currency> label={t.currency} name="expense-currency" value={draft.currency} invalid={error === "currency"}
+        <ChoicePills<Currency> label={t.currency} name="currency" value={draft.currency} invalid={error === "currency"}
           onChange={value => set("currency", value)} choices={[
             { value: "USD", label: "$", accessibleLabel: t.currencyName.USD },
             { value: "LBP", label: "L.L.", accessibleLabel: t.currencyName.LBP },
