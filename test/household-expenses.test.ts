@@ -1239,6 +1239,7 @@ test("a Workspace records USD Income and finds it in the month it was received",
     recorder: { id: "mom", name: "Mom", nameAr: "ماما" },
     rate: null,
   });
+  t.mock.timers.setTime(Date.now() + 60_000);
   const earlier = await request("income", {
     member: "dad", method: "POST", body: { amount: "20", currency: "USD", receivedOn: "2026-11-04" },
   });

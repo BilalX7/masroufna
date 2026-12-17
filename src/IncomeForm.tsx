@@ -70,15 +70,15 @@ export function IncomeForm({ lang, onClose, onSaved }: {
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.incomeAmount}
             <span dir="ltr" className="relative block">
-              <Input ref={amountField} dir="ltr" inputMode="decimal" required placeholder="0.00" className="numerals min-h-12 pe-17 font-normal"
+              <Input ref={amountField} dir="ltr" inputMode="decimal" required placeholder="0.00" className="money min-h-12 pe-17 font-normal"
                 value={amount} aria-invalid={error === "amount"} onChange={event => { setAmount(event.target.value); setError(null); }} />
-              <span dir="ltr" className="numerals pointer-events-none absolute end-1.5 top-1/2 -translate-y-1/2 rounded-full bg-primary-soft px-2.5 py-1 text-primary">USD</span>
+              <span dir="ltr" className="money pointer-events-none absolute end-1.5 top-1/2 -translate-y-1/2 rounded-full bg-primary-soft px-2.5 py-1 text-primary">USD</span>
             </span>
           </label>
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.incomeDate}
             <Input type="date" dir="ltr" lang={displayLocale(lang)} required min="0001-01-01" max={today}
-              className="date-control numerals min-w-0 font-normal" value={receivedOn}
+              className="date-control money min-w-0 font-normal" value={receivedOn}
               aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />
           </label>
           <label className="grid gap-1.5 text-sm font-semibold">
@@ -89,8 +89,8 @@ export function IncomeForm({ lang, onClose, onSaved }: {
         </fieldset>
         {error != null && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" className="rounded-full" disabled={busy} onClick={onClose}>{t.cancel}</Button>
-          <Button type="submit" disabled={busy}>{busy ? t.saving : t.saveIncome}</Button>
+          <Button variant="ghost" className="rounded-full" disabled={busy} onClick={onClose}>{t.cancel}</Button>
+          <Button type="submit" className="flex-1 rounded-full" disabled={busy}>{busy ? t.saving : t.saveIncome}</Button>
         </div>
       </form>
     </div>

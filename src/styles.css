@@ -46,7 +46,7 @@ button, input, select { font: inherit; }
 .frame { inline-size: min(100% - 2rem, 48rem); margin-inline: auto; }
 .page-card { background: var(--card); border: 1px solid var(--border); border-radius: 1.25rem; }
 .money-entry { background: var(--muted); border-radius: 1rem; padding: clamp(1rem, 4vw, 1.5rem); }
-.field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .field-grid > * { min-inline-size: 0; }
 .amount-controls { grid-template-columns: minmax(0, 1fr) minmax(5.5rem, .42fr); }
 .landing {
@@ -88,7 +88,7 @@ button, input, select { font: inherit; }
   border-block-start: 1px solid var(--navigation-border);
   background: var(--navigation-surface);
 }
-.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 1fr) auto repeat(2, minmax(0, 1fr)); }
+.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 2fr) auto repeat(2, minmax(0, 1fr)); }
 .app-navigation[data-show-members="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)) auto repeat(2, minmax(0, 1fr)); }
 .app-navigation-item {
   display: flex;
@@ -124,7 +124,7 @@ button, input, select { font: inherit; }
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
 :root[lang="ar"] :is(.history-page, .income-page, .members-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
-:is(.history-page, .income-page, .expense-dialog) .numerals, .members-page .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+:is(.history-page, .expense-dialog) .numerals, :is(.income-page, .members-page) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
 :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: -0.015em; }
 :root[lang="ar"] :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: 0; }
 .history-page {

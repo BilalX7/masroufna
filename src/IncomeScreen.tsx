@@ -8,6 +8,7 @@ import { Amount } from "./components/Amount.tsx";
 import { Button } from "./components/ui.tsx";
 import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
 import { IncomeForm } from "./IncomeForm.tsx";
+import { cn } from "./lib/utils.ts";
 
 function useIncomeRead<T>(load: (value: string, signal: AbortSignal) => Promise<T>, value: string) {
   const [data, setData] = useState<T>();
@@ -40,11 +41,11 @@ function ReadError({ error, retry, lang }: { error: unknown; retry: () => void; 
 }
 
 function IncomeDate({ entry, lang }: { entry: Income; lang: Language }) {
-  return <time dateTime={entry.receivedOn} dir="ltr" className="numerals"><bdi>{readableDate(entry.receivedOn, lang)}</bdi></time>;
+  return <time dateTime={entry.receivedOn} dir="ltr" className="money"><bdi>{readableDate(entry.receivedOn, lang)}</bdi></time>;
 }
 
 function IncomeAmount({ entry, className }: { entry: Income; className?: string }) {
-  return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={2} className={className} />;
+  return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={2} className={cn("money", className)} />;
 }
 
 function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string; onOpen: (id: string) => void }) {
@@ -80,13 +81,15 @@ function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string;
     </table>
     <ul className="divide-y divide-border md:hidden" aria-label={t.income}>
       {data.map(entry => <li key={entry.id}>
-        <button type="button" className="flex min-h-18 w-full items-center gap-3 p-4 text-start hover:bg-muted/40" onClick={() => onOpen(entry.id)}>
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><HandCoins size={18} strokeWidth={1.8} aria-hidden /></span>
-          <span className="min-w-0 flex-1 text-sm">
-            {entry.note && <span dir="auto" className="block whitespace-pre-wrap font-medium [overflow-wrap:anywhere]">{entry.note}</span>}
-            <span className="text-xs text-muted-foreground"><IncomeDate entry={entry} lang={lang} /></span>
+        <button type="button" className="flex min-h-18 w-full flex-wrap items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted/40" onClick={() => onOpen(entry.id)}>
+          <span className="flex min-w-0 flex-[1_1_8.25rem] items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><HandCoins size={18} strokeWidth={1.8} aria-hidden /></span>
+            <span className="min-w-0 text-sm">
+              {entry.note && <span dir="auto" className="block whitespace-pre-wrap font-medium [overflow-wrap:anywhere]">{entry.note}</span>}
+              <span className="text-xs text-muted-foreground"><IncomeDate entry={entry} lang={lang} /></span>
+            </span>
           </span>
-          <IncomeAmount entry={entry} className="text-sm font-semibold" />
+          <IncomeAmount entry={entry} className="ms-auto text-sm font-semibold" />
         </button>
       </li>)}
     </ul>
@@ -150,7 +153,9 @@ export function IncomeScreen({ lang, canManage }: { lang: Language; canManage: b
         disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}>
         <ChevronLeft className="rtl:rotate-180" size={17} aria-hidden />
       </Button>
-      <span aria-live="polite" className="min-w-36 text-center text-sm font-semibold">{readableDate(month, lang, true)}</span>
+      <span aria-live="polite" dir="ltr" className="money min-w-36 text-center text-sm font-semibold">
+        <bdi>{readableDate(month, lang, true)}</bdi>
+      </span>
       <Button variant="ghost" className="min-w-11 rounded-full px-2" aria-label={t.nextMonth}
         disabled={month >= currentMonth} onClick={() => setMonth(adjacentMonth(month, 1))}>
         <ChevronRight className="rtl:rotate-180" size={17} aria-hidden />
