@@ -4,7 +4,7 @@ import { incomeNoteMaxLength, type Income, type IncomeCorrection, type IncomeDet
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
-import { requireActiveMembership, writerStillActive } from "./workspace-memberships.ts";
+import { requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 
 type IncomeRow = Omit<Income, "recorder"> & {
   revision: number;
@@ -17,6 +17,12 @@ const entries = `SELECT i.id, i.original_amount AS originalAmount, i.currency, i
   m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
   FROM income i JOIN household_members m ON m.id = i.recorder_id
   WHERE i.household_id = ?`;
+
+const reviewedIncomeTarget = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
+
+function reviewedIncomeValues(id: string, actor: Membership, revision: number) {
+  return [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
+}
 
 function asIncome({ recorderId, recorderName, recorderNameAr, revision, ...entry }: IncomeRow): Income {
   return { ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } };
@@ -108,9 +114,8 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const actor = await requireWriter();
       const row = await getIncome(actor.workspaceId, id);
       const revision = requireReviewedRevision(input, row.revision);
-      const result = await db.prepare(`DELETE FROM income
-        WHERE id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`)
-        .bind(id, actor.workspaceId, revision, actor.workspaceId, actor.id).run();
+      const result = await db.prepare(`DELETE FROM income WHERE ${reviewedIncomeTarget}`)
+        .bind(...reviewedIncomeValues(id, actor, revision)).run();
       if (result.meta.changes === 0) await rejectMutation();
     },
     async correct(id: string, input: unknown): Promise<Income> {
@@ -121,10 +126,9 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const now = new Date();
       const next = validateIncome(input, dateToday(now), current.rate);
       const previous = previousValuesOfCorrection(current, next);
-      const target = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
-      const targetValues = [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
+      const targetValues = reviewedIncomeValues(id, actor, revision);
       if (Object.keys(previous).length === 0) {
-        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${target}`).bind(...targetValues).first();
+        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget}`).bind(...targetValues).first();
         return unchanged ? current : rejectMutation();
       }
 
@@ -132,7 +136,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const correctionId = crypto.randomUUID();
       const [history] = await db.batch([
         db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
-          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${target}`)
+          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget}`)
           .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
         db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, revision = revision + 1
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)

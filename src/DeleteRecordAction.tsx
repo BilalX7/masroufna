@@ -4,6 +4,9 @@ import type { Language } from "../shared/expenses.ts";
 import { failureCode } from "./api.ts";
 import { Button } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
+import { cn } from "./lib/utils.ts";
+
+const actionMotion = "motion-safe:transition-transform motion-safe:active:scale-95";
 
 export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, note, onConfirm, onDeleted, onRefresh }: {
   lang: Language; iconOnly?: boolean;
@@ -40,10 +43,10 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
   }
 
   return <>
-    <Button variant={iconOnly ? "ghost" : "outline"} className={iconOnly ? "size-11 p-0 text-destructive" : "rounded-full text-destructive"}
+    <Button variant={iconOnly ? "ghost" : "outline"} className={cn(actionMotion, "text-destructive", iconOnly ? "size-11 p-0" : "rounded-full")}
       aria-label={iconOnly ? labels.action : undefined} title={iconOnly ? labels.action : undefined}
       aria-haspopup="dialog" onClick={open}>
-      <Trash2 size={17} aria-hidden />{!iconOnly && labels.action}
+      <Trash2 size={17} strokeWidth={1.8} aria-hidden />{!iconOnly && labels.action}
     </Button>
     <dialog
       ref={dialog}
@@ -51,10 +54,10 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
       aria-describedby={`${id}-effect`}
       onCancel={event => { if (busy) event.preventDefault(); }}
       onClose={() => { if (stale) onRefresh(); }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-5 text-foreground shadow-xl backdrop:bg-foreground/45 sm:p-6"
+      className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border border-border bg-background p-5 text-foreground shadow-xl backdrop:bg-foreground/80 sm:p-6"
     >
-      <h2 id={`${id}-title`} className="text-xl font-semibold">{labels.title}</h2>
-      <p id={`${id}-effect`} className="mt-2 text-sm text-muted-foreground">{labels.effect}</p>
+      <h2 id={`${id}-title`} className="text-center text-xl font-semibold sm:text-start">{labels.title}</h2>
+      <p id={`${id}-effect`} className="mt-2 text-center text-sm text-muted-foreground sm:text-start">{labels.effect}</p>
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl bg-muted px-3 py-2">
         {summary}
       </div>
@@ -63,12 +66,12 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
         {error != null && <p role="alert" className="text-sm text-destructive">
           {error === "conflict" ? labels.conflict : error === "not-found" && labels.notFound ? labels.notFound : errorMessage(error, lang)}
         </p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" className="rounded-full" disabled={busy} onClick={() => dialog.current?.close()}>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <Button variant="outline" className={cn("rounded-full", actionMotion)} disabled={busy} onClick={() => dialog.current?.close()}>
             {stale && labels.refresh ? labels.refresh : t.cancel}
           </Button>
-          <Button type="submit" variant="destructive" className="rounded-full" disabled={busy || stale}>
-            {busy ? t.deletingExpense : labels.action}
+          <Button type="submit" variant="destructive" className={cn("rounded-full", actionMotion)} disabled={busy || stale}>
+            {busy ? t.deleting : labels.action}
           </Button>
         </div>
       </form>
