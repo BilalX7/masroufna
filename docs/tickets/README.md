@@ -26,3 +26,7 @@ Ticket numbers follow the issue tracker within each feature.
 - [02 — Record and find LBP Income](income-recording/02-record-and-find-lbp-income.md)
 - [03 — Correct Income and review history](income-recording/03-correct-income-and-review-history.md)
 - [04 — Delete mistaken Income](income-recording/04-delete-mistaken-income.md)
+
+## Transaction Ledgers
+
+- [01 — Categorize Income and show its USD equivalent](transaction-ledgers/01-categorize-income-and-show-conversion.md)

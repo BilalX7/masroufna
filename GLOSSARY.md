@@ -11,10 +11,10 @@ Money the household can spend today after setting aside existing commitments and
 The months a bill covers, when the bill specifies a period.
 
 **Category**:
-The single spending group assigned to an **Expense**, such as Groceries or Health.
+The single group assigned to an **Expense** or **Income**. Expense Categories describe spending, such as Groceries or Health, and Income Categories describe sources of money received, such as Salary or Freelance.
 
 **Converted Total**:
-A USD total that adds original USD **Payments** and the USD equivalents of LBP **Payments**, each at its own **Payment Rate**.
+A USD total that adds original USD amounts and the USD equivalents of LBP amounts for the relevant **Payments** or **Income** entries, using each entry's confirmed **Payment Rate** or **Income Rate**.
 
 **Correction**:
 A change to the details of an **Expense** or **Payment** after it has been recorded.
@@ -44,7 +44,7 @@ The exchange rate in LBP per USD confirmed for an **Income** entry received in L
 A person’s access to a **Workspace** under an **Owner**, **Editor**, or **Viewer** role.
 
 **Net Cash Flow**:
-The household’s recorded **Income** minus its recorded spending for the selected month.
+The household’s recorded **Income** minus its recorded spending within the selected period or filtered set of **Transactions**.
 
 **Note**:
 Optional free text a household member records about an **Expense**.
@@ -75,6 +75,9 @@ A paper record the household can use to verify a **Payment** and the amounts pai
 
 **Recorder**:
 The household member who first entered a **Payment** in Masroufna.
+
+**Transaction**:
+A recorded movement of money in a **Workspace**, represented in Phase 1 by an incoming **Income** entry or an outgoing **Payment** for an **Expense**. Older Voided Payments remain available for review and are excluded from financial totals.
 
 **Viewer**:
 A **Workspace** role with read-only access to its shared financial records.
