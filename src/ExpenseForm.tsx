@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
+import { categories, expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
 import { latinDigits, parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
@@ -106,7 +106,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const equivalence = lbp && amount && rate && <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-[#e2f3e6] px-3 py-2 text-primary" role="status">
     <span className="text-sm">{t.usdEquivalent}</span><Amount value={usdEquivalent(amount, rate)} currency="USD" minimumFractionDigits={2} className="font-bold" />
   </div>;
-  const categoryField = <CategoryPicker lang={lang} value={draft.category} invalid={error === "category"}
+  const categoryField = <CategoryPicker lang={lang} value={draft.category} options={categories} invalid={error === "category"}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}

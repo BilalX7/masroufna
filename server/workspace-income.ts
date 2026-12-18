@@ -1,19 +1,19 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import { canManageExpenses, isMonth, type Member } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
-import { parseAmount, parseExchangeRate } from "../shared/money.ts";
+import { incomeNoteMaxLength, isIncomeCategory, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
+import { parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 
-type IncomeRow = Omit<Income, "recorder"> & {
+type IncomeRow = Omit<Income, "recorder" | "usdEquivalent"> & {
   revision: number;
   recorderId: string;
   recorderName: string;
   recorderNameAr: string;
 };
 
-const entries = `SELECT i.id, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate, i.revision,
+const entries = `SELECT i.id, i.category, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate, i.revision,
   m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
   FROM income i JOIN household_members m ON m.id = i.recorder_id
   WHERE i.household_id = ?`;
@@ -24,23 +24,28 @@ function reviewedIncomeValues(id: string, actor: Membership, revision: number) {
   return [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
 }
 
-function asIncome({ recorderId, recorderName, recorderNameAr, revision, ...entry }: IncomeRow): Income {
-  return { ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } };
+function withUsdEquivalent(entry: Omit<Income, "usdEquivalent">): Income {
+  return { ...entry, usdEquivalent: usdEquivalent(entry.originalAmount, entry.rate) };
 }
 
-function validateIncome(input: unknown, today: string, savedRate: string | null = null): Omit<Income, "id" | "recorder"> {
+function asIncome({ recorderId, recorderName, recorderNameAr, revision, ...entry }: IncomeRow): Income {
+  return withUsdEquivalent({ ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } });
+}
+
+function validateIncome(input: unknown, today: string, savedRate: string | null = null): Omit<Income, "id" | "recorder" | "usdEquivalent"> {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
-  const { currency, receivedOn, amount, note, rate: submittedRate } = input as Record<string, unknown>;
+  const { currency, receivedOn, amount, category, note, rate: submittedRate } = input as Record<string, unknown>;
   if (currency !== "USD" && currency !== "LBP") throw new RequestError("currency");
   if (!isCalendarDate(receivedOn) || receivedOn > today) throw new RequestError("income-date");
   const originalAmount = parseAmount(amount);
   if (originalAmount === null) throw new RequestError("amount");
   const rate = currency === "LBP" ? (submittedRate === undefined ? savedRate : parseExchangeRate(submittedRate)) : null;
   if (currency === "LBP" && rate === null) throw new RequestError("rate");
+  if (!isIncomeCategory(category)) throw new RequestError("income-category");
   if (note != null && (typeof note !== "string" || note.trim().length > incomeNoteMaxLength)) {
     throw new RequestError("note");
   }
-  return { currency, originalAmount, receivedOn, note: note?.trim() || null, rate };
+  return { category, currency, originalAmount, receivedOn, note: note?.trim() || null, rate };
 }
 
 function previousValuesOfCorrection(current: Income, next: ReturnType<typeof validateIncome>): IncomeCorrection["previousValues"] {
@@ -49,6 +54,7 @@ function previousValuesOfCorrection(current: Income, next: ReturnType<typeof val
     previous.original = { originalAmount: current.originalAmount, currency: current.currency };
   }
   if (current.rate !== next.rate) previous.rate = current.rate;
+  if (current.category !== next.category) previous.category = current.category;
   if (current.receivedOn !== next.receivedOn) previous.receivedOn = current.receivedOn;
   if (current.note !== next.note) previous.note = current.note;
   return previous;
@@ -79,13 +85,13 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const now = new Date();
       const entry = validateIncome(input, dateToday(now));
       const id = crypto.randomUUID();
-      const result = await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive}`)
-        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, actor.workspaceId, actor.id)
+      const result = await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, category)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive}`)
+        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category, actor.workspaceId, actor.id)
         .run();
       if (result.meta.changes === 0) throw new RequestError("forbidden", 403);
       const { workspaceId, role, ...recorder } = actor;
-      return { ...entry, id, recorder };
+      return withUsdEquivalent({ ...entry, id, recorder });
     },
     async list(month: string): Promise<Income[]> {
       const actor = await requireMembership();
@@ -138,12 +144,12 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
         db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
           SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget}`)
           .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
-        db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, revision = revision + 1
+        db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, category = ?, revision = revision + 1
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)
-          .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, correctionId),
+          .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, next.category, correctionId),
       ]);
       if (history.meta.changes === 0) return rejectMutation();
-      return { ...current, ...next };
+      return withUsdEquivalent({ ...current, ...next });
     },
   };
 }

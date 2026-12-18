@@ -165,6 +165,7 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
     ar: "أدخل سعر صرف أكبر من صفر بالليرة لكل دولار، مع 12 خانة قبل الفاصلة و6 بعدها كحدّ أقصى.",
   },
   category: { en: "Choose an expense category.", ar: "اختر فئة المصروف." },
+  "income-category": { en: "Choose an income category.", ar: "اختر فئة الدخل." },
   payer: { en: "Choose who paid from your household.", ar: "اختر من دفع من أفراد البيت." },
   "income-date": { en: "Enter a valid income date on or before today.", ar: "أدخل تاريخ استلام صحيحًا لا يتجاوز اليوم." },
   "payment-date": { en: "Enter a valid payment date.", ar: "أدخل تاريخ دفع صحيحًا." },

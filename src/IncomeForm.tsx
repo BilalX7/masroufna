@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import type { Currency, Language } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, suggestedIncomeRate, type Income, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
-import { parseAmount, parseExchangeRate } from "../shared/money.ts";
+import { incomeCategories, incomeNoteMaxLength, isIncomeCategory, suggestedIncomeRate, type Income, type IncomeCategory, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { latinDigits, parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
+import { Amount } from "./components/Amount.tsx";
+import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
 import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
 
@@ -17,6 +19,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const entry = correction?.entry;
   const [amount, setAmount] = useState(entry?.originalAmount ?? "");
   const [currency, setCurrency] = useState<Currency>(entry?.currency ?? "USD");
+  const [category, setCategory] = useState<IncomeCategory | "">(isIncomeCategory(entry?.category) ? entry.category : "");
   const [rate, setRate] = useState(() => entry?.rate ?? numberText(suggestedIncomeRate));
   const [receivedOn, setReceivedOn] = useState(() => entry?.receivedOn ?? dateToday());
   const [note, setNote] = useState(entry?.note ?? "");
@@ -26,6 +29,8 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const amountField = useRef<HTMLInputElement>(null);
   const pointerOnBackdrop = useRef(false);
   const today = dateToday();
+  const originalAmount = parseAmount(amount);
+  const confirmedRate = currency === "LBP" ? parseExchangeRate(rate) : null;
   const stale = correction && (error === "conflict" || error === "not-found");
   const close = stale ? correction.onRefresh : onClose;
 
@@ -39,14 +44,16 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || stale) return;
-    const originalAmount = parseAmount(amount);
     if (originalAmount === null) {
       setError("amount");
       return;
     }
-    let input: IncomeInput = { amount: originalAmount, currency: "USD", receivedOn, note };
+    if (!category) {
+      setError("income-category");
+      return;
+    }
+    let input: IncomeInput = { amount: originalAmount, currency: "USD", receivedOn, note, category };
     if (currency === "LBP") {
-      const confirmedRate = parseExchangeRate(rate);
       if (confirmedRate === null) {
         setError("rate");
         return;
@@ -98,15 +105,19 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeAmount}
               <Input ref={amountField} dir="ltr" inputMode="decimal" required placeholder="0.00" className="money min-h-12 font-normal"
-                value={amount} aria-invalid={error === "amount"} onChange={event => { setAmount(event.target.value); setError(null); }} />
+                value={amount} aria-invalid={error === "amount"} onChange={event => { setAmount(latinDigits(event.target.value)); setError(null); }} />
             </label>
             <CurrencyPills lang={lang} value={currency} onChange={changeCurrency} />
           </div>
+          {currency === "LBP" && originalAmount !== null && confirmedRate !== null && <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-muted px-3 py-2" role="status">
+            <span className="text-sm">{t.usdEquivalent}</span>
+            <Amount value={usdEquivalent(originalAmount, confirmedRate)} currency="USD" minimumFractionDigits={2} className="money font-bold" />
+          </div>}
           <div className={currency === "LBP" ? "field-grid stack-narrow items-end" : "grid min-w-0"}>
             {currency === "LBP" && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeRate}
               <Input dir="ltr" inputMode="decimal" required maxLength={64} className="money font-normal"
-                value={rate} aria-invalid={error === "rate"} onChange={event => { setRate(event.target.value); setError(null); }} />
+                value={rate} aria-invalid={error === "rate"} onChange={event => { setRate(latinDigits(event.target.value)); setError(null); }} />
             </label>}
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeDate}
@@ -115,6 +126,8 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
                 aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />
             </label>
           </div>
+          <CategoryPicker lang={lang} value={category} options={incomeCategories} invalid={error === "income-category"}
+            onChange={value => { setCategory(value); setError(null); }} />
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.optionalNote}
             <Textarea dir="auto" rows={2} maxLength={incomeNoteMaxLength} value={note} className="expense-control resize-y rounded-2xl! font-normal"

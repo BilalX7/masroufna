@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, HandCoins, Pencil, Plus } from "lucide-react";
 import { dateToday } from "../shared/calendar.ts";
 import { firstMonth, type Language } from "../shared/expenses.ts";
-import type { Income, IncomeDetails } from "../shared/income.ts";
+import { incomeCategoryLabels, type Income, type IncomeDetails } from "../shared/income.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
+import { CategoryChip, CategoryIcon } from "./components/CategoryMark.tsx";
 import { Button } from "./components/ui.tsx";
 import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
 import { IncomeCorrectionHistory } from "./CorrectionHistory.tsx";
@@ -51,6 +52,15 @@ function IncomeAmount({ entry, className }: { entry: Income; className?: string 
   return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={entry.currency === "USD" ? 2 : 0} className={cn("money", className)} />;
 }
 
+function IncomeLedgerAmount({ entry, lang }: { entry: Income; lang: Language }) {
+  const t = copy[lang];
+  if (entry.currency === "USD") return <IncomeAmount entry={entry} className="font-semibold" />;
+  return <span className="grid gap-0.5">
+    <span><span className="sr-only">{t.usdEquivalent} </span><Amount value={entry.usdEquivalent} currency="USD" minimumFractionDigits={2} className="money font-semibold" /></span>
+    <span className="text-xs text-muted-foreground"><span className="sr-only">{t.original} </span><IncomeAmount entry={entry} /></span>
+  </span>;
+}
+
 function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string; onOpen: (id: string) => void }) {
   const t = copy[lang];
   const { data, error, retry } = useIncomeRead(api.incomeMonth, month);
@@ -62,37 +72,42 @@ function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string;
   </div>;
 
   return <div className="history-card">
-    <table className="hidden w-full text-sm md:table" aria-label={t.income}>
-      <thead className="bg-muted/60 text-xs text-muted-foreground">
-        <tr>
-          <th scope="col" className="px-4 py-3 text-start font-medium">{t.incomeDate}</th>
-          <th scope="col" className="px-4 py-3 text-start font-medium">{t.note}</th>
-          <th scope="col" className="px-4 py-3 text-start font-medium">{t.original}</th>
-          <th scope="col" className="px-4 py-3 text-start font-medium"><span className="sr-only">{t.expenseActions}</span></th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-border">
-        {data.map(entry => <tr key={entry.id} className="transition-colors hover:bg-muted/40">
-          <td className="whitespace-nowrap px-4 py-3"><IncomeDate entry={entry} lang={lang} /></td>
-          <td className="w-1/2 px-4 py-3 font-medium"><span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note ?? "—"}</span></td>
-          <td className="px-4 py-3"><IncomeAmount entry={entry} className="font-semibold" /></td>
-          <td className="px-4 py-2 text-end">
-            <Button variant="ghost" className="whitespace-nowrap rounded-full text-primary" onClick={() => onOpen(entry.id)}>{t.viewDetails}</Button>
-          </td>
-        </tr>)}
-      </tbody>
-    </table>
+    <div className="hidden overflow-x-auto md:block">
+      <table className="w-full text-sm" aria-label={t.income}>
+        <thead className="bg-muted/60 text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" className="px-4 py-3 text-start font-medium">{t.incomeDate}</th>
+            <th scope="col" className="px-4 py-3 text-start font-medium">{t.note}</th>
+            <th scope="col" className="px-4 py-3 text-start font-medium">{t.category}</th>
+            <th scope="col" className="px-4 py-3 text-start font-medium">{t.incomeAmount}</th>
+            <th scope="col" className="px-4 py-3 text-start font-medium"><span className="sr-only">{t.expenseActions}</span></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {data.map(entry => <tr key={entry.id} className="transition-colors hover:bg-muted/40">
+            <td className="whitespace-nowrap px-4 py-3"><IncomeDate entry={entry} lang={lang} /></td>
+            <td className="w-1/3 px-4 py-3 font-medium"><span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note ?? "—"}</span></td>
+            <td className="px-4 py-3"><CategoryChip category={entry.category} lang={lang} /></td>
+            <td className="px-4 py-3"><IncomeLedgerAmount entry={entry} lang={lang} /></td>
+            <td className="px-4 py-2 text-end">
+              <Button variant="ghost" className="whitespace-nowrap rounded-full text-primary" onClick={() => onOpen(entry.id)}>{t.viewDetails}</Button>
+            </td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
     <ul className="divide-y divide-border md:hidden" aria-label={t.income}>
       {data.map(entry => <li key={entry.id}>
         <button type="button" className="flex min-h-18 w-full flex-wrap items-center gap-x-3 gap-y-1 p-4 text-start hover:bg-muted/40" onClick={() => onOpen(entry.id)}>
           <span className="flex min-w-0 flex-[1_1_8.25rem] items-center gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><HandCoins size={18} strokeWidth={1.8} aria-hidden /></span>
+            <CategoryIcon category={entry.category} className="size-9 rounded-xl" />
             <span className="min-w-0 text-sm">
-              {entry.note && <span dir="auto" className="block whitespace-pre-wrap font-medium [overflow-wrap:anywhere]">{entry.note}</span>}
+              <span dir="auto" className="block whitespace-pre-wrap font-medium [overflow-wrap:anywhere]">{entry.note || incomeCategoryLabels[entry.category][lang]}</span>
+              {entry.note && <span className="block text-xs text-muted-foreground">{incomeCategoryLabels[entry.category][lang]}</span>}
               <span className="text-xs text-muted-foreground"><IncomeDate entry={entry} lang={lang} /></span>
             </span>
           </span>
-          <IncomeAmount entry={entry} className="ms-auto text-sm font-semibold" />
+          <span className="ms-auto text-end text-sm"><IncomeLedgerAmount entry={entry} lang={lang} /></span>
         </button>
       </li>)}
     </ul>
@@ -139,6 +154,14 @@ function IncomeDetailScreen({ id, lang, canManage, onBack, onSaved, onDeleted }:
           <div className="money-entry mb-4">
             <dt className="text-sm font-semibold">{t.original}</dt>
             <dd className="mt-1"><IncomeAmount entry={entry} className="text-xl font-bold sm:text-3xl" /></dd>
+            {entry.currency === "LBP" && <>
+              <dt className="mt-3 text-sm text-muted-foreground">{t.usdEquivalent}</dt>
+              <dd className="mt-1"><Amount value={entry.usdEquivalent} currency="USD" minimumFractionDigits={2} className="money text-lg font-bold" /></dd>
+            </>}
+          </div>
+          <div className="flex justify-between gap-3 border-b border-border py-3">
+            <dt className="text-sm text-muted-foreground">{t.category}</dt>
+            <dd className="text-end"><CategoryChip category={entry.category} lang={lang} /></dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-border py-3">
             <dt className="text-sm text-muted-foreground">{t.incomeDate}</dt>
