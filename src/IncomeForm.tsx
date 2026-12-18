@@ -125,9 +125,9 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
           {stale ? (error === "not-found" ? t.incomeNotFound : t.incomeConflict) : errorMessage(error, lang)}
         </p>}
         <div className="flex flex-wrap justify-end gap-2">
-          {stale ? <Button className="flex-1 rounded-full" onClick={close}>{t.refreshIncome}</Button> : <>
+          {stale ? <Button className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" onClick={close}>{t.refreshIncome}</Button> : <>
             <Button variant="ghost" className="rounded-full" disabled={busy} onClick={close}>{t.cancel}</Button>
-            <Button type="submit" className="flex-1 rounded-full" disabled={busy}>
+            <Button type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>
               {busy ? t.saving : entry ? t.saveCorrection : t.saveIncome}
             </Button>
           </>}

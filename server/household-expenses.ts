@@ -1,6 +1,7 @@
 import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parseExchangeRate, sumPayments, usdEquivalent } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
+import { requireReviewedRevision } from "./request-revision.ts";
 import { activeMembershipFilter, activeWorkspaceMember, requireActiveMembership, writerRoleList, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 
@@ -128,13 +129,6 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
   return previous;
 }
 
-function requireExpenseRevision(input: unknown, current: Expense): number {
-  const revision = input && typeof input === "object" && "revision" in input ? input.revision : undefined;
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new ExpenseError("request");
-  if (revision !== current.revision) throw new ExpenseError("conflict", 409);
-  return revision;
-}
-
 const payerStillActive = `EXISTS (${activeWorkspaceMember})`;
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
@@ -203,7 +197,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const current = await getExpense(actor.workspaceId, id);
       const next = validateExpense(input, current);
       if (current.voided) throw new ExpenseError("voided", 409);
-      const revision = requireExpenseRevision(input, current);
+      const revision = requireReviewedRevision(input, current.revision);
       const payerChanged = current.payment.payer.id !== next.payerId;
       if (payerChanged) await requirePayer(actor.workspaceId, next.payerId);
       const previousValues = previousValuesOfCorrection(current, next);
@@ -233,7 +227,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
     async delete(id: string, input: unknown): Promise<void> {
       const actor = await requireWriter();
       const current = await getExpense(actor.workspaceId, id);
-      const revision = requireExpenseRevision(input, current);
+      const revision = requireReviewedRevision(input, current.revision);
       const target = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
       const values = [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
       const linked = `expense_id = (SELECT id FROM expenses WHERE ${target})`;

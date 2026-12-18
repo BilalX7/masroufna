@@ -3,6 +3,7 @@ import { canManageExpenses, isMonth, type Member } from "../shared/expenses.ts";
 import { incomeNoteMaxLength, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
+import { requireReviewedRevision } from "./request-revision.ts";
 import { requireActiveMembership, writerStillActive } from "./workspace-memberships.ts";
 
 type IncomeRow = Omit<Income, "recorder"> & {
@@ -106,9 +107,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
     async correct(id: string, input: unknown): Promise<Income> {
       const actor = await requireWriter();
       const row = await getIncome(actor.workspaceId, id);
-      const revision = input && typeof input === "object" && "revision" in input ? input.revision : undefined;
-      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new RequestError("request");
-      if (revision !== row.revision) throw new RequestError("conflict", 409);
+      const revision = requireReviewedRevision(input, row.revision);
       const current = asIncome(row);
       const now = new Date();
       const next = validateIncome(input, dateToday(now), current.rate);

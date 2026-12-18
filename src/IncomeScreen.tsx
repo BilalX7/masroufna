@@ -116,7 +116,7 @@ function IncomeDetailScreen({ id, lang, canManage, onBack, onSaved }: {
       <section className="history-card p-5 sm:p-7" aria-labelledby="income-details-title">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <h1 id="income-details-title" className="text-3xl font-bold">{t.incomeDetails}</h1>
-          {canManage && <Button variant="outline" className="rounded-full" aria-haspopup="dialog" onClick={() => setEditing(entry)}>
+          {canManage && <Button variant="outline" className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" onClick={() => setEditing(entry)}>
             <Pencil size={17} aria-hidden />{t.correctIncome}
           </Button>}
         </div>

@@ -10,11 +10,11 @@ export function CorrectionHistory({ corrections, recorder, lang }: { corrections
     const { category, original, rate, payer, paidOn, note } = previousValues;
     return { ...correction, values: [
       { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} /> },
-      { label: t.rate, value: rate === null ? t.none : rate && <ExchangeRate value={rate} /> },
+      { label: t.rate, value: previousRate(rate, t.none) },
       { label: t.category, value: category && categories[category][lang] },
       { label: t.payer, value: payer && parentName(payer, lang) },
       { label: t.date, value: paidOn && readableDate(paidOn, lang) },
-      { label: t.note, value: note === null ? t.none : note && <PreviousNote note={note} /> },
+      { label: t.note, value: previousNote(note, t.none) },
     ].filter(field => field.value !== undefined) };
   }).filter(entry => entry.values.length > 0);
   return <HistoryPanel entries={entries} recorder={recorder} lang={lang} />;
@@ -25,17 +25,21 @@ export function IncomeCorrectionHistory({ corrections, lang }: { corrections: In
   const entries = corrections.map(({ previousValues, ...correction }) => {
     const { original, rate, receivedOn, note } = previousValues;
     return { ...correction, values: [
-      { label: t.incomeAmount, value: original && <Amount value={original.originalAmount} currency={original.currency} className="money" /> },
-      { label: t.incomeRate, value: rate === null ? t.none : rate && <ExchangeRate value={rate} /> },
+      { label: t.incomeAmount, value: original && <Amount value={original.originalAmount} currency={original.currency} className="money font-semibold" /> },
+      { label: t.incomeRate, value: previousRate(rate, t.none) },
       { label: t.incomeDate, value: receivedOn && <time dateTime={receivedOn} dir="ltr" className="money"><bdi>{readableDate(receivedOn, lang)}</bdi></time> },
-      { label: t.note, value: note === null ? t.none : note && <PreviousNote note={note} /> },
+      { label: t.note, value: previousNote(note, t.none) },
     ].filter(field => field.value !== undefined) };
   });
   return <HistoryPanel entries={entries} lang={lang} />;
 }
 
-function PreviousNote({ note }: { note: string }) {
-  return <span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>;
+function previousRate(rate: string | null | undefined, none: string) {
+  return rate === null ? none : rate && <span className="font-semibold"><ExchangeRate value={rate} /></span>;
+}
+
+function previousNote(note: string | null | undefined, none: string) {
+  return note === null ? none : note && <span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{note}</span>;
 }
 
 type HistoryEntry = Pick<Correction, "id" | "correctedBy" | "correctedAt"> & {
@@ -55,7 +59,7 @@ function HistoryPanel({ entries, recorder, lang }: { entries: HistoryEntry[]; re
         <li key={id} className="py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p dir="auto" className="font-semibold">{parentName(correctedBy, lang)}</p>
-            <time dateTime={correctedAt} dir="ltr" className="text-sm text-muted-foreground"><bdi>{readableDateTime(correctedAt, lang)}</bdi></time>
+            <time dateTime={correctedAt} dir="ltr" className="money text-sm text-muted-foreground"><bdi>{readableDateTime(correctedAt, lang)}</bdi></time>
           </div>
           <p className="mt-2 text-sm font-semibold">{t.previousValues}</p>
           <dl className="mt-1 grid gap-1 text-sm">
