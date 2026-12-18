@@ -1,10 +1,10 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { categories, expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
-import { latinDigits, parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
+import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
-import { Amount } from "./components/Amount.tsx";
+import { UsdEquivalentPreview } from "./components/Amount.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
@@ -103,9 +103,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const amountField = <Field label={t.amount}><Input autoComplete="off" dir="ltr" className="numerals text-xl! font-semibold!" inputMode="decimal" placeholder={expense ? undefined : "0"} value={draft.amount} onChange={e => set("amount", latinDigits(e.target.value))} aria-invalid={error === "amount" || undefined} required maxLength={32} /></Field>;
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
-  const equivalence = lbp && amount && rate && <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-[#e2f3e6] px-3 py-2 text-primary" role="status">
-    <span className="text-sm">{t.usdEquivalent}</span><Amount value={usdEquivalent(amount, rate)} currency="USD" minimumFractionDigits={2} className="font-bold" />
-  </div>;
+  const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
   const categoryField = <CategoryPicker lang={lang} value={draft.category} options={categories} invalid={error === "category"}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>

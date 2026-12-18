@@ -3,10 +3,10 @@ import { X } from "lucide-react";
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import type { Currency, Language } from "../shared/expenses.ts";
 import { incomeCategories, incomeNoteMaxLength, isIncomeCategory, suggestedIncomeRate, type Income, type IncomeCategory, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
-import { latinDigits, parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
+import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
-import { Amount } from "./components/Amount.tsx";
+import { UsdEquivalentPreview } from "./components/Amount.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
 import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
@@ -109,10 +109,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
             </label>
             <CurrencyPills lang={lang} value={currency} onChange={changeCurrency} />
           </div>
-          {currency === "LBP" && originalAmount !== null && confirmedRate !== null && <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-muted px-3 py-2" role="status">
-            <span className="text-sm">{t.usdEquivalent}</span>
-            <Amount value={usdEquivalent(originalAmount, confirmedRate)} currency="USD" minimumFractionDigits={2} className="money font-bold" />
-          </div>}
+          {currency === "LBP" && originalAmount !== null && confirmedRate !== null && <UsdEquivalentPreview amount={originalAmount} rate={confirmedRate} lang={lang} />}
           <div className={currency === "LBP" ? "field-grid stack-narrow items-end" : "grid min-w-0"}>
             {currency === "LBP" && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeRate}

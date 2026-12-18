@@ -1,6 +1,6 @@
-import type { Currency } from "../../shared/expenses.ts";
-import { maxExchangeRateDecimals } from "../../shared/money.ts";
-import { numberText } from "../copy.ts";
+import type { Currency, Language } from "../../shared/expenses.ts";
+import { maxExchangeRateDecimals, usdEquivalent } from "../../shared/money.ts";
+import { copy, numberText } from "../copy.ts";
 import { cn } from "../lib/utils.ts";
 
 export function Amount({ value, currency, minimumFractionDigits = 0, className }: {
@@ -13,4 +13,11 @@ export function Amount({ value, currency, minimumFractionDigits = 0, className }
 
 export function ExchangeRate({ value }: { value: string }) {
   return <bdi dir="ltr" className="numerals money">{numberText(value, { maximumFractionDigits: maxExchangeRateDecimals })}</bdi>;
+}
+
+export function UsdEquivalentPreview({ amount, rate, lang }: { amount: string; rate: string; lang: Language }) {
+  return <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-sage-soft px-3 py-2 text-primary" role="status">
+    <span className="text-sm">{copy[lang].usdEquivalent}</span>
+    <Amount value={usdEquivalent(amount, rate)} currency="USD" minimumFractionDigits={2} className="money font-bold" />
+  </div>;
 }
