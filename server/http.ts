@@ -112,9 +112,12 @@ export async function incomeResponse(request: Request, url: URL, db: D1Database,
     const id = url.pathname.slice(incomePath.length + 1);
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return problem("not-found", 404);
     if (request.method === "GET") return json(await income.lookup(id));
-    if (request.method === "PATCH") {
+    if (request.method === "PATCH" || request.method === "DELETE") {
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
-      return json(await income.correct(id, await jsonBody(request)));
+      const input = await jsonBody(request);
+      if (request.method === "PATCH") return json(await income.correct(id, input));
+      await income.delete(id, input);
+      return json({ deleted: true });
     }
     return problem("request", 405);
   } catch (error) {

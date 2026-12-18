@@ -49,6 +49,7 @@ export const api = {
   incomeDetails: (id: string, signal: AbortSignal) => request<IncomeDetails>(`${incomePath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
   recordIncome: (input: IncomeInput) => request<Income>(incomePath, input),
   correctIncome: (id: string, input: IncomeCorrectionInput) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),
+  deleteIncome: (id: string, revision: number) => request<{ deleted: true }>(`${incomePath}/${encodeURIComponent(id)}`, { revision }, "DELETE"),
   record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),

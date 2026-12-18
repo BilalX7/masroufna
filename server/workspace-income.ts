@@ -62,7 +62,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
     return row;
   }
 
-  async function rejectCorrection(): Promise<never> {
+  async function rejectMutation(): Promise<never> {
     await requireWriter();
     throw new RequestError("conflict", 409);
   }
@@ -104,6 +104,15 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
         id: correctionId, correctedAt, correctedBy, previousValues: JSON.parse(previousValues) as IncomeCorrection["previousValues"],
       })) };
     },
+    async delete(id: string, input: unknown): Promise<void> {
+      const actor = await requireWriter();
+      const row = await getIncome(actor.workspaceId, id);
+      const revision = requireReviewedRevision(input, row.revision);
+      const result = await db.prepare(`DELETE FROM income
+        WHERE id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`)
+        .bind(id, actor.workspaceId, revision, actor.workspaceId, actor.id).run();
+      if (result.meta.changes === 0) await rejectMutation();
+    },
     async correct(id: string, input: unknown): Promise<Income> {
       const actor = await requireWriter();
       const row = await getIncome(actor.workspaceId, id);
@@ -116,7 +125,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const targetValues = [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
       if (Object.keys(previous).length === 0) {
         const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${target}`).bind(...targetValues).first();
-        return unchanged ? current : rejectCorrection();
+        return unchanged ? current : rejectMutation();
       }
 
       // The batch can update Income only if it appended a Correction for the reviewed revision.
@@ -129,7 +138,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)
           .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, correctionId),
       ]);
-      if (history.meta.changes === 0) return rejectCorrection();
+      if (history.meta.changes === 0) return rejectMutation();
       return { ...current, ...next };
     },
   };

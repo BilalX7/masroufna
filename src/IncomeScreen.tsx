@@ -8,6 +8,7 @@ import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { Button } from "./components/ui.tsx";
 import { adjacentMonth, copy, errorMessage, parentName, readableDate } from "./copy.ts";
 import { IncomeCorrectionHistory } from "./CorrectionHistory.tsx";
+import { DeleteRecordAction } from "./DeleteRecordAction.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
 import { cn } from "./lib/utils.ts";
 
@@ -98,8 +99,8 @@ function MonthlyIncome({ lang, month, onOpen }: { lang: Language; month: string;
   </div>;
 }
 
-function IncomeDetailScreen({ id, lang, canManage, onBack, onSaved }: {
-  id: string; lang: Language; canManage: boolean; onBack: () => void; onSaved: (entry: Income) => void;
+function IncomeDetailScreen({ id, lang, canManage, onBack, onSaved, onDeleted }: {
+  id: string; lang: Language; canManage: boolean; onBack: () => void; onSaved: (entry: Income) => void; onDeleted: () => void;
 }) {
   const t = copy[lang];
   const { data: entry, error, retry } = useIncomeRead(api.incomeDetails, id);
@@ -116,9 +117,23 @@ function IncomeDetailScreen({ id, lang, canManage, onBack, onSaved }: {
       <section className="history-card p-5 sm:p-7" aria-labelledby="income-details-title">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <h1 id="income-details-title" className="text-3xl font-bold">{t.incomeDetails}</h1>
-          {canManage && <Button variant="outline" className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" onClick={() => setEditing(entry)}>
-            <Pencil size={17} aria-hidden />{t.correctIncome}
-          </Button>}
+          {canManage && <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" onClick={() => setEditing(entry)}>
+              <Pencil size={17} aria-hidden />{t.correctIncome}
+            </Button>
+            <DeleteRecordAction lang={lang}
+              labels={{ action: t.deleteIncome, title: t.deleteIncomeConfirm, effect: t.deleteIncomeEffect,
+                conflict: t.deleteIncomeConflict, notFound: t.incomeNotFound, refresh: t.refreshIncome }}
+              summary={<>
+                <div>
+                  <p className="text-sm text-muted-foreground">{t.incomeDate}</p>
+                  <IncomeDate entry={entry} lang={lang} />
+                </div>
+                <IncomeAmount entry={entry} className="font-semibold" />
+              </>}
+              note={entry.note} onConfirm={() => api.deleteIncome(entry.id, entry.revision)}
+              onDeleted={onDeleted} onRefresh={retry} />
+          </div>}
         </div>
         <dl>
           <div className="money-entry mb-4">
@@ -173,7 +188,7 @@ export function IncomeScreen({ lang, canManage }: { lang: Language; canManage: b
   }
 
   if (entryId) return <IncomeDetailScreen key={entryId} id={entryId} lang={lang} canManage={canManage}
-    onBack={() => setEntryId(null)} onSaved={showSavedIncome} />;
+    onBack={() => setEntryId(null)} onSaved={showSavedIncome} onDeleted={() => setEntryId(null)} />;
   return <section aria-labelledby="income-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-7">
       <h1 id="income-title" className="text-3xl font-bold sm:text-4xl">{t.income}</h1>

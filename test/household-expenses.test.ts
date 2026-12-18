@@ -1527,3 +1527,91 @@ test("an Income update that fails leaves the entry and its Correction history in
     ...entry, revision: 0, corrections: [],
   });
 });
+
+test("an Editor can permanently delete corrected Income and its Correction history", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const input = { amount: "100", currency: "USD", receivedOn: "2026-11-30" };
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as Income;
+  const detail = `income/${id}`;
+  assert.equal((await request(detail, { member: "mom", method: "PATCH", body: { ...input, amount: "110", revision: 0 } })).status, 200);
+  const reviewed = await (await request(detail, { member: "dad" })).json() as IncomeDetails;
+  assert.equal(reviewed.corrections.length, 1);
+
+  const removed = await request(detail, { member: "dad", method: "DELETE", body: { revision: reviewed.revision } });
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { deleted: true });
+  assert.deepEqual(await (await request("income?month=2026-11", { member: "viewer" })).json(), []);
+  assert.equal((await request(detail, { member: "viewer" })).status, 404);
+  assert.equal(await db.prepare("SELECT id FROM income_corrections WHERE income_id = ?").bind(id).first(), null);
+});
+
+test("Income Delete requires the reviewed revision and refreshes to the current state after a conflict", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { amount: "100", currency: "USD", receivedOn: "2026-11-30" };
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as Income;
+  const detail = `income/${id}`;
+  const remove = (body: object) => request(detail, { member: "mom", method: "DELETE", body });
+  assert.equal((await remove({})).status, 400);
+  assert.equal((await request(detail, { member: "dad", method: "PATCH", body: { ...input, amount: "110", revision: 0 } })).status, 200);
+  const stale = await remove({ revision: 0 });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { error: "conflict" });
+  const current = await (await request(detail, { member: "mom" })).json() as IncomeDetails;
+  assert.equal(current.originalAmount, "110");
+  assert.equal(current.corrections.length, 1);
+  assert.equal((await remove({ revision: current.revision })).status, 200);
+  assert.equal((await remove({ revision: current.revision })).status, 404);
+  assert.equal((await request(detail, { member: "mom" })).status, 404);
+});
+
+test("Income Delete denies Viewers, inactive members, and requests across Workspace boundaries", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const token = "8d".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  const created = await request("income", { member: "mom", method: "POST", body: {
+    amount: "100", currency: "USD", receivedOn: "2026-11-30",
+  } });
+  assert.equal(created.status, 201);
+  const entry = await created.json() as Income;
+  const detail = `income/${entry.id}`;
+  const remove = (member?: string) => request(detail, { member, method: "DELETE", body: { revision: 0 } });
+  assert.equal((await remove()).status, 401);
+  assert.equal((await remove("viewer")).status, 403);
+  assert.equal((await remove("pilot-other")).status, 404);
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } })).status, 200);
+  assert.equal((await remove("dad")).status, 403);
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE", body: {} })).status, 200);
+  assert.equal((await remove("dad")).status, 403);
+  assert.deepEqual(await (await request(detail, { member: "viewer" })).json(), { ...entry, revision: 0, corrections: [] });
+});
+
+test("simultaneous Income Delete and Correction cannot both succeed for the same revision", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { amount: "100", currency: "USD", receivedOn: "2026-11-30" };
+  const created = await request("income", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as Income;
+  const detail = `income/${id}`;
+  const [removed, corrected] = await Promise.all([
+    request(detail, { member: "dad", method: "DELETE", body: { revision: 0 } }),
+    request(detail, { member: "mom", method: "PATCH", body: { ...input, amount: "110", revision: 0 } }),
+  ]);
+  assert.equal([removed, corrected].filter(response => response.ok).length, 1);
+  const current = await request(detail, { member: "viewer" });
+  if (removed.ok) {
+    assert.equal(current.status, 404);
+    assert.ok([404, 409].includes(corrected.status));
+  } else {
+    assert.equal(removed.status, 409);
+    const reviewed = await current.json() as IncomeDetails;
+    assert.equal(reviewed.originalAmount, "110");
+    assert.equal(reviewed.corrections.length, 1);
+  }
+});
