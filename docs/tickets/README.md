@@ -1,0 +1,28 @@
+# Ticket learning notes
+
+Ticket numbers follow the issue tracker within each feature.
+
+## Expense entry
+
+- [01 — Open Masroufna and record an Expense](expense-entry/01-open-and-record-expense.md)
+
+## Full Expenses History
+
+- [01 — Open the private Expenses history](full-expenses-history/01-open-private-expenses-history.md)
+- [02 — Find Expenses and see matching totals](full-expenses-history/02-find-expenses-and-see-matching-totals.md)
+- [03 — Edit and delete Expenses](full-expenses-history/03-edit-and-delete-expenses.md)
+- [04 — Add an Expense and return to the same history](full-expenses-history/04-add-expense-and-return-to-history.md)
+
+## Workspace and Permissions
+
+- [01 — Open the existing household as a Workspace](workspace-and-permissions/01-open-existing-household-as-workspace.md)
+- [02 — Accept a Pilot Invitation and record an Expense](workspace-and-permissions/02-accept-pilot-invitation-and-record-expense.md)
+- [03 — Invite an Editor or Viewer from Members](workspace-and-permissions/03-invite-editor-or-viewer-from-members.md)
+- [04 — Change a member’s role or remove access](workspace-and-permissions/04-change-member-role-or-remove-access.md)
+
+## Income Recording
+
+- [01 — Record and find USD Income](income-recording/01-record-and-find-usd-income.md)
+- [02 — Record and find LBP Income](income-recording/02-record-and-find-lbp-income.md)
+- [03 — Correct Income and review history](income-recording/03-correct-income-and-review-history.md)
+- [04 — Delete mistaken Income](income-recording/04-delete-mistaken-income.md)
