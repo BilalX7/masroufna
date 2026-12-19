@@ -1,87 +1,14 @@
-import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseVoid, type Member, type MonthReview } from "../shared/expenses.ts";
-import { compareAmounts, parseAmount, parseExchangeRate, sumPayments, usdEquivalent } from "../shared/money.ts";
+import { canManageExpenses, categories, expenseNoteMaxLength, isMonth, type Category, type Correction, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member, type MonthReview } from "../shared/expenses.ts";
+import { compareAmounts, parseAmount, parseExchangeRate, sumPayments } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
-import { activeMembershipFilter, activeWorkspaceMember, requireActiveMembership, writerRoleList, writerStillActive, type Membership } from "./workspace-memberships.ts";
+import { activeWorkspaceMember, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
-
-type ExpenseRow = {
-  id: string;
-  createdAt: string;
-  revision: number;
-  category: Category;
-  recorderId: string;
-  recorderName: string;
-  recorderNameAr: string;
-  billingFrom: string | null;
-  billingThrough: string | null;
-  note: string | null;
-  paymentId: string;
-  payerId: string;
-  payerName: string;
-  payerNameAr: string;
-  paidOn: string;
-  originalAmount: string;
-  currency: Currency;
-  rate: string | null;
-  voided: string | null;
-};
-
-const expenseDetails = `
-  SELECT e.id, e.created_at AS createdAt, e.revision, e.category, e.note, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
-    r.id AS recorderId, r.name AS recorderName, r.name_ar AS recorderNameAr,
-    p.id AS paymentId, p.paid_on AS paidOn, p.original_amount AS originalAmount, p.currency, p.rate,
-    a.id AS payerId, a.name AS payerName, a.name_ar AS payerNameAr,
-    CASE WHEN v.expense_id IS NOT NULL THEN json_object(
-      'voidedBy', json_object('id', m.id, 'name', m.name, 'nameAr', m.name_ar),
-      'voidedAt', v.voided_at, 'reason', v.reason
-    ) END AS voided
-  FROM expenses e
-  JOIN payments p ON p.expense_id = e.id
-  JOIN household_members r ON r.id = e.recorder_id
-  JOIN household_members a ON a.id = p.payer_id
-  LEFT JOIN expense_voids v ON v.expense_id = e.id
-  LEFT JOIN household_members m ON m.id = v.voided_by`;
+import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
+import { workspaceTransactions } from "./workspace-transactions.ts";
 
 const expenseById = `${expenseDetails} WHERE e.household_id = ? AND e.id = ?`;
 const expenseOrder = "ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC";
-const historyPageSize = 25;
-
-function asExpense(row: ExpenseRow): Expense {
-  return {
-    id: row.id,
-    revision: row.revision,
-    category: row.category,
-    recorder: { id: row.recorderId, name: row.recorderName, nameAr: row.recorderNameAr },
-    billingMonths: row.billingFrom && row.billingThrough ? { from: row.billingFrom, through: row.billingThrough } : null,
-    note: row.note,
-    voided: row.voided ? JSON.parse(row.voided) as ExpenseVoid : null,
-    payment: {
-      id: row.paymentId,
-      payer: { id: row.payerId, name: row.payerName, nameAr: row.payerNameAr },
-      paidOn: row.paidOn,
-      originalAmount: row.originalAmount,
-      currency: row.currency,
-      rate: row.rate,
-      usdEquivalent: usdEquivalent(row.originalAmount, row.rate),
-    },
-  };
-}
-
-
-function parseHistoryCursor(value: string | null): [paidOn: string, createdAt: string, id: string] | null {
-  if (value === null) return null;
-  if (value.length > 256) throw new ExpenseError("request");
-  let parts: unknown;
-  try { parts = JSON.parse(value); }
-  catch { throw new ExpenseError("request"); }
-  if (!Array.isArray(parts) || parts.length !== 3) throw new ExpenseError("request");
-  const [paidOn, createdAt, id] = parts;
-  if (!isCalendarDate(paidOn) || typeof createdAt !== "string" || !createdAt || typeof id !== "string" || !id) {
-    throw new ExpenseError("request");
-  }
-  return [paidOn, createdAt, id];
-}
 
 function validateExpense(input: unknown, current?: Expense) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ExpenseError("request");
@@ -240,61 +167,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       if (deleted.meta.changes === 0) await explainRejectedWrite(actor);
     },
     async history(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {
-      const actor = await requireMembership();
-      const cursor = parseHistoryCursor(after);
-      const { category, month, recorder, status } = filters;
-      const query = filters.note?.trim() ?? "";
-      if (query.length > expenseNoteMaxLength || (category && !Object.hasOwn(categories, category)) ||
-        (month && !isMonth(month)) || (status && status !== "paid" && status !== "voided")) {
-        throw new ExpenseError("request");
-      }
-
-      const conditions = ["e.household_id = ?"];
-      const values = [actor.workspaceId];
-      if (query) conditions.push("e.note IS NOT NULL");
-      if (category) {
-        conditions.push("e.category = ?");
-        values.push(category);
-      }
-      if (month) {
-        conditions.push("p.paid_on BETWEEN ? AND ?");
-        values.push(`${month}-01`, `${month}-31`);
-      }
-      if (recorder) {
-        conditions.push("e.recorder_id = ?");
-        values.push(recorder);
-      }
-      if (status) conditions.push(status === "paid" ? "v.expense_id IS NULL" : "v.expense_id IS NOT NULL");
-
-      const [rows, months, recorders] = await Promise.all([
-        db.prepare(`${expenseDetails} WHERE ${conditions.join(" AND ")} ${expenseOrder}`).bind(...values).all<ExpenseRow>(),
-        db.prepare(`SELECT DISTINCT substr(p.paid_on, 1, 7) AS month FROM payments p
-          JOIN expenses e ON e.id = p.expense_id WHERE e.household_id = ? ORDER BY month DESC`)
-          .bind(actor.workspaceId).all<{ month: string }>(),
-        db.prepare(`SELECT m.id, m.name, m.name_ar AS nameAr FROM household_members m
-          WHERE m.household_id = ? AND ((m.active = 1 AND m.workspace_role IN (${writerRoleList})) OR EXISTS (
-            SELECT 1 FROM expenses e WHERE e.household_id = m.household_id AND e.recorder_id = m.id
-          )) ORDER BY m.id`).bind(actor.workspaceId).all<Member>(),
-      ]);
-      // Use Unicode case conversion for Notes and keep the matches shared between paging and totals.
-      const note = query.toLowerCase();
-      const matches = note ? rows.results.filter(row => row.note?.toLowerCase().includes(note)) : rows.results;
-      let start = 0;
-      if (cursor) {
-        const [paidOn, createdAt, id] = cursor;
-        const firstOlder = matches.findIndex(row => row.paidOn < paidOn ||
-          (row.paidOn === paidOn && (row.createdAt < createdAt || (row.createdAt === createdAt && row.id < id))));
-        start = firstOlder < 0 ? matches.length : firstOlder;
-      }
-      const page = matches.slice(start, start + historyPageSize);
-      const last = page.at(-1);
-      return {
-        expenses: page.map(asExpense),
-        nextCursor: last && start + page.length < matches.length ? JSON.stringify([last.paidOn, last.createdAt, last.id]) : null,
-        summary: { matchCount: matches.length, ...sumPayments(matches.filter(row => !row.voided)) },
-        paymentMonths: months.results.map(row => row.month),
-        recorders: recorders.results,
-      };
+      return workspaceTransactions(db, verifiedIdentity).expenseHistory(after, filters);
     },
     async reviewMonth(month: unknown): Promise<MonthReview> {
       const actor = await requireMembership();

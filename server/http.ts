@@ -1,7 +1,8 @@
 import { dateToday } from "../shared/calendar.ts";
 import { incomePath } from "../shared/income.ts";
 import { workspaceIncome } from "./workspace-income.ts";
-import { canManageExpenses, type SignedInSession } from "../shared/expenses.ts";
+import { workspaceTransactions } from "./workspace-transactions.ts";
+import { canManageExpenses, type ExpenseHistoryFilters, type SignedInSession } from "../shared/expenses.ts";
 import type { ErrorCode } from "../shared/request-errors.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath } from "../shared/workspace-invitations.ts";
 import type { householdExpenses } from "./household-expenses.ts";
@@ -125,6 +126,29 @@ export async function incomeResponse(request: Request, url: URL, db: D1Database,
   }
 }
 
+export async function transactionsResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
+  if (request.method !== "GET") return problem("request", 405);
+  try {
+    const params = url.searchParams;
+    return json(await workspaceTransactions(db, identity).history(params.get("after"), {
+      ...historyFilters(params),
+      type: params.get("type") ?? undefined,
+    }));
+  } catch (error) {
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
+}
+
+function historyFilters(params: URLSearchParams): Partial<ExpenseHistoryFilters> {
+  return {
+    note: params.get("note") ?? undefined,
+    category: params.get("category") ?? undefined,
+    month: params.get("month") ?? undefined,
+    recorder: params.get("recorder") ?? undefined,
+    status: params.get("status") ?? undefined,
+  };
+}
+
 export async function expenseResponse(request: Request, domain: ReturnType<typeof householdExpenses>, env: Env) {
   const url = new URL(request.url);
   try {
@@ -139,13 +163,7 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
     if (url.pathname === "/api/expenses/history") {
       if (request.method === "GET") {
         const params = url.searchParams;
-        return json(await domain.history(params.get("after"), {
-          note: params.get("note") ?? undefined,
-          category: params.get("category") ?? undefined,
-          month: params.get("month") ?? undefined,
-          recorder: params.get("recorder") ?? undefined,
-          status: params.get("status") ?? undefined,
-        }));
+        return json(await domain.history(params.get("after"), historyFilters(params)));
       }
       return problem("request", 405);
     }

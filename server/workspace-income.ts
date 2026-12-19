@@ -1,35 +1,18 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import { canManageExpenses, isMonth, type Member } from "../shared/expenses.ts";
 import { incomeNoteMaxLength, isIncomeCategory, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
-import { parseAmount, parseExchangeRate, usdEquivalent } from "../shared/money.ts";
+import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
+import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
 
-type IncomeRow = Omit<Income, "recorder" | "usdEquivalent"> & {
-  revision: number;
-  recorderId: string;
-  recorderName: string;
-  recorderNameAr: string;
-};
-
-const entries = `SELECT i.id, i.category, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate, i.revision,
-  m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
-  FROM income i JOIN household_members m ON m.id = i.recorder_id
-  WHERE i.household_id = ?`;
+const entries = `${incomeDetails} WHERE i.household_id = ?`;
 
 const reviewedIncomeTarget = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
 
 function reviewedIncomeValues(id: string, actor: Membership, revision: number) {
   return [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
-}
-
-function withUsdEquivalent(entry: Omit<Income, "usdEquivalent">): Income {
-  return { ...entry, usdEquivalent: usdEquivalent(entry.originalAmount, entry.rate) };
-}
-
-function asIncome({ recorderId, recorderName, recorderNameAr, revision, ...entry }: IncomeRow): Income {
-  return withUsdEquivalent({ ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } });
 }
 
 function validateIncome(input: unknown, today: string, savedRate: string | null = null): Omit<Income, "id" | "recorder" | "usdEquivalent"> {

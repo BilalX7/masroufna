@@ -5,6 +5,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session } from "../shared/expenses.ts";
 import type { Income, IncomeDetails } from "../shared/income.ts";
+import type { TransactionHistoryPage } from "../shared/transactions.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
@@ -278,6 +279,243 @@ test("transcription sends only valid clips from a signed-in parent to the speech
   assert.deepEqual((await householdExpenses(db, "local-mom").history()).expenses, []);
 });
 
+test("shared Transaction history represents Income and Expense Payments once with complete financial totals", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T10:00:00Z") });
+  const incomeResponse = await request("income", { member: "mom", method: "POST", body: {
+    category: "income-salary", amount: "100", currency: "USD", receivedOn: "2026-11-30", note: "Salary",
+  } });
+  assert.equal(incomeResponse.status, 201);
+  const income = await incomeResponse.json() as Income;
+  const expenses = householdExpenses(db, "local-dad");
+  const expense = await expenses.record({ category: "electricity", payerId: "mom", amount: "900000", currency: "LBP", rate: "90000", paidOn: "2026-11-29", note: "EDL" });
+  const voided = await expenses.record({ category: "other", payerId: "dad", amount: "150", currency: "USD", paidOn: "2026-11-28" });
+  await seedLegacyVoid(db, voided.id, "Duplicate");
+
+  const response = await request("transactions", { member: "viewer" });
+  assert.equal(response.status, 200);
+  const page = await response.json() as TransactionHistoryPage;
+  assert.deepEqual(page.transactions, [
+    { id: `income:${income.id}`, type: "income", effectiveDate: "2026-11-30", createdAt: "2026-12-01T10:00:00.000Z", revision: 0, category: "income-salary", note: "Salary",
+      recorder: income.recorder, originalAmount: "100", currency: "USD", rate: null, usdEquivalent: "100.00", voided: null, source: income },
+    { id: `expense:${expense.id}`, type: "expense", effectiveDate: "2026-11-29", createdAt: "2026-12-01T10:00:00.000Z", revision: 0, category: "electricity", note: "EDL",
+      recorder: expense.recorder, originalAmount: "900000", currency: "LBP", rate: "90000", usdEquivalent: "10.00", voided: null, source: expense },
+    { id: `expense:${voided.id}`, type: "expense", effectiveDate: "2026-11-28", createdAt: "2026-12-01T10:00:00.000Z", revision: 0, category: "other", note: null,
+      recorder: voided.recorder, originalAmount: "150", currency: "USD", rate: null, usdEquivalent: "150.00",
+      voided: { voidedBy: voided.recorder, voidedAt: "2026-12-01T12:00:00.000Z", reason: "Duplicate" },
+      source: { ...voided, voided: { voidedBy: voided.recorder, voidedAt: "2026-12-01T12:00:00.000Z", reason: "Duplicate" } } },
+  ]);
+  assert.deepEqual(page.summary, {
+    matchCount: 3,
+    received: { convertedTotal: "100.00", originalTotals: { USD: "100.00", LBP: "0" } },
+    spent: { convertedTotal: "10.00", originalTotals: { USD: "0.00", LBP: "900000" } },
+    netCashFlow: "90.00",
+  });
+  assert.deepEqual(page.months, ["2026-11"]);
+  assert.deepEqual(page.recorders.map(recorder => recorder.id), ["dad", "mom"]);
+  assert.equal(page.nextCursor, null);
+});
+
+test("mixed Transaction history combines filters, stable ordering, pagination and complete matching totals", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T10:00:00Z") });
+  const note = "Décembre household %";
+  const incomeInput = { category: "income-other", currency: "USD", amount: "1", receivedOn: "2026-11-30", note };
+  const expenseInput = { category: "other", currency: "USD", amount: "2", paidOn: "2026-11-30", payerId: "dad", note };
+  const service = householdExpenses(db, "local-mom");
+  const incomeIds: string[] = [];
+  const expenseIds: string[] = [];
+  for (let index = 0; index < 13; index++) {
+    const created = await request("income", { member: "mom", method: "POST", body: incomeInput });
+    assert.equal(created.status, 201);
+    incomeIds.push(`income:${(await created.json() as Income).id}`);
+  }
+  for (let index = 0; index < 12; index++) expenseIds.push(`expense:${(await service.record(expenseInput)).id}`);
+  t.mock.timers.setTime(Date.parse("2026-12-01T11:00:00Z"));
+  const newer = await service.record(expenseInput);
+  const legacy = await service.record({ ...expenseInput, amount: "999", paidOn: "2026-11-29" });
+  await seedLegacyVoid(db, legacy.id, "Duplicate");
+  assert.equal((await request("income", { member: "dad", method: "POST", body: { ...incomeInput, receivedOn: "2026-12-01" } })).status, 201);
+  await service.record({ ...expenseInput, note: "Décembre household" });
+  await service.record({ ...expenseInput, note: null });
+
+  const filters = { note: "  DÉCEMBRE household % ", recorder: "mom", month: "2026-11" };
+  const history = async (extra: Record<string, string> = {}) => {
+    const params = new URLSearchParams({ ...filters, ...extra });
+    const response = await request(`transactions?${params}`, { member: "viewer" });
+    assert.equal(response.status, 200);
+    return await response.json() as TransactionHistoryPage;
+  };
+  const first = await history();
+  const expectedIds = [`expense:${newer.id}`, ...incomeIds.sort().reverse(), ...expenseIds.sort().reverse(), `expense:${legacy.id}`];
+  assert.deepEqual(first.transactions.map(entry => entry.id), expectedIds.slice(0, 25));
+  assert.deepEqual(first.summary, {
+    matchCount: 27,
+    received: { convertedTotal: "13.00", originalTotals: { USD: "13.00", LBP: "0" } },
+    spent: { convertedTotal: "26.00", originalTotals: { USD: "26.00", LBP: "0" } },
+    netCashFlow: "-13.00",
+  });
+  assert.ok(first.nextCursor);
+  const next = await history({ after: first.nextCursor });
+  assert.deepEqual(next.transactions.map(entry => entry.id), expectedIds.slice(25));
+  assert.deepEqual(next.summary, first.summary);
+  assert.equal(next.nextCursor, null);
+  assert.equal(next.transactions.at(-1)?.voided?.reason, "Duplicate");
+  assert.deepEqual(first.months, ["2026-12", "2026-11"]);
+
+  const incomeOther = await history({ category: "income-other" });
+  assert.equal(incomeOther.summary.matchCount, 13);
+  assert.equal(incomeOther.summary.spent.convertedTotal, "0.00");
+  assert.deepEqual(incomeOther.transactions.map(entry => entry.type), Array(13).fill("income"));
+  const expenseOther = await history({ category: "other" });
+  assert.equal(expenseOther.summary.matchCount, 14);
+  assert.equal(expenseOther.summary.received.convertedTotal, "0.00");
+  assert.deepEqual(expenseOther.transactions.map(entry => entry.type), Array(14).fill("expense"));
+  assert.equal((await history({ type: "income", category: "other" })).summary.matchCount, 0);
+  const active = await history({ status: "active" });
+  assert.equal(active.summary.matchCount, 26);
+  assert.equal(active.summary.netCashFlow, "-13.00");
+  const voidedOnly = await history({ status: "voided" });
+  assert.deepEqual(voidedOnly.transactions.map(entry => entry.id), [`expense:${legacy.id}`]);
+  assert.equal(voidedOnly.summary.netCashFlow, "0.00");
+  assert.equal((await history({ type: "income", status: "voided" })).summary.matchCount, 0);
+  const oldResponse = await request(`expenses/history?${new URLSearchParams({ ...filters, category: "other", status: "paid" })}`, { member: "viewer" });
+  assert.equal(oldResponse.status, 200);
+  const old = await oldResponse.json() as ExpenseHistoryPage;
+  assert.deepEqual(old.expenses, expenseOther.transactions.filter(entry => entry.type === "expense" && !entry.voided).map(entry => entry.source));
+  assert.deepEqual(old.summary, { matchCount: 13, ...expenseOther.summary.spent });
+  assert.deepEqual(old.paymentMonths, ["2026-11"]);
+  const invalidFilters: Record<string, string>[] = [
+    { type: "transfer" }, { status: "paid" }, { category: "invalid" }, { month: "2026-13" }, { after: "invalid" },
+    { after: JSON.stringify(["2026-11-30", "2026-12-01T10:00:00Z", "unqualified"]) },
+  ];
+  for (const invalid of invalidFilters) {
+    const response = await request(`transactions?${new URLSearchParams(invalid)}`, { member: "viewer" });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "request" });
+  }
+});
+
+test("Transaction Net Cash Flow rounds the exact signed sum at positive and negative boundaries", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T10:00:00Z") });
+  const service = householdExpenses(db, "local-mom");
+  const expenseInput = { category: "other", payerId: "mom" };
+  const incomeInput = { category: "income-other" };
+  const november = await service.record({ ...expenseInput, amount: "5", currency: "USD", paidOn: "2026-11-30" });
+  // Legacy source IDs can coincide across tables, but their Transaction identifiers remain distinct.
+  await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at, category)
+    VALUES (?, 'demo-household', 'mom', '10', 'USD', '2026-11-30', ?, 'income-other')`).bind(november.id, "2026-12-01T10:00:00.000Z").run();
+  assert.equal((await request("income", { member: "mom", method: "POST", body: { ...incomeInput, amount: "1", currency: "LBP", rate: "250", receivedOn: "2026-11-30" } })).status, 201);
+  await service.record({ ...expenseInput, amount: "3", currency: "LBP", rate: "500", paidOn: "2026-11-30" });
+  assert.equal((await request("income", { member: "mom", method: "POST", body: { ...incomeInput, amount: "1", currency: "LBP", rate: "250", receivedOn: "2026-10-31" } })).status, 201);
+  await service.record({ ...expenseInput, amount: "9", currency: "LBP", rate: "1000", paidOn: "2026-10-31" });
+  const novemberPage = await (await request("transactions?month=2026-11", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(novemberPage.transactions.filter(entry => entry.source.id === november.id).length, 2);
+  assert.ok(novemberPage.transactions.some(entry => entry.id === `expense:${november.id}` && entry.type === "expense" && entry.source.payment.id === november.payment.id));
+  assert.ok(novemberPage.transactions.some(entry => entry.id === `income:${november.id}`));
+  assert.deepEqual(novemberPage.summary, {
+    matchCount: 4,
+    received: { convertedTotal: "10.00", originalTotals: { USD: "10.00", LBP: "1" } },
+    spent: { convertedTotal: "5.01", originalTotals: { USD: "5.00", LBP: "3" } },
+    netCashFlow: "5.00",
+  });
+  const octoberPage = await (await request("transactions?month=2026-10", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.deepEqual(octoberPage.summary, {
+    matchCount: 2,
+    received: { convertedTotal: "0.00", originalTotals: { USD: "0.00", LBP: "1" } },
+    spent: { convertedTotal: "0.01", originalTotals: { USD: "0.00", LBP: "9" } },
+    netCashFlow: "-0.01",
+  });
+});
+
+test("Transaction history respects active Membership and retains historical Recorders within the Workspace", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const token = "ba".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  const accepted = await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } });
+  assert.equal(accepted.status, 200);
+  const other = await accepted.json() as Session;
+  assert.ok(other.parent);
+  const income = { category: "income-salary", amount: "100", currency: "USD", receivedOn: "2026-11-30" };
+  const expense = { category: "groceries", amount: "20", currency: "USD", paidOn: "2026-11-29" };
+  const localIncomeResponse = await request("income", { member: "dad", method: "POST", body: income });
+  const localExpenseResponse = await request("expenses", { member: "dad", method: "POST", body: { ...expense, payerId: "mom" } });
+  const otherIncomeResponse = await request("income", { member: "pilot-other", method: "POST", body: { ...income, amount: "800", receivedOn: "2026-10-31" } });
+  const otherExpenseResponse = await request("expenses", { member: "pilot-other", method: "POST", body: { ...expense, amount: "500", paidOn: "2026-10-30", payerId: other.parent.id } });
+  assert.deepEqual([localIncomeResponse, localExpenseResponse, otherIncomeResponse, otherExpenseResponse].map(response => response.status), [201, 201, 201, 201]);
+  const ownedIds = [`income:${(await localIncomeResponse.json() as Income).id}`, `expense:${(await localExpenseResponse.json() as Expense).id}`];
+  const foreignIds = [`income:${(await otherIncomeResponse.json() as Income).id}`, `expense:${(await otherExpenseResponse.json() as Expense).id}`];
+  const history = async (member: string, params = "") => {
+    const response = await request(`transactions${params}`, { member });
+    assert.equal(response.status, 200);
+    return await response.json() as TransactionHistoryPage;
+  };
+  assert.equal((await request("transactions")).status, 401);
+  assert.equal((await request("transactions", { member: "pilot" })).status, 403);
+  assert.equal((await request("transactions", { member: "viewer", method: "POST", body: {} })).status, 405);
+  for (const member of ["mom", "dad", "viewer"]) {
+    const page = await history(member);
+    assert.deepEqual(page.transactions.map(entry => entry.id), ownedIds);
+    assert.equal(page.summary.netCashFlow, "80.00");
+    assert.deepEqual(page.months, ["2026-11"]);
+    assert.deepEqual(page.recorders.map(recorder => recorder.id), ["dad", "mom"]);
+  }
+  const foreign = await history("pilot-other");
+  assert.deepEqual(foreign.transactions.map(entry => entry.id), foreignIds);
+  assert.equal(foreign.summary.netCashFlow, "300.00");
+  assert.deepEqual(foreign.months, ["2026-10"]);
+  assert.deepEqual(foreign.recorders.map(recorder => recorder.id), [other.parent.id]);
+  assert.equal((await history("pilot-other", "?recorder=dad")).summary.matchCount, 0);
+  assert.equal((await history("mom", `?recorder=${other.parent.id}`)).summary.matchCount, 0);
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } })).status, 200);
+  assert.deepEqual((await history("dad")).transactions.map(entry => entry.id), ownedIds);
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE", body: {} })).status, 200);
+  assert.equal((await request("transactions", { member: "dad" })).status, 403);
+  const retained = await history("viewer", "?recorder=dad");
+  assert.deepEqual(retained.transactions.map(entry => entry.id), ownedIds);
+  assert.deepEqual(retained.recorders.map(recorder => recorder.id), ["dad", "mom"]);
+  assert.deepEqual((await history("mom", "?type=income&recorder=dad")).transactions.map(entry => entry.id), [ownedIds[0]]);
+  assert.deepEqual((await history("mom", "?type=expense&recorder=dad")).transactions.map(entry => entry.id), [ownedIds[1]]);
+});
+
+test("Transaction history immediately reflects source Corrections and Deletes", async t => {
+  const request = localRequests(await testHousehold(t));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T10:00:00Z") });
+  const incomeInput = { category: "income-salary", amount: "900000", currency: "LBP", rate: "90000", receivedOn: "2026-11-30" };
+  const expenseInput = { category: "electricity", amount: "1800000", currency: "LBP", rate: "90000", paidOn: "2026-11-29", payerId: "mom" };
+  const incomeResponse = await request("income", { member: "mom", method: "POST", body: incomeInput });
+  const expenseResponse = await request("expenses", { member: "dad", method: "POST", body: expenseInput });
+  assert.equal(incomeResponse.status, 201);
+  assert.equal(expenseResponse.status, 201);
+  const income = await incomeResponse.json() as Income;
+  const expense = await expenseResponse.json() as Expense;
+  const read = async (month: string) => await (await request(`transactions?month=${month}`, { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal((await read("2026-11")).summary.netCashFlow, "-10.00");
+  const changedIncome = { ...incomeInput, category: "income-freelance", amount: "1800000", rate: "100000", receivedOn: "2026-12-01", revision: 0 };
+  const changedExpense = { ...expenseInput, category: "groceries", amount: "7", currency: "USD", paidOn: "2026-12-01", revision: 0 };
+  assert.equal((await request(`income/${income.id}`, { member: "dad", method: "PATCH", body: changedIncome })).status, 200);
+  assert.equal((await request(`expenses/${expense.id}`, { member: "mom", method: "PATCH", body: changedExpense })).status, 200);
+  assert.equal((await read("2026-11")).summary.matchCount, 0);
+  const updated = await read("2026-12");
+  assert.deepEqual(updated.transactions.map(entry => [entry.category, entry.usdEquivalent]), [["income-freelance", "18.00"], ["groceries", "7.00"]]);
+  assert.deepEqual(updated.transactions.map(entry => entry.revision), [1, 1]);
+  assert.equal(updated.summary.netCashFlow, "11.00");
+  assert.equal((await request(`income/${income.id}`, { member: "mom", method: "PATCH", body: changedIncome })).status, 409);
+  assert.equal((await request(`expenses/${expense.id}`, { member: "dad", method: "DELETE", body: { revision: 0 } })).status, 409);
+  assert.equal((await request(`income/${income.id}`, { member: "dad", method: "DELETE", body: { revision: 1 } })).status, 200);
+  assert.equal((await read("2026-12")).summary.netCashFlow, "-7.00");
+  assert.equal((await request(`expenses/${expense.id}`, { member: "mom", method: "DELETE", body: { revision: 1 } })).status, 200);
+  const empty = await read("2026-12");
+  assert.deepEqual(empty.transactions, []);
+  assert.equal(empty.summary.matchCount, 0);
+  assert.equal(empty.summary.netCashFlow, "0.00");
+});
+
 test("private Expense history pages across months, including Paid and Voided Expenses", async t => {
   const db = await testHousehold(t);
   const mom = householdExpenses(db, "local-mom");
@@ -303,6 +541,7 @@ test("private Expense history pages across months, including Paid and Voided Exp
     Array.from({ length: 22 }, (_, index) => `2026-11-${String(22 - index).padStart(2, "0")}`));
   assert.deepEqual(first.expenses.slice(-2).map(expense => expense.id), [newer.id, tied[0]]);
   assert.ok(first.nextCursor);
+  assert.deepEqual(JSON.parse(first.nextCursor), ["2026-10-05", "2026-10-05T09:00:00.000Z", tied[0]]);
   const last = await dad.history(first.nextCursor);
   assert.deepEqual(last.expenses.map(expense => expense.id), [tied[1], august.id]);
   assert.equal(last.expenses[0].voided?.reason, "Duplicate");
@@ -491,10 +730,12 @@ test("hosted requests use the verified identity's active Workspace Membership fo
   assert.equal((await send("/app")).status, 303);
   const november = "/api/expenses?month=2026-11";
   assert.equal((await send(november)).status, 401);
+  assert.equal((await send("/api/transactions")).status, 401);
   assert.equal((await send(november, await token("mom@example.test", "different-app"))).status, 401);
   assert.equal((await send(november, await token("mom@example.test", audience, "0s"))).status, 401);
   for (const address of ["unapproved", "uninvited", "inactive", "child"]) {
     assert.equal((await send(november, await token(`${address}@example.test`))).status, 403, address);
+    assert.equal((await send("/api/transactions", await token(`${address}@example.test`))).status, 403, address);
   }
   const approved = await token("Mom@example.test");
   const [header, claims, signature] = approved.split(".");
@@ -511,6 +752,9 @@ test("hosted requests use the verified identity's active Workspace Membership fo
   const response = await send(november, approved);
   assert.equal(response.status, 200);
   assert.equal((await response.json() as MonthReview).convertedTotal, "20.00");
+  const ownTransactions = await send("/api/transactions?month=2026-11", approved);
+  assert.equal(ownTransactions.status, 200);
+  assert.deepEqual((await ownTransactions.json() as TransactionHistoryPage).transactions.map(transaction => transaction.id), [`expense:${own.id}`]);
 
   const other = await token("other@example.test");
   const foreignHistory = await send("/api/expenses/history?month=2026-11&category=groceries", other);
@@ -518,6 +762,11 @@ test("hosted requests use the verified identity's active Workspace Membership fo
   const page = await foreignHistory.json() as ExpenseHistoryPage;
   assert.deepEqual(page.expenses.map(expense => expense.id), [foreign.id]);
   assert.deepEqual(page.summary, { matchCount: 1, convertedTotal: "500.00", originalTotals: { USD: "500.00", LBP: "0" } });
+  const foreignTransactions = await send("/api/transactions?month=2026-11", other);
+  assert.equal(foreignTransactions.status, 200);
+  const foreignPage = await foreignTransactions.json() as TransactionHistoryPage;
+  assert.deepEqual(foreignPage.transactions.map(transaction => transaction.id), [`expense:${foreign.id}`]);
+  assert.equal(foreignPage.summary.netCashFlow, "-500.00");
   const empty = await send("/api/expenses/history?recorder=dad", other);
   assert.equal((await empty.json() as ExpenseHistoryPage).summary.matchCount, 0);
   const ownDetail = `/api/expenses/${own.id}`;
@@ -1283,6 +1532,9 @@ test("Income Category migration preserves legacy records and Correction history"
     { id: usdId, category: "income-uncategorized", originalAmount: "50", currency: "USD", rate: null, usdEquivalent: "50.00" },
     { id: lbpId, category: "income-uncategorized", originalAmount: "900000", currency: "LBP", rate: "90000", usdEquivalent: "10.00" },
   ]);
+  const legacyTransactions = await (await request("transactions?type=income&category=income-uncategorized", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.deepEqual(legacyTransactions.transactions.map(transaction => transaction.id), [`income:${usdId}`, `income:${lbpId}`]);
+  assert.equal(legacyTransactions.summary.received.convertedTotal, "60.00");
   const path = `income/${lbpId}`;
   const before = await (await request(path, { member: "viewer" })).json() as IncomeDetails;
   assert.equal(before.revision, 1);

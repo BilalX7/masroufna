@@ -36,8 +36,8 @@ function scaledInteger(value: string, places: number): bigint {
 }
 
 function formatMinorUnits(value: bigint): string {
-  const digits = value.toString().padStart(amountDecimals + 1, "0");
-  return `${digits.slice(0, -amountDecimals)}.${digits.slice(-amountDecimals)}`;
+  const digits = (value < 0n ? -value : value).toString().padStart(amountDecimals + 1, "0");
+  return `${value < 0n ? "-" : ""}${digits.slice(0, -amountDecimals)}.${digits.slice(-amountDecimals)}`;
 }
 
 function greatestCommonDivisor(left: bigint, right: bigint): bigint {
@@ -45,7 +45,9 @@ function greatestCommonDivisor(left: bigint, right: bigint): bigint {
   return left;
 }
 
-export function sumPayments(payments: Pick<Expense["payment"], "originalAmount" | "currency" | "rate">[]) {
+type OriginalMoney = Pick<Expense["payment"], "originalAmount" | "currency" | "rate">;
+
+function exactTotals(payments: OriginalMoney[]) {
   const original = { USD: 0n, LBP: 0n };
   const lbpByRate = new Map<string, bigint>();
   for (const { originalAmount, currency, rate } of payments) {
@@ -66,9 +68,33 @@ export function sumPayments(payments: Pick<Expense["payment"], "originalAmount" 
     numerator /= divisor;
     denominator /= divisor;
   }
-  const roundedCents = (2n * numerator + denominator) / (2n * denominator);
+  return { original, numerator, denominator };
+}
+
+function roundedMinorUnits(numerator: bigint, denominator: bigint): bigint {
+  const sign = numerator < 0n ? -1n : 1n;
+  return sign * ((2n * numerator * sign + denominator) / (2n * denominator));
+}
+
+function formatTotals({ original, numerator, denominator }: ReturnType<typeof exactTotals>) {
   return {
     originalTotals: { USD: formatMinorUnits(original.USD), LBP: formatMinorUnits(original.LBP).replace(/\.?0+$/, "") },
-    convertedTotal: formatMinorUnits(roundedCents),
+    convertedTotal: formatMinorUnits(roundedMinorUnits(numerator, denominator)),
+  };
+}
+
+export function sumPayments(payments: OriginalMoney[]) {
+  return formatTotals(exactTotals(payments));
+}
+
+export function summarizeCashFlow(incoming: OriginalMoney[], outgoing: OriginalMoney[]) {
+  const received = exactTotals(incoming);
+  const spent = exactTotals(outgoing);
+  const numerator = received.numerator * spent.denominator - spent.numerator * received.denominator;
+  const denominator = received.denominator * spent.denominator;
+  return {
+    received: formatTotals(received),
+    spent: formatTotals(spent),
+    netCashFlow: formatMinorUnits(roundedMinorUnits(numerator, denominator)),
   };
 }
