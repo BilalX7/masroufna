@@ -9,7 +9,16 @@ import { requireActiveMembership, writerRoleList } from "./workspace-memberships
 
 const historyPageSize = 25;
 type Cursor = [effectiveDate: string, createdAt: string, id: string];
-type TransactionRow = { type: "expense"; row: ExpenseRow } | { type: "income"; row: IncomeRow };
+type TransactionRow =
+  | { type: "expense"; id: `expense:${string}`; effectiveDate: string; row: ExpenseRow }
+  | { type: "income"; id: `income:${string}`; effectiveDate: string; row: IncomeRow };
+
+type SourceQuery = {
+  type: TransactionType;
+  rows: D1PreparedStatement;
+  months: string;
+  historicalRecorders: string;
+};
 
 function parseCursor(value: string | null): Cursor | null {
   if (value === null) return null;
@@ -26,8 +35,7 @@ function parseCursor(value: string | null): Cursor | null {
 }
 
 function keyOf(transaction: TransactionRow): Cursor {
-  const date = transaction.type === "expense" ? transaction.row.paidOn : transaction.row.receivedOn;
-  return [date, transaction.row.createdAt, `${transaction.type}:${transaction.row.id}`];
+  return [transaction.effectiveDate, transaction.row.createdAt, transaction.id];
 }
 
 function compareKeys(left: Cursor, right: Cursor): number {
@@ -39,19 +47,20 @@ function compareKeys(left: Cursor, right: Cursor): number {
 }
 
 function project(transaction: TransactionRow): Transaction {
+  const { effectiveDate, row: { createdAt, revision } } = transaction;
   if (transaction.type === "expense") {
     const expense = asExpense(transaction.row);
-    const { originalAmount, currency, rate, usdEquivalent, paidOn } = expense.payment;
+    const { originalAmount, currency, rate, usdEquivalent } = expense.payment;
     return {
-      id: `expense:${expense.id}`, type: "expense", effectiveDate: paidOn, createdAt: transaction.row.createdAt, revision: expense.revision,
+      id: transaction.id, type: transaction.type, effectiveDate, createdAt, revision,
       category: expense.category, note: expense.note, recorder: expense.recorder,
       originalAmount, currency, rate, usdEquivalent, voided: expense.voided, source: expense,
     };
   }
   const income = asIncome(transaction.row);
-  const { id, receivedOn, category, note, recorder, originalAmount, currency, rate, usdEquivalent } = income;
+  const { category, note, recorder, originalAmount, currency, rate, usdEquivalent } = income;
   return {
-    id: `income:${id}`, type: "income", effectiveDate: receivedOn, createdAt: transaction.row.createdAt, revision: transaction.row.revision,
+    id: transaction.id, type: transaction.type, effectiveDate, createdAt, revision,
     category, note, recorder, originalAmount, currency, rate, usdEquivalent, voided: null, source: income,
   };
 }
@@ -95,37 +104,38 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
   async function read(workspaceId: string, cursor: Cursor | null, input: Partial<TransactionHistoryFilters>): Promise<TransactionHistoryPage> {
     const filters = validateFilters(input);
     const { type, note } = filters;
-    const includesExpenses = type !== "income";
-    const includesIncome = type !== "expense";
-    const monthQueries: string[] = [];
-    const recorderQueries: string[] = [];
-    const sourceQueries: D1PreparedStatement[] = [];
-    if (includesExpenses) {
-      monthQueries.push(`SELECT DISTINCT substr(p.paid_on, 1, 7) AS month FROM payments p
-        JOIN expenses e ON e.id = p.expense_id WHERE e.household_id = ?`);
-      recorderQueries.push("EXISTS (SELECT 1 FROM expenses e WHERE e.household_id = m.household_id AND e.recorder_id = m.id)");
-      sourceQueries.push(filteredSource(db, workspaceId, filters, "expense"));
+    const sources: SourceQuery[] = [];
+    if (type !== "income") {
+      sources.push({
+        type: "expense", rows: filteredSource(db, workspaceId, filters, "expense"),
+        months: `SELECT DISTINCT substr(p.paid_on, 1, 7) AS month FROM payments p
+          JOIN expenses e ON e.id = p.expense_id WHERE e.household_id = ?`,
+        historicalRecorders: "EXISTS (SELECT 1 FROM expenses e WHERE e.household_id = m.household_id AND e.recorder_id = m.id)",
+      });
     }
-    if (includesIncome) {
-      monthQueries.push("SELECT DISTINCT substr(i.received_on, 1, 7) AS month FROM income i WHERE i.household_id = ?");
-      recorderQueries.push("EXISTS (SELECT 1 FROM income i WHERE i.household_id = m.household_id AND i.recorder_id = m.id)");
-      sourceQueries.push(filteredSource(db, workspaceId, filters, "income"));
+    if (type !== "expense") {
+      sources.push({
+        type: "income", rows: filteredSource(db, workspaceId, filters, "income"),
+        months: "SELECT DISTINCT substr(i.received_on, 1, 7) AS month FROM income i WHERE i.household_id = ?",
+        historicalRecorders: "EXISTS (SELECT 1 FROM income i WHERE i.household_id = m.household_id AND i.recorder_id = m.id)",
+      });
     }
     const [months, recorders, ...sourceResults] = await db.batch([
-      db.prepare(`${monthQueries.join(" UNION ")} ORDER BY month DESC`).bind(...monthQueries.map(() => workspaceId)),
+      db.prepare(`${sources.map(source => source.months).join(" UNION ")} ORDER BY month DESC`).bind(...sources.map(() => workspaceId)),
       db.prepare(`SELECT m.id, m.name, m.name_ar AS nameAr FROM household_members m
         WHERE m.household_id = ? AND ((m.active = 1 AND m.workspace_role IN (${writerRoleList}))
-          OR ${recorderQueries.join(" OR ")}) ORDER BY m.id`).bind(workspaceId),
-      ...sourceQueries,
+          OR ${sources.map(source => source.historicalRecorders).join(" OR ")}) ORDER BY m.id`).bind(workspaceId),
+      ...sources.map(source => source.rows),
     ]);
 
     // Unicode Note matching is shared by paging and totals, including legacy records.
     const matchesNote = (row: { note: string | null }) => !note || row.note?.toLowerCase().includes(note);
-    const expenses = includesExpenses ? (sourceResults[0].results as ExpenseRow[]).filter(matchesNote) : [];
-    const income = includesIncome ? (sourceResults[includesExpenses ? 1 : 0].results as IncomeRow[]).filter(matchesNote) : [];
+    const rowsByType = new Map(sources.map((source, index) => [source.type, sourceResults[index].results] as const));
+    const expenses = ((rowsByType.get("expense") ?? []) as ExpenseRow[]).filter(matchesNote);
+    const income = ((rowsByType.get("income") ?? []) as IncomeRow[]).filter(matchesNote);
     const matches: TransactionRow[] = [
-      ...expenses.map(row => ({ type: "expense" as const, row })),
-      ...income.map(row => ({ type: "income" as const, row })),
+      ...expenses.map((row): TransactionRow => ({ type: "expense", id: `expense:${row.id}`, effectiveDate: row.paidOn, row })),
+      ...income.map((row): TransactionRow => ({ type: "income", id: `income:${row.id}`, effectiveDate: row.receivedOn, row })),
     ];
     matches.sort((left, right) => compareKeys(keyOf(left), keyOf(right)));
     const firstOlder = cursor ? matches.findIndex(row => compareKeys(keyOf(row), cursor) > 0) : 0;
