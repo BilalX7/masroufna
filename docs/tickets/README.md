@@ -33,3 +33,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [02 — Share the Transaction history and calculation contract](transaction-ledgers/02-share-transaction-history-contract.md)
 - [03 — Review and filter the full Income history](transaction-ledgers/03-review-filtered-income-history.md)
 - [04 — Open the correct transaction form from the global plus](transaction-ledgers/04-context-aware-add-action.md)
+- [05 — Review All Transactions alongside Income and Expenses](transaction-ledgers/05-review-all-transactions.md)
