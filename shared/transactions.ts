@@ -38,6 +38,8 @@ export type TransactionHistoryFilters = ExpenseHistoryFilters & {
   type: string;
 };
 
+export type IncomeHistoryFilters = Omit<ExpenseHistoryFilters, "status">;
+
 type ConvertedTotals = {
   convertedTotal: string;
   originalTotals: Record<Currency, string>;

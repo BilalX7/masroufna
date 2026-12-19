@@ -23,7 +23,10 @@ export const copy = {
     deleteIncomeEffect: "The income entry and its correction history will be permanently deleted.",
     deleteIncomeConflict: "This income entry changed. Refresh it and review the current details before deleting.",
     incomeConflict: "This income entry changed while you were editing. Refresh it before trying again.",
-    incomeDate: "Income date", incomeAmount: "Amount received", incomeEmpty: "No income recorded for this month.",
+    incomeDate: "Income date", incomeAmount: "Amount received", incomeEmpty: "No income has been recorded yet.",
+    incomeMonth: "Income month", incomeHistorySubtitle: "All household income in one place.",
+    incomeNoMatches: "No income matches these filters.", incomeHistoryTotal: "Total received", receivedByCurrency: "Received in each currency",
+    incomeEndOfHistory: "All income loaded.", editIncomeAction: "Edit income",
     incomeRate: "Income rate (LBP per USD)",
     incomeNotFound: "This income entry could not be found.", viewDetails: "View details",
     members: "Members", currentMembers: "Current members", pendingInvitations: "Pending invitations",
@@ -38,7 +41,7 @@ export const copy = {
     removeMember: "Remove access", removingMember: "Removing access…", memberRemoved: "Access removed.",
     confirmRemoveMember: "Remove this member’s access?",
     removeMemberEffect: "This person will lose access to the Workspace. Their past Expenses and attribution will stay.",
-    historyEmpty: "No expenses have been recorded yet.", loadMoreExpenses: "Load more", endOfHistory: "All expenses loaded.",
+    historyEmpty: "No expenses have been recorded yet.", loadMore: "Load more", endOfHistory: "All expenses loaded.",
     historySubtitle: "Every household payment in one place.", historySearch: "Search saved notes…",
     historyAllCategories: "All categories", historyAllMonths: "All months", historyAllRecorders: "All recorders", historyAllStatuses: "All statuses",
     historyNoMatches: "No expenses match these filters.", historyClearFilters: "Clear filters", historyTotal: "Total spent",
@@ -92,7 +95,10 @@ export const copy = {
     deleteIncomeEffect: "رح ينحذف هيدا الدخل وسجلّ التصحيحات نهائيًا.",
     deleteIncomeConflict: "تعدّل هيدا الدخل. حدّثه وراجع التفاصيل الجديدة قبل الحذف.",
     incomeConflict: "تعدّل هيدا الدخل خلال التصحيح. حدّثه قبل ما تحاول من جديد.",
-    incomeDate: "تاريخ الاستلام", incomeAmount: "المبلغ المستلَم", incomeEmpty: "ما في دخل مسجّل لهالشهر.",
+    incomeDate: "تاريخ الاستلام", incomeAmount: "المبلغ المستلَم", incomeEmpty: "ما في دخل مسجّل بعد.",
+    incomeMonth: "شهر الاستلام", incomeHistorySubtitle: "كل دخل استلمه البيت، بسجلّ واحد",
+    incomeNoMatches: "ما في دخل بيطابق هالفلاتر.", incomeHistoryTotal: "إجمالي الدخل", receivedByCurrency: "المستلَم بكل عملة",
+    incomeEndOfHistory: "تمّ عرض كلّ الدخل.", editIncomeAction: "تعديل الدخل",
     incomeRate: "سعر صرف الدخل (ليرة لكل دولار)",
     incomeNotFound: "تعذّر العثور على هيدا الدخل.", viewDetails: "عرض التفاصيل",
     members: "الأعضاء", currentMembers: "الأعضاء الحاليّون", pendingInvitations: "الدعوات المعلّقة",
@@ -107,7 +113,7 @@ export const copy = {
     removeMember: "إلغاء الوصول", removingMember: "جاري إلغاء الوصول…", memberRemoved: "تمّ إلغاء الوصول.",
     confirmRemoveMember: "تلغي وصول هالعضو؟",
     removeMemberEffect: "رح يفقد هالشخص الوصول لمساحة العمل. مصاريفه السابقة رح تضلّ محفوظة باسمه.",
-    historyEmpty: "ما في مصاريف مسجّلة بعد.", loadMoreExpenses: "عرض المزيد", endOfHistory: "تمّ عرض كلّ المصاريف.",
+    historyEmpty: "ما في مصاريف مسجّلة بعد.", loadMore: "عرض المزيد", endOfHistory: "تمّ عرض كلّ المصاريف.",
     historySubtitle: "كل دفعة دفعها البيت، بسجلّ واحد", historySearch: "ابحث في الملاحظات…",
     historyAllCategories: "كل الفئات", historyAllMonths: "كل الأشهر", historyAllRecorders: "كل المسجّلين", historyAllStatuses: "كل الحالات",
     historyNoMatches: "ما في مصاريف بتطابق هالفلاتر.", historyClearFilters: "امسح الفلاتر", historyTotal: "المجموع",
@@ -191,8 +197,12 @@ export const displayLocale = (lang: Language) => `${lang}-LB-u-nu-latn`;
 export const numberText = (value: string, options: Intl.NumberFormatOptions = {}) =>
   new Intl.NumberFormat(displayLocale("en"), { maximumFractionDigits: 2, ...options, numberingSystem: "latn" }).format(value as `${number}`);
 
-export function historyResultCount(count: number, lang: Language) {
+export function historyResultCount(count: number, lang: Language, type: "expense" | "income" = "expense") {
   const number = numberText(String(count));
+  if (type === "income") {
+    if (lang === "ar") return `${number} ${count % 100 >= 3 && count % 100 <= 10 ? "سجلات دخل" : "سجل دخل"}`;
+    return `${number} ${count === 1 ? "income entry" : "income entries"}`;
+  }
   if (lang === "ar") return `${number} ${count % 100 >= 3 && count % 100 <= 10 ? "مصاريف" : "مصروف"}`;
   return `${number} ${count === 1 ? "expense" : "expenses"}`;
 }

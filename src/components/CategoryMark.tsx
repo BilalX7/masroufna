@@ -36,6 +36,10 @@ const categoryAppearance: Record<DisplayCategory, { icon: LucideIcon; color: str
   "income-uncategorized": { icon: Wallet, color: "var(--cat-14)" },
 };
 
+export function categoryName(category: DisplayCategory, lang: Language) {
+  return categoryLabels[category][lang];
+}
+
 export function CategoryIcon({ category, className }: { category: DisplayCategory; className?: string }) {
   const { icon: Icon, color } = categoryAppearance[category];
   return <span className={cn("expense-category-icon size-6 shrink-0 rounded-lg", className)} style={{ color }} aria-hidden="true">
@@ -48,6 +52,6 @@ export function CategoryChip({ category, lang }: { category: DisplayCategory; la
   return <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
     style={{ backgroundColor: `color-mix(in oklab, ${color} 14%, transparent)`, color: `color-mix(in oklab, ${color} 70%, var(--foreground))` }}>
     <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-    {categoryLabels[category][lang]}
+    {categoryName(category, lang)}
   </span>;
 }

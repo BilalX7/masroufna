@@ -1,5 +1,6 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
 import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { transactionsPath, type TransactionHistoryFilters, type TransactionHistoryPage } from "../shared/transactions.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
@@ -16,7 +17,8 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const headers = new Headers({ Accept: "application/json", "X-Requested-With": "XMLHttpRequest" });
   if (body !== undefined) headers.set("Content-Type", binary ? body.type : "application/json");
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
-  const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`);
+  const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
+    path === transactionsPath || path.startsWith(`${transactionsPath}?`);
   if (response.status === 401) {
     if (!signal?.aborted && !import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
     if (!signal?.aborted && import.meta.env.DEV && workspaceRecordRequest) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
@@ -46,6 +48,12 @@ export const api = {
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),
   withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   incomeMonth: (month: string, signal: AbortSignal) => request<Income[]>(`${incomePath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
+  transactionHistory: (after: string | null, filters: Partial<TransactionHistoryFilters>, signal: AbortSignal) => {
+    const params = new URLSearchParams();
+    for (const [field, value] of Object.entries(filters)) if (value?.trim()) params.set(field, value);
+    if (after) params.set("after", after);
+    return request<TransactionHistoryPage>(`${transactionsPath}?${params}`, undefined, undefined, signal);
+  },
   incomeDetails: (id: string, signal: AbortSignal) => request<IncomeDetails>(`${incomePath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
   recordIncome: (input: IncomeInput) => request<Income>(incomePath, input),
   correctIncome: (id: string, input: IncomeCorrectionInput) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),

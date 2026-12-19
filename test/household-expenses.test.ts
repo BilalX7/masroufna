@@ -516,6 +516,53 @@ test("Transaction history immediately reflects source Corrections and Deletes", 
   assert.equal(empty.summary.netCashFlow, "0.00");
 });
 
+test("Income-only history returns all receipt months, legacy categories and totals across unloaded rows", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-01T10:00:00Z") });
+  const note = "Income ledger ü";
+  const common = { category: "income-salary", amount: "1", currency: "USD", receivedOn: "2026-11-30", note };
+  for (let index = 0; index < 25; index++) {
+    assert.equal((await request("income", { member: "mom", method: "POST", body: common })).status, 201);
+  }
+  const freelanceResponse = await request("income", { member: "dad", method: "POST", body: {
+    category: "income-freelance", amount: "900000", currency: "LBP", rate: "90000", receivedOn: "2026-10-31", note,
+  } });
+  assert.equal(freelanceResponse.status, 201);
+  const freelance = await freelanceResponse.json() as Income;
+  const legacyId = crypto.randomUUID();
+  await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at)
+    VALUES (?, 'demo-household', 'dad', '5', 'USD', '2026-09-30', ?, ?)`).bind(legacyId, note, "2026-12-01T10:00:00.000Z").run();
+  await householdExpenses(db, "local-mom").record({ category: "other", amount: "100", currency: "USD", paidOn: "2026-11-30", payerId: "mom", note });
+  const history = async (extra: Record<string, string> = {}) => {
+    const params = new URLSearchParams({ type: "income", note: "  INCOME LEDGER Ü  ", ...extra });
+    const response = await request(`transactions?${params}`, { member: "viewer" });
+    assert.equal(response.status, 200);
+    return await response.json() as TransactionHistoryPage;
+  };
+  const first = await history();
+  assert.equal(first.transactions.length, 25);
+  assert.deepEqual(first.summary, {
+    matchCount: 27,
+    received: { convertedTotal: "40.00", originalTotals: { USD: "30.00", LBP: "900000" } },
+    spent: { convertedTotal: "0.00", originalTotals: { USD: "0.00", LBP: "0" } },
+    netCashFlow: "40.00",
+  });
+  assert.deepEqual(first.months, ["2026-11", "2026-10", "2026-09"]);
+  assert.ok(first.nextCursor);
+  const older = await history({ after: first.nextCursor });
+  assert.deepEqual(older.transactions.map(entry => entry.id), [`income:${freelance.id}`, `income:${legacyId}`]);
+  assert.deepEqual(older.summary, first.summary);
+  assert.equal(older.nextCursor, null);
+  const filtered = await history({ category: "income-freelance", month: "2026-10", recorder: "dad" });
+  assert.deepEqual(filtered.transactions.map(entry => entry.source.id), [freelance.id]);
+  assert.deepEqual(filtered.summary.received, { convertedTotal: "10.00", originalTotals: { USD: "0.00", LBP: "900000" } });
+  const legacy = await history({ category: "income-uncategorized" });
+  assert.deepEqual(legacy.transactions.map(entry => entry.source.id), [legacyId]);
+  assert.equal(legacy.summary.received.convertedTotal, "5.00");
+  assert.equal((await history({ category: "income-investment" })).summary.matchCount, 0);
+});
+
 test("private Expense history pages across months, including Paid and Voided Expenses", async t => {
   const db = await testHousehold(t);
   const mom = householdExpenses(db, "local-mom");

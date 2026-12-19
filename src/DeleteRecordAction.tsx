@@ -19,20 +19,23 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [reviewed, setReviewed] = useState<{ summary: ReactNode; note: string | null; confirm: () => Promise<unknown> } | null>(null);
   const stale = error === "conflict" || error === "not-found";
+  const reviewedNote = reviewed ? reviewed.note : note;
 
   function open() {
     setError(null);
+    setReviewed({ summary, note, confirm: onConfirm });
     dialog.current?.showModal();
   }
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || stale) return;
+    if (busy || stale || !reviewed) return;
     setBusy(true);
     setError(null);
     try {
-      await onConfirm();
+      await reviewed.confirm();
       dialog.current?.close();
       onDeleted();
     } catch (failure) {
@@ -53,16 +56,16 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-effect`}
       onCancel={event => { if (busy) event.preventDefault(); }}
-      onClose={() => { if (stale) onRefresh(); }}
+      onClose={() => { setReviewed(null); if (stale) onRefresh(); }}
       className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border border-border bg-background p-5 text-foreground shadow-xl backdrop:bg-foreground/80 sm:p-6"
     >
       <h2 id={`${id}-title`} className="text-center text-xl font-semibold sm:text-start">{labels.title}</h2>
       <p id={`${id}-effect`} className="mt-2 text-center text-sm text-muted-foreground sm:text-start">{labels.effect}</p>
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl bg-muted px-3 py-2">
-        {summary}
+        {reviewed?.summary ?? summary}
       </div>
       <form className="mt-4 grid gap-4" noValidate onSubmit={confirm}>
-        {note && <p dir="auto" className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{note}</p>}
+        {reviewedNote && <p dir="auto" className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{reviewedNote}</p>}
         {error != null && <p role="alert" className="text-sm text-destructive">
           {error === "conflict" ? labels.conflict : error === "not-found" && labels.notFound ? labels.notFound : errorMessage(error, lang)}
         </p>}

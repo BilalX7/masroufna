@@ -1,0 +1,25 @@
+import type { Language } from "../shared/expenses.ts";
+import { incomeCategoryLabels, type Income } from "../shared/income.ts";
+import { api } from "./api.ts";
+import { Amount } from "./components/Amount.tsx";
+import { copy } from "./copy.ts";
+import { DeleteRecordAction } from "./DeleteRecordAction.tsx";
+import { HistoryDate } from "./HistoryLedger.tsx";
+
+export function DeleteIncomeAction({ income, revision, lang, iconOnly = false, onDeleted, onRefresh }: {
+  income: Income; revision: number; lang: Language; iconOnly?: boolean; onDeleted: () => void; onRefresh: () => void;
+}) {
+  const t = copy[lang];
+  return <DeleteRecordAction lang={lang} iconOnly={iconOnly}
+    labels={{ action: t.deleteIncome, title: t.deleteIncomeConfirm, effect: t.deleteIncomeEffect,
+      conflict: t.deleteIncomeConflict, notFound: t.incomeNotFound, refresh: t.refreshIncome }}
+    summary={<>
+      <div>
+        <p className="font-semibold">{incomeCategoryLabels[income.category][lang]}</p>
+        <span className="text-sm text-muted-foreground"><HistoryDate value={income.receivedOn} lang={lang} /></span>
+      </div>
+      <Amount value={income.originalAmount} currency={income.currency} minimumFractionDigits={income.currency === "USD" ? 2 : 0} className="money font-semibold" />
+    </>}
+    note={income.note} onConfirm={() => api.deleteIncome(income.id, revision)}
+    onDeleted={onDeleted} onRefresh={onRefresh} />;
+}

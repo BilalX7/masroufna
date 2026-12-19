@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { numberText, readableDate, readableDateTime } from "../src/copy.ts";
+import { historyResultCount, numberText, readableDate, readableDateTime } from "../src/copy.ts";
 
 test("Arabic expense amounts and dates display English digits without changing the date language", () => {
   assert.equal(numberText("90000"), "90,000");
@@ -15,4 +15,12 @@ test("Arabic expense amounts and dates display English digits without changing t
   }
   assert.match(date, /12/);
   assert.match(dateTime, /:05/);
+});
+
+test("Income ledger counts use Income terminology and English digits in both languages", () => {
+  assert.equal(historyResultCount(1, "en", "income"), "1 income entry");
+  assert.equal(historyResultCount(27, "en", "income"), "27 income entries");
+  assert.equal(historyResultCount(27, "ar", "income"), "27 سجل دخل");
+  assert.equal(historyResultCount(3, "ar", "income"), "3 سجلات دخل");
+  assert.equal(historyResultCount(27, "en"), "27 expenses");
 });
