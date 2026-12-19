@@ -30,3 +30,4 @@ Ticket numbers follow the issue tracker within each feature.
 ## Transaction Ledgers
 
 - [01 — Categorize Income and show its USD equivalent](transaction-ledgers/01-categorize-income-and-show-conversion.md)
+- [02 — Share the Transaction history and calculation contract](transaction-ledgers/02-share-transaction-history-contract.md)
