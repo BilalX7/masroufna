@@ -8,16 +8,17 @@ import type { HistoryOptions } from "./useHistory.ts";
 
 type Selection = { value: string; label: string };
 
-function Filter({ label, all, value, options, onChange }: {
-  label: string; all: string; value: string; options: Selection[]; onChange: (value: string) => void;
+function Filter({ label, all, value, options, onChange, monthLanguage }: {
+  label: string; all: string; value: string; options: Selection[]; onChange: (value: string) => void; monthLanguage?: Language;
 }) {
   return <div className="relative min-w-0">
     <Select aria-label={label} value={value} onChange={event => onChange(event.target.value)}
-      className="history-filter-control appearance-none pe-9">
-      <option value="">{all}</option>
-      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      dir={monthLanguage && value ? "ltr" : undefined}
+      className={`history-filter-control appearance-none ${monthLanguage && value ? monthLanguage === "ar" ? "money ps-9 pe-3 text-end" : "money pe-9" : "pe-9"}`}>
+      <option value="" dir={monthLanguage === "ar" ? "rtl" : undefined}>{all}</option>
+      {options.map(option => <option key={option.value} value={option.value} dir={monthLanguage ? "ltr" : undefined}>{option.label}</option>)}
     </Select>
-    <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+    <ChevronDown strokeWidth={1.8} className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
   </div>;
 }
 
@@ -31,15 +32,15 @@ export function HistoryFilters(props: FilterProps) {
   const t = copy[lang];
   const months = [...new Set([...(filters.month ? [filters.month] : []), ...options.months])].sort().reverse();
   const labels = type === "expense" ? categories : incomeCategoryLabels;
-  return <div className={`history-card grid gap-2 p-3 sm:grid-cols-2 ${type === "expense" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+  return <div className={`history-card grid min-w-0 grid-cols-1 gap-2 p-3 sm:grid-cols-2 ${type === "expense" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
     <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
-      <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+      <Search strokeWidth={1.8} className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       <Input type="search" aria-label={t.historySearch} placeholder={t.historySearch} value={filters.note}
         maxLength={type === "expense" ? expenseNoteMaxLength : incomeNoteMaxLength} onChange={event => onChange("note", event.target.value)} className="history-filter-control ps-9" />
     </div>
     <Filter label={t.category} all={t.historyAllCategories} value={filters.category} onChange={value => onChange("category", value)}
       options={Object.entries(labels).map(([value, names]) => ({ value, label: names[lang] }))} />
-    <Filter label={type === "expense" ? t.month : t.incomeMonth} all={t.historyAllMonths} value={filters.month} onChange={value => onChange("month", value)}
+    <Filter label={type === "expense" ? t.month : t.incomeMonth} all={t.historyAllMonths} value={filters.month} monthLanguage={lang} onChange={value => onChange("month", value)}
       options={months.map(value => ({ value, label: readableDate(value, lang, true) }))} />
     <Filter label={t.recorder} all={t.historyAllRecorders} value={filters.recorder} onChange={value => onChange("recorder", value)}
       options={options.recorders.map(person => ({ value: person.id, label: parentName(person, lang) }))} />

@@ -18,7 +18,7 @@ export function DeleteIncomeAction({ income, revision, lang, iconOnly = false, o
         <p className="font-semibold">{incomeCategoryLabels[income.category][lang]}</p>
         <span className="text-sm text-muted-foreground"><HistoryDate value={income.receivedOn} lang={lang} /></span>
       </div>
-      <Amount value={income.originalAmount} currency={income.currency} minimumFractionDigits={income.currency === "USD" ? 2 : 0} className="money font-semibold" />
+      <Amount value={income.originalAmount} currency={income.currency} minimumFractionDigits={income.currency === "USD" ? 2 : 0} className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />
     </>}
     note={income.note} onConfirm={() => api.deleteIncome(income.id, revision)}
     onDeleted={onDeleted} onRefresh={onRefresh} />;

@@ -36,6 +36,13 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   return data as T;
 }
 
+function historyParams(after: string | null, filters: Record<string, string | undefined>) {
+  const params = new URLSearchParams();
+  for (const [field, value] of Object.entries(filters)) if (value?.trim()) params.set(field, value);
+  if (after) params.set("after", after);
+  return params;
+}
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
@@ -49,9 +56,7 @@ export const api = {
   withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   incomeMonth: (month: string, signal: AbortSignal) => request<Income[]>(`${incomePath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   transactionHistory: (after: string | null, filters: Partial<TransactionHistoryFilters>, signal: AbortSignal) => {
-    const params = new URLSearchParams();
-    for (const [field, value] of Object.entries(filters)) if (value?.trim()) params.set(field, value);
-    if (after) params.set("after", after);
+    const params = historyParams(after, filters);
     return request<TransactionHistoryPage>(`${transactionsPath}?${params}`, undefined, undefined, signal);
   },
   incomeDetails: (id: string, signal: AbortSignal) => request<IncomeDetails>(`${incomePath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
@@ -64,8 +69,7 @@ export const api = {
   deleteExpense: (id: string, revision: number) => request<{ deleted: true }>(`/api/expenses/${encodeURIComponent(id)}`, { revision }, "DELETE"),
   reviewMonth: (month: string) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {
-    const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value.trim()));
-    if (after) params.set("after", after);
+    const params = historyParams(after, filters);
     return request<ExpenseHistoryPage>(`/api/expenses/history?${params}`, undefined, undefined, signal);
   },
   transcribeExpense: (clip: Blob, signal: AbortSignal) => request<{ transcript: string }>("/api/expenses/transcription", clip, "POST", signal),

@@ -46,7 +46,7 @@ function ReadError({ error, retry, lang }: { error: unknown; retry: () => void; 
 }
 
 function IncomeAmount({ entry, className }: { entry: Income; className?: string }) {
-  return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={entry.currency === "USD" ? 2 : 0} className={cn("money", className)} />;
+  return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={entry.currency === "USD" ? 2 : 0} className={cn("money whitespace-normal [overflow-wrap:anywhere]", className)} />;
 }
 
 function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved, onDeleted, onRefreshHistory }: {
@@ -84,7 +84,7 @@ function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved
           <h1 id="income-details-title" className="text-3xl font-bold">{t.incomeDetails}</h1>
           {canManage && <div className="flex flex-wrap gap-2">
             <Button variant="outline" className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" onClick={() => setMode("detail-edit")}>
-              <Pencil size={17} aria-hidden />{t.correctIncome}
+              <Pencil size={17} strokeWidth={1.8} aria-hidden />{t.correctIncome}
             </Button>
             <DeleteIncomeAction income={entry} revision={entry.revision} lang={lang} onDeleted={onDeleted} onRefresh={refresh} />
           </div>}
@@ -95,7 +95,7 @@ function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved
             <dd className="mt-1"><IncomeAmount entry={entry} className="text-xl font-bold sm:text-3xl" /></dd>
             {entry.currency === "LBP" && <>
               <dt className="mt-3 text-sm text-muted-foreground">{t.usdEquivalent}</dt>
-              <dd className="mt-1"><Amount value={entry.usdEquivalent} currency="USD" minimumFractionDigits={2} className="money text-lg font-bold" /></dd>
+              <dd className="mt-1"><Amount value={entry.usdEquivalent} currency="USD" minimumFractionDigits={2} className="money whitespace-normal text-lg font-bold [overflow-wrap:anywhere]" /></dd>
             </>}
           </div>
           <div className="flex justify-between gap-3 border-b border-border py-3">

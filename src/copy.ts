@@ -197,14 +197,17 @@ export const displayLocale = (lang: Language) => `${lang}-LB-u-nu-latn`;
 export const numberText = (value: string, options: Intl.NumberFormatOptions = {}) =>
   new Intl.NumberFormat(displayLocale("en"), { maximumFractionDigits: 2, ...options, numberingSystem: "latn" }).format(value as `${number}`);
 
-export function historyResultCount(count: number, lang: Language, type: "expense" | "income" = "expense") {
-  const number = numberText(String(count));
+export function historyResultLabel(count: number, lang: Language, type: "expense" | "income") {
   if (type === "income") {
-    if (lang === "ar") return `${number} ${count % 100 >= 3 && count % 100 <= 10 ? "سجلات دخل" : "سجل دخل"}`;
-    return `${number} ${count === 1 ? "income entry" : "income entries"}`;
+    if (lang === "ar") return count % 100 >= 3 && count % 100 <= 10 ? "سجلات دخل" : "سجل دخل";
+    return count === 1 ? "income entry" : "income entries";
   }
-  if (lang === "ar") return `${number} ${count % 100 >= 3 && count % 100 <= 10 ? "مصاريف" : "مصروف"}`;
-  return `${number} ${count === 1 ? "expense" : "expenses"}`;
+  if (lang === "ar") return count % 100 >= 3 && count % 100 <= 10 ? "مصاريف" : "مصروف";
+  return count === 1 ? "expense" : "expenses";
+}
+
+export function historyResultCount(count: number, lang: Language, type: "expense" | "income" = "expense") {
+  return `${numberText(String(count))} ${historyResultLabel(count, lang, type)}`;
 }
 
 export { dateToday } from "../shared/calendar.ts";

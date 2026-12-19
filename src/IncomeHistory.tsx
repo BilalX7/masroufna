@@ -26,20 +26,20 @@ export function IncomeHistory({ lang, version, canManage, onOpen, onEdit, onAdd 
 }) {
   const t = copy[lang];
   const history = useHistory(loadIncomeHistory, emptyFilters, version);
-  return <section aria-labelledby="income-title" className="grid gap-5 sm:gap-6">
+  return <section aria-labelledby="income-title" className="grid min-w-0 grid-cols-1 gap-5 sm:gap-6">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 id="income-title" className="text-3xl font-bold tracking-tight sm:text-4xl">{t.income}</h1>
         <p className="mt-1 text-muted-foreground">{t.incomeHistorySubtitle}</p>
       </div>
-      {canManage && <Button className="rounded-full" aria-haspopup="dialog" onClick={onAdd}><Plus size={18} aria-hidden />{t.addIncome}</Button>}
+      {canManage && <Button className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" onClick={onAdd}><Plus size={18} strokeWidth={1.8} aria-hidden />{t.addIncome}</Button>}
     </header>
     <HistoryFilters type="income" lang={lang} filters={history.filters} options={history.options} onChange={history.changeFilter} />
     <HistoryResults history={history} lang={lang} type="income" renderRows={rows =>
       <HistoryRows rows={rows} lang={lang} type="income" onOpen={row => onOpen(row.source.id)}
         renderActions={canManage ? row => <>
-          <Button variant="ghost" className="size-11 p-0" aria-label={t.editIncomeAction} title={t.editIncomeAction} aria-haspopup="dialog"
-            onClick={() => onEdit(row.source.id)}><Pencil size={17} aria-hidden /></Button>
+          <Button variant="ghost" className="size-11 p-0 motion-safe:transition-transform motion-safe:active:scale-95" aria-label={t.editIncomeAction} title={t.editIncomeAction} aria-haspopup="dialog"
+            onClick={() => onEdit(row.source.id)}><Pencil size={17} strokeWidth={1.8} aria-hidden /></Button>
           <DeleteIncomeAction income={row.source} revision={row.revision} lang={lang} iconOnly onDeleted={history.loadPage} onRefresh={history.loadPage} />
         </> : undefined} />}
     />
