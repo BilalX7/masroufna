@@ -43,7 +43,7 @@ export function TransactionsScreen({ lang, tab, version, canManage, onTabChange,
   return <section aria-labelledby="transactions-title" className="grid min-w-0 grid-cols-1 gap-5 sm:gap-6">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 id="transactions-title" className="text-3xl font-bold tracking-tight sm:text-4xl">{t.transactions}</h1>
+        <h1 id="transactions-title" className="text-3xl font-bold sm:text-4xl">{t.transactions}</h1>
         <p className="mt-1 text-muted-foreground">{t.transactionsSubtitle}</p>
       </div>
       {tab === "income" && canManage && <Button className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" onClick={onAddIncome}><Plus size={18} strokeWidth={1.8} aria-hidden />{t.addIncome}</Button>}

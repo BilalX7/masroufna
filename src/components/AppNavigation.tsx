@@ -10,7 +10,7 @@ export type Destination = "month" | TransactionTab | "members";
 export type AddTarget = TransactionType | "choose";
 
 export function isTransactionTab(destination: Destination): destination is TransactionTab {
-  return destination === "transactions" || destination === "history" || destination === "income";
+  return transactionTabs.some(tab => tab === destination);
 }
 
 function NavigationItem({ label, icon: Icon, current, onClick }: {

@@ -107,7 +107,7 @@ button, input, select { font: inherit; }
   background: var(--navigation-surface);
 }
 .app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-.app-navigation[data-show-members="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto minmax(0, 1fr); }
+.app-navigation[data-show-members="true"] { grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr) auto minmax(0, 2fr); }
 .app-navigation-item {
   display: flex;
   flex-direction: column;
@@ -117,7 +117,7 @@ button, input, select { font: inherit; }
   padding: .4rem .125rem;
   border-radius: .75rem;
   color: var(--muted-foreground);
-  font-size: .75rem;
+  font-size: .6875rem;
   font-weight: 600;
 }
 .app-navigation-item:hover, .app-navigation-item[aria-current="page"] {
@@ -143,8 +143,8 @@ button, input, select { font: inherit; }
 }
 :root[lang="ar"] :is(.history-page, .income-page, .transactions-page, .members-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
 :is(.history-page, .expense-dialog) .numerals, :is(.income-page, .transactions-page, .members-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
-:is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: -0.015em; }
-:root[lang="ar"] :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: 0; }
+:is(.members-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: -0.015em; }
+:root[lang="ar"] :is(.members-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: 0; }
 :is(.history-page, .income-page, .transactions-page) {
   --history-paid: oklch(0.42 0.07 150);
   --history-paid-surface: oklch(0.94 0.03 150);

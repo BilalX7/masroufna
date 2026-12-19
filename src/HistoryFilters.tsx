@@ -34,21 +34,35 @@ export function HistoryFilters(props: FilterProps) {
   const { lang, filters, options, onChange, type } = props;
   const t = copy[lang];
   const months = [...new Set([...(filters.month ? [filters.month] : []), ...options.months])].sort().reverse();
-  const labels = type === "expense" ? categories : incomeCategoryLabels;
   const categoryOptions = (catalog: Record<string, Record<Language, string>>, context?: string) => Object.entries(catalog).map(([value, names]) => ({ value, label: context ? `${names[lang]} · ${context}` : names[lang] }));
-  return <div className={`history-card grid min-w-0 grid-cols-1 gap-2 p-3 sm:grid-cols-2 ${type === "income" ? "lg:grid-cols-4" : "lg:grid-cols-5"}`}>
+  const view = {
+    expense: {
+      categories: categoryOptions(categories), groups: undefined, month: t.month,
+      noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-5", status: { value: "paid", label: t.paidStatus },
+    },
+    income: {
+      categories: categoryOptions(incomeCategoryLabels), groups: undefined, month: t.incomeMonth,
+      noteLimit: incomeNoteMaxLength, columns: "lg:grid-cols-4", status: null,
+    },
+    all: {
+      categories: undefined,
+      groups: [{ label: t.income, options: categoryOptions(incomeCategoryLabels, t.income) }, { label: t.expenses, options: categoryOptions(categories, t.expense) }],
+      month: t.transactionMonth, noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-5", status: { value: "active", label: t.activeStatus },
+    },
+  }[type];
+  return <div className={`history-card grid min-w-0 grid-cols-1 gap-2 p-3 sm:grid-cols-2 ${view.columns}`}>
     <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
       <Search strokeWidth={1.8} className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       <Input type="search" aria-label={t.historySearch} placeholder={t.historySearch} value={filters.note}
-        maxLength={type === "income" ? incomeNoteMaxLength : expenseNoteMaxLength} onChange={event => onChange("note", event.target.value)} className="history-filter-control ps-9" />
+        maxLength={view.noteLimit} onChange={event => onChange("note", event.target.value)} className="history-filter-control ps-9" />
     </div>
     <Filter label={t.category} all={t.historyAllCategories} value={filters.category} onChange={value => onChange("category", value)}
-      options={type === "all" ? undefined : categoryOptions(labels)} groups={type === "all" ? [{ label: t.income, options: categoryOptions(incomeCategoryLabels, t.income) }, { label: t.expenses, options: categoryOptions(categories, t.expense) }] : undefined} />
-    <Filter label={type === "all" ? t.transactionMonth : type === "expense" ? t.month : t.incomeMonth} all={t.historyAllMonths} value={filters.month} monthLanguage={lang} onChange={value => onChange("month", value)}
+      options={view.categories} groups={view.groups} />
+    <Filter label={view.month} all={t.historyAllMonths} value={filters.month} monthLanguage={lang} onChange={value => onChange("month", value)}
       options={months.map(value => ({ value, label: readableDate(value, lang, true) }))} />
     <Filter label={t.recorder} all={t.historyAllRecorders} value={filters.recorder} onChange={value => onChange("recorder", value)}
       options={options.recorders.map(person => ({ value: person.id, label: parentName(person, lang) }))} />
-    {props.type !== "income" && <Filter label={t.expenseStatus} all={t.historyAllStatuses} value={props.filters.status} onChange={value => props.onChange("status", value)}
-      options={[props.type === "all" ? { value: "active", label: t.activeStatus } : { value: "paid", label: t.paidStatus }, { value: "voided", label: t.voidedStatus }]} />}
+    {props.type !== "income" && view.status && <Filter label={t.expenseStatus} all={t.historyAllStatuses} value={props.filters.status} onChange={value => props.onChange("status", value)}
+      options={[view.status, { value: "voided", label: t.voidedStatus }]} />}
   </div>;
 }
