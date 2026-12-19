@@ -266,6 +266,9 @@ export function App() {
     setScreen({ type });
   };
   const invalidateHistory = () => setHistoryVersion(version => version + 1);
+  function reviewCurrentIncome() {
+    setScreen(current => current.type === "edit" && current.transaction === "income" ? { ...current, type: "detail" } : current);
+  }
   const openTransaction = (transaction: TransactionType, id: string, backTo: Destination, type: "detail" | "edit" = "detail") => {
     setScreen({ type, transaction, id, backTo, version: 0 });
   };
@@ -360,7 +363,7 @@ export function App() {
         {destination === "members" && showMembers && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
-          onRefreshHistory={invalidateHistory} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
+          onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
         {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => {
             if (screen.backTo === "history") {

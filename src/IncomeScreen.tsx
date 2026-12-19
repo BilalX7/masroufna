@@ -47,9 +47,9 @@ function IncomeAmount({ entry, className }: { entry: Income; className?: string 
   return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={entry.currency === "USD" ? 2 : 0} className={cn("money whitespace-normal [overflow-wrap:anywhere]", className)} />;
 }
 
-export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved, onDeleted, onRefreshHistory }: {
+export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved, onDeleted, onRefreshHistory, onReviewCurrent }: {
   id: string; lang: Language; canManage: boolean; startEditing: boolean;
-  onBack: () => void; onSaved: (entry: Income) => void; onDeleted: () => void; onRefreshHistory: () => void;
+  onBack: () => void; onSaved: (entry: Income) => void; onDeleted: () => void; onRefreshHistory: () => void; onReviewCurrent: () => void;
 }) {
   const t = copy[lang];
   const { data: entry, error, retry } = useIncomeDetails(id);
@@ -61,6 +61,7 @@ export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, 
   function refresh() {
     setMode("view");
     onRefreshHistory();
+    onReviewCurrent();
     retry();
   }
 

@@ -9,6 +9,7 @@ import { CurrencyPills } from "./components/ChoicePills.tsx";
 import { UsdEquivalentPreview } from "./components/Amount.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
+import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
 
 export function IncomeForm({ lang, correction, onClose, onSaved }: {
@@ -25,22 +26,19 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const [note, setNote] = useState(entry?.note ?? "");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
   const activeForm = useRef(false);
   const amountField = useRef<HTMLInputElement>(null);
-  const pointerOnBackdrop = useRef(false);
   const today = dateToday();
   const originalAmount = parseAmount(amount);
   const confirmedRate = currency === "LBP" ? parseExchangeRate(rate) : null;
   const stale = correction && (error === "conflict" || error === "not-found");
   const close = stale ? correction.onRefresh : onClose;
+  const dialog = useModalDialog(() => { if (!busy) close(); });
 
   useEffect(() => {
     activeForm.current = true;
-    const modal = dialog.current;
-    modal?.showModal();
     amountField.current?.focus();
-    return () => { activeForm.current = false; modal?.close(); };
+    return () => { activeForm.current = false; };
   }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -90,13 +88,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
     setError(null);
   }
 
-  return <dialog ref={dialog} className="expense-dialog" aria-labelledby="income-form-title"
-    onCancel={event => { event.preventDefault(); if (!busy) close(); }}
-    onPointerDown={event => { pointerOnBackdrop.current = event.target === event.currentTarget; }}
-    onClick={event => {
-      if (!busy && pointerOnBackdrop.current && event.target === event.currentTarget) close();
-      pointerOnBackdrop.current = false;
-    }}>
+  return <dialog {...dialog} className="expense-dialog" aria-labelledby="income-form-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 id="income-form-title" className="text-xl font-semibold">{entry ? t.correctIncome : t.addIncome}</h2>

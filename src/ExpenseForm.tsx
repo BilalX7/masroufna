@@ -11,6 +11,7 @@ import { Button, Input, Select } from "./components/ui.tsx";
 import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import type { ExpenseSuggestion } from "./expense-suggestions.ts";
+import { useModalDialog } from "./components/useModalDialog.ts";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
@@ -35,16 +36,10 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const activeForm = useRef(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const pointerOnBackdrop = useRef(false);
+  const dialog = useModalDialog(dismiss);
   useEffect(() => {
     activeForm.current = true;
-    const modal = dialog.current;
-    modal?.showModal();
-    return () => {
-      activeForm.current = false;
-      modal?.close();
-    };
+    return () => { activeForm.current = false; };
   }, []);
   const set = <K extends keyof typeof draft>(key: K, value: typeof draft[K]) => {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -60,7 +55,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
 
   function dismiss() {
     if (busy) return;
-    dialog.current?.close();
+    dialog.ref.current?.close();
     onBack();
   }
 
@@ -90,7 +85,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
         ? await api.correct(expense.id, { ...input, revision: expense.revision })
         : await api.record(input);
       if (activeForm.current) {
-        dialog.current?.close();
+        dialog.ref.current?.close();
         onSaved(saved);
       }
     } catch (failure) {
@@ -160,13 +155,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     <CorrectionHistory corrections={expense.corrections} recorder={expense.recorder} lang={lang} />
   </section>;
 
-  return <dialog ref={dialog} aria-labelledby="expense-title" className="expense-dialog"
-    onCancel={event => { event.preventDefault(); dismiss(); }}
-    onPointerDown={event => { pointerOnBackdrop.current = event.target === event.currentTarget; }}
-    onClick={event => {
-      if (pointerOnBackdrop.current && event.target === event.currentTarget) dismiss();
-      pointerOnBackdrop.current = false;
-    }}>
+  return <dialog {...dialog} aria-labelledby="expense-title" className="expense-dialog">
     <div className="expense-dialog-body grid gap-4">
       <div dir="ltr" className="flex items-start justify-between gap-3">
         <h2 id="expense-title" dir="auto" className="text-xl font-semibold">{t.addExpense}</h2>
