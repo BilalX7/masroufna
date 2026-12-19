@@ -11,7 +11,6 @@ import { IncomeCorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteIncomeAction } from "./DeleteIncomeAction.tsx";
 import { HistoryDate } from "./HistoryLedger.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
-import { IncomeHistory } from "./IncomeHistory.tsx";
 import { cn } from "./lib/utils.ts";
 
 function useIncomeDetails(id: string) {
@@ -44,12 +43,11 @@ function ReadError({ error, retry, lang }: { error: unknown; retry: () => void; 
     <Button variant="outline" className="rounded-full" onClick={retry}>{t.retry}</Button>
   </div>;
 }
-
 function IncomeAmount({ entry, className }: { entry: Income; className?: string }) {
   return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={entry.currency === "USD" ? 2 : 0} className={cn("money whitespace-normal [overflow-wrap:anywhere]", className)} />;
 }
 
-function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved, onDeleted, onRefreshHistory }: {
+export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved, onDeleted, onRefreshHistory }: {
   id: string; lang: Language; canManage: boolean; startEditing: boolean;
   onBack: () => void; onSaved: (entry: Income) => void; onDeleted: () => void; onRefreshHistory: () => void;
 }) {
@@ -126,35 +124,4 @@ function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved
       </section>
     ) : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
   </div>;
-}
-
-export function IncomeScreen({ lang, canManage }: { lang: Language; canManage: boolean }) {
-  const [detail, setDetail] = useState<{ id: string; edit: boolean; version: number } | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    if (!canManage) setAdding(false);
-  }, [canManage]);
-
-  function refreshHistory() {
-    setVersion(previous => previous + 1);
-  }
-
-  function showSavedIncome(entry: Income) {
-    refreshHistory();
-    setAdding(false);
-    setDetail(previous => ({ id: entry.id, edit: false, version: (previous?.version ?? 0) + 1 }));
-  }
-
-  return <>
-    <div hidden={detail !== null}>
-      <IncomeHistory lang={lang} version={version} canManage={canManage}
-        onOpen={id => setDetail({ id, edit: false, version: 0 })}
-        onEdit={id => setDetail({ id, edit: true, version: 0 })} onAdd={() => setAdding(true)} />
-    </div>
-    {detail && <IncomeDetailScreen key={`${detail.id}:${detail.version}`} id={detail.id} lang={lang} canManage={canManage}
-      startEditing={detail.edit} onBack={() => setDetail(null)} onSaved={showSavedIncome}
-      onRefreshHistory={refreshHistory} onDeleted={() => { refreshHistory(); setDetail(null); }} />}
-    {canManage && adding && <IncomeForm lang={lang} onClose={() => setAdding(false)} onSaved={showSavedIncome} />}
-  </>;
 }

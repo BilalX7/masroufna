@@ -26,6 +26,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const activeForm = useRef(false);
   const amountField = useRef<HTMLInputElement>(null);
   const pointerOnBackdrop = useRef(false);
   const today = dateToday();
@@ -35,10 +36,11 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const close = stale ? correction.onRefresh : onClose;
 
   useEffect(() => {
+    activeForm.current = true;
     const modal = dialog.current;
     modal?.showModal();
     amountField.current?.focus();
-    return () => modal?.close();
+    return () => { activeForm.current = false; modal?.close(); };
   }, []);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -67,12 +69,15 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
     setBusy(true);
     setError(null);
     try {
-      onSaved(await (entry
+      const saved = await (entry
         ? api.correctIncome(entry.id, { ...input, revision: entry.revision })
-        : api.recordIncome(input)));
+        : api.recordIncome(input));
+      if (activeForm.current) onSaved(saved);
     } catch (failure) {
-      setError(failureCode(failure));
-      setBusy(false);
+      if (activeForm.current) {
+        setError(failureCode(failure));
+        setBusy(false);
+      }
     }
   }
 

@@ -1,4 +1,5 @@
 import { Pencil, Plus } from "lucide-react";
+import type { MouseEventHandler } from "react";
 import type { Language } from "../shared/expenses.ts";
 import type { IncomeHistoryFilters, IncomeTransaction } from "../shared/transactions.ts";
 import { api } from "./api.ts";
@@ -22,7 +23,7 @@ async function loadIncomeHistory(after: string | null, filters: IncomeHistoryFil
 
 export function IncomeHistory({ lang, version, canManage, onOpen, onEdit, onAdd }: {
   lang: Language; version: number; canManage: boolean;
-  onOpen: (id: string) => void; onEdit: (id: string) => void; onAdd: () => void;
+  onOpen: (id: string) => void; onEdit: (id: string) => void; onAdd: MouseEventHandler<HTMLButtonElement>;
 }) {
   const t = copy[lang];
   const history = useHistory(loadIncomeHistory, emptyFilters, version);

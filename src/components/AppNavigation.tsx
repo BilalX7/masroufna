@@ -1,9 +1,11 @@
 import { HandCoins, Home, Plus, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
+import type { TransactionType } from "../../shared/transactions.ts";
 import { copy } from "../copy.ts";
 import { Button } from "./ui.tsx";
 
 export type Destination = "month" | "history" | "income" | "members";
+export type AddTarget = TransactionType | "choose";
 
 function NavigationItem({ label, icon: Icon, current, onClick }: {
   label: string; icon: LucideIcon; current: boolean; onClick: () => void;
@@ -18,11 +20,13 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, s
   lang: Language;
   current: Destination;
   onNavigate: (destination: Destination) => void;
-  onAdd?: () => void;
+  onAdd?: (target: AddTarget, trigger: HTMLButtonElement) => void;
   addDisabled?: boolean;
   showMembers: boolean;
 }) {
   const t = copy[lang];
+  const addTarget = current === "history" ? "expense" : current === "income" ? "income" : "choose";
+  const addLabel = addTarget === "expense" ? t.addExpense : addTarget === "income" ? t.addIncome : t.addTransaction;
   const expenses = <NavigationItem label={t.expenses} icon={Wallet} current={current === "history"} onClick={() => onNavigate("history")} />;
   return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-show-members={showMembers}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
@@ -34,15 +38,15 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, s
       </span>
       {t.app}
     </div>
-    {onAdd && <Button className="app-navigation-add mb-3 hidden min-h-12 rounded-full text-base shadow-md lg:inline-flex"
-      aria-haspopup="dialog" onClick={onAdd} disabled={addDisabled}>
-      <Plus size={20} aria-hidden="true" />{t.addExpense}
+    {onAdd && <Button className="app-navigation-add mb-3 hidden min-h-12 rounded-full text-base shadow-md motion-safe:transition-transform motion-safe:active:scale-95 lg:inline-flex"
+      aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
+      <Plus size={20} strokeWidth={1.8} aria-hidden="true" />{addLabel}
     </Button>}
     <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
     {showMembers && expenses}
-    {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] active:scale-95 lg:hidden"
-      aria-label={t.addExpense} aria-haspopup="dialog" onClick={onAdd} disabled={addDisabled}>
-      <Plus size={28} aria-hidden="true" />
+    {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] motion-safe:transition-transform motion-safe:active:scale-95 lg:hidden"
+      aria-label={addLabel} aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
+      <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}
     {!showMembers && expenses}
     <NavigationItem label={t.income} icon={HandCoins} current={current === "income"} onClick={() => onNavigate("income")} />
