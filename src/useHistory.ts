@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { Member } from "../shared/expenses.ts";
-import type { TransactionHistoryPage } from "../shared/transactions.ts";
+import type { TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { failureCode } from "./api.ts";
 
 export type HistoryOptions = { months: string[]; recorders: Member[] };
+export type HistoryView = TransactionType | "all";
 export type HistoryTotals = { matchCount: number } & TransactionHistoryPage["summary"]["received"];
+export type HistorySummary = HistoryTotals | TransactionHistoryPage["summary"];
 export type HistoryPage<Row> = HistoryOptions & {
   rows: Row[];
   nextCursor: string | null;
-  summary: HistoryTotals;
+  summary: HistorySummary;
 };
 
 type HistoryRequest<Filters> = { after: string | null; filters: Filters; delay: number };

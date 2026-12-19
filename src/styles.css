@@ -99,15 +99,15 @@ button, input, select { font: inherit; }
   inset-block-end: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: .25rem;
   padding: .5rem .75rem max(.5rem, env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--navigation-border);
   background: var(--navigation-surface);
 }
-.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 2fr) auto repeat(2, minmax(0, 1fr)); }
-.app-navigation[data-show-members="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)) auto repeat(2, minmax(0, 1fr)); }
+.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.app-navigation[data-show-members="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto minmax(0, 1fr); }
 .app-navigation-item {
   display: flex;
   flex-direction: column;
@@ -129,9 +129,9 @@ button, input, select { font: inherit; }
 .app-navigation-add { background-color: var(--navigation-primary); }
 .app-navigation-add:hover { background-color: color-mix(in oklab, var(--navigation-primary) 90%, black); }
 .app-surface { padding-block-end: calc(5.5rem + env(safe-area-inset-bottom)); }
-.signed-in-shell:is([data-destination="history"], [data-destination="members"], [data-destination="income"]) { background: var(--shell-background); }
-.signed-in-shell:is([data-destination="history"], [data-destination="members"], [data-destination="income"]) .app-header { background: var(--shell-background); border-color: var(--navigation-border); }
-:is(.history-page, .income-page, .members-page, .expense-dialog, .invitation) {
+.signed-in-shell:is([data-destination="history"], [data-destination="members"], [data-destination="income"], [data-destination="transactions"]) { background: var(--shell-background); }
+.signed-in-shell:is([data-destination="history"], [data-destination="members"], [data-destination="income"], [data-destination="transactions"]) .app-header { background: var(--shell-background); border-color: var(--navigation-border); }
+:is(.history-page, .income-page, .transactions-page, .members-page, .expense-dialog, .invitation) {
   --background: var(--shell-background);
   --foreground: oklch(0.27 0.02 250);
   --card: oklch(0.995 0.004 80);
@@ -141,11 +141,11 @@ button, input, select { font: inherit; }
   color: var(--foreground);
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
-:root[lang="ar"] :is(.history-page, .income-page, .members-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
-:is(.history-page, .expense-dialog) .numerals, :is(.income-page, .members-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+:root[lang="ar"] :is(.history-page, .income-page, .transactions-page, .members-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
+:is(.history-page, .expense-dialog) .numerals, :is(.income-page, .transactions-page, .members-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
 :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: -0.015em; }
 :root[lang="ar"] :is(.members-page, .invitation-page) :is(h1, h2) { letter-spacing: 0; }
-:is(.history-page, .income-page) {
+:is(.history-page, .income-page, .transactions-page) {
   --history-paid: oklch(0.42 0.07 150);
   --history-paid-surface: oklch(0.94 0.03 150);
   --history-error-surface: oklch(0.95 0.035 38);
@@ -166,19 +166,21 @@ button, input, select { font: inherit; }
 }
 .history-table :is(th, td) { padding-inline: .75rem; text-align: start; vertical-align: middle; }
 :is(.history-empty-icon, .invitation-icon) { background: var(--navigation-selected); color: var(--navigation-primary); box-shadow: 0 2px 20px color-mix(in oklab, var(--brand-gold) 26%, transparent); }
-.members-page, .income-page, .invitation { --primary: var(--navigation-primary); }
-.income-page { --primary-soft: var(--navigation-selected); }
+.members-page, .income-page, .transactions-page, .invitation { --primary: var(--navigation-primary); }
+.income-page, .transactions-page { --primary-soft: var(--navigation-selected); }
 .members-page { --input: var(--navigation-border); }
 .members-role { background: var(--muted); color: var(--muted-foreground); }
 .members-role[data-role="owner"] { background: var(--navigation-selected); color: var(--navigation-primary); }
 .history-error { background: var(--history-error-surface); color: var(--destructive); }
 .history-status { color: var(--history-paid); background: var(--history-paid-surface); }
 .history-status[data-voided="true"] { color: var(--muted-foreground); background: var(--muted); }
+.history-card.cash-flow-net { background: var(--sage-soft); }
+.history-card.cash-flow-net[data-negative="true"] { background: var(--coral-soft); }
 .history-entry[data-voided="true"] { color: var(--muted-foreground); }
 .history-entry[data-voided="true"] :is(.history-label, .history-amount) { text-decoration: line-through; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.history-page, .income-page, .members-page, .invitation-page) { animation: page-appear 300ms ease-out; }
+  :is(.history-page, .income-page, .transactions-page, .members-page, .invitation-page) { animation: page-appear 300ms ease-out; }
   :is(.members-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
   :is(.members-page, .invitation) [data-slot="button"]:active { scale: .95; }
 }

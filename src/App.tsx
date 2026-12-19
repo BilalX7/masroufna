@@ -9,21 +9,20 @@ import { api, failureCode, hostedSessionExpired, workspaceAccessNeedsRefresh } f
 import { copy, dateToday, errorMessage, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 import { Amount } from "./components/Amount.tsx";
-import { AppNavigation, type AddTarget, type Destination } from "./components/AppNavigation.tsx";
+import { AppNavigation, isTransactionTab, type AddTarget, type Destination } from "./components/AppNavigation.tsx";
 import { LanguageSwitch } from "./components/LanguageSwitch.tsx";
 import { ExpenseForm } from "./ExpenseForm.tsx";
-import { ExpensesHistory } from "./ExpensesHistory.tsx";
 import { MonthlyDashboard } from "./MonthlyDashboard.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
 import { Invitation, type InvitationKind } from "./Invitation.tsx";
 import { Members } from "./Members.tsx";
 import { IncomeDetailScreen } from "./IncomeScreen.tsx";
-import { IncomeHistory } from "./IncomeHistory.tsx";
+import { TransactionsScreen } from "./TransactionsScreen.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
 import { TransactionChooser } from "./TransactionChooser.tsx";
 
-type Screen = { type: Destination } | { type: "detail" | "edit"; transaction: TransactionType; id: string; backTo: Destination; version: number };
+type Screen = { type: Destination } | { type: "detail" | "edit"; transaction: TransactionType; id: string; backTo: Destination; version: number; fromDetail?: boolean };
 const localDemo = import.meta.env.DEV;
 const onHostedLanding = !localDemo && !isHostedAppPath(window.location.pathname);
 type PendingInvitation = { kind: InvitationKind; token: string };
@@ -335,6 +334,7 @@ export function App() {
   const canManage = canManageExpenses(session.role);
   const showMembers = session.role === "owner";
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
+  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" ? "members" : null;
   return <div key={session.parent.id} className="signed-in-shell min-h-dvh" data-destination={destination}>
     <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} showMembers={showMembers} />
     <div className="app-surface">
@@ -346,34 +346,26 @@ export function App() {
           <div className="ms-auto flex items-center gap-2"><LanguageSwitch lang={lang} toggle={toggle} /><Button variant="ghost" onClick={signOut}>{t.signOut}</Button></div>
         </div>
       </header>
-      <main className={screen.type === "history" || screen.type === "members" || screen.type === "income" || ("transaction" in screen && screen.transaction === "income")
-        ? `${"transaction" in screen ? "income" : screen.type}-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8` : "frame py-6 sm:py-9"}>
+      <main className={pageStyle ? `${pageStyle}-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8` : "frame py-6 sm:py-9"}>
         {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
         {screen.type === "detail" && screen.transaction === "expense" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
         {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
           onAdd={openAddExpense} onOpen={id => openTransaction("expense", id, "month")} />}
-        {destination === "history" && <div hidden={screen.type !== "history"}>
-          <ExpensesHistory version={historyVersion} lang={lang} canManage={canManage}
-            onOpen={id => openTransaction("expense", id, "history")} onEdit={id => openTransaction("expense", id, "history", "edit")} />
-        </div>}
-        {destination === "income" && <div hidden={screen.type !== "income"}>
-          <IncomeHistory key={session.workspaceId} lang={lang} version={historyVersion} canManage={canManage}
-            onOpen={id => openTransaction("income", id, "income")} onEdit={id => openTransaction("income", id, "income", "edit")} onAdd={event => openAdd("income", event.currentTarget)} />
+        {isTransactionTab(destination) && <div hidden={screen.type !== destination}>
+          <TransactionsScreen key={session.workspaceId} tab={destination} lang={lang} version={historyVersion} canManage={canManage}
+            onTabChange={navigate} onOpen={(type, id) => openTransaction(type, id, destination)} onEdit={(type, id) => openTransaction(type, id, destination, "edit")}
+            onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && showMembers && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
         {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
-          onSaved={entry => {
-            if (screen.backTo === "history") {
-              invalidateHistory();
-              navigate("history");
-            } else showSavedTransaction("expense", entry, screen.backTo);
-          }} onBack={() => screen.backTo === "history" ? navigate("history") : openTransaction("expense", screen.id, screen.backTo)} />}
+          onSaved={entry => showSavedTransaction("expense", entry, screen.backTo)}
+          onBack={() => screen.fromDetail ? openTransaction("expense", screen.id, screen.backTo) : navigate(screen.backTo)} />}
         {screen.type === "detail" && screen.transaction === "expense" && <ExpenseDetails key={`${screen.id}:${screen.version}`} id={screen.id} lang={lang} writeActions={canManage ? {
           onDeleted: () => { invalidateHistory(); navigate(screen.backTo); },
-          onEdit: () => openTransaction("expense", screen.id, screen.backTo, "edit"),
+          onEdit: () => setScreen({ ...screen, type: "edit", fromDetail: true }),
         } : undefined} />}
       </main>
       {adding === "choose" && canManage && <TransactionChooser lang={lang} onChoose={setAdding} onClose={closeAdd} />}

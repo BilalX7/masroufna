@@ -1,11 +1,17 @@
-import { HandCoins, Home, Plus, Users, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Home, Plus, Users, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
 import { copy } from "../copy.ts";
 import { Button } from "./ui.tsx";
 
-export type Destination = "month" | "history" | "income" | "members";
+export const transactionTabs = ["transactions", "history", "income"] as const;
+export type TransactionTab = typeof transactionTabs[number];
+export type Destination = "month" | TransactionTab | "members";
 export type AddTarget = TransactionType | "choose";
+
+export function isTransactionTab(destination: Destination): destination is TransactionTab {
+  return destination === "transactions" || destination === "history" || destination === "income";
+}
 
 function NavigationItem({ label, icon: Icon, current, onClick }: {
   label: string; icon: LucideIcon; current: boolean; onClick: () => void;
@@ -27,7 +33,7 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, s
   const t = copy[lang];
   const addTarget = current === "history" ? "expense" : current === "income" ? "income" : "choose";
   const addLabel = addTarget === "expense" ? t.addExpense : addTarget === "income" ? t.addIncome : t.addTransaction;
-  const expenses = <NavigationItem label={t.expenses} icon={Wallet} current={current === "history"} onClick={() => onNavigate("history")} />;
+  const transactions = <NavigationItem label={t.transactions} icon={ArrowLeftRight} current={isTransactionTab(current)} onClick={() => onNavigate("transactions")} />;
   return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-show-members={showMembers}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
       <span className="app-navigation-mark grid size-10 place-items-center rounded-2xl" aria-hidden="true">
@@ -43,13 +49,12 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, s
       <Plus size={20} strokeWidth={1.8} aria-hidden="true" />{addLabel}
     </Button>}
     <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
-    {showMembers && expenses}
+    {showMembers && transactions}
     {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] motion-safe:transition-transform motion-safe:active:scale-95 lg:hidden"
       aria-label={addLabel} aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
       <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}
-    {!showMembers && expenses}
-    <NavigationItem label={t.income} icon={HandCoins} current={current === "income"} onClick={() => onNavigate("income")} />
+    {!showMembers && transactions}
     {showMembers && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />}
   </nav>;
 }

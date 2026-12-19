@@ -16,6 +16,10 @@ export const copy = {
     invitationSwitchAccount: "Use another account", invitationContinue: "Continue to my Workspace", invitationHome: "Back to Masroufna",
     addExpense: "Add expense", monthView: "Monthly expenses", month: "Payment month", empty: "No expenses this month yet.",
     navigation: "Main navigation", home: "Home", expenses: "Expenses",
+    transactions: "Transactions", allTransactionsTab: "All", transactionsSubtitle: "All household income and expenses in one place.",
+    transactionDate: "Date", transactionAmount: "Amount", transactionType: "Type", transactionMonth: "Month", activeStatus: "Active",
+    transactionsEmpty: "No transactions have been recorded yet.", transactionsNoMatches: "No transactions match these filters.", transactionsEndOfHistory: "All transactions loaded.",
+    netCashFlow: "Net cash flow",
     addTransaction: "Add transaction", chooseTransaction: "What would you like to add?", expense: "Expense",
     moneyReceived: "Money received", moneySpent: "Money spent",
     income: "Income", addIncome: "Add income", saveIncome: "Save income", incomeDetails: "Income details",
@@ -90,6 +94,10 @@ export const copy = {
     invitationSwitchAccount: "استخدم حساب تاني", invitationContinue: "تابع لمساحة عملي", invitationHome: "العودة إلى مصروفنا",
     addExpense: "إضافة مصروف", monthView: "مصروف الشهر", month: "شهر الدفع", empty: "ما في مصاريف مسجّلة لهذا الشهر بعد.",
     navigation: "التنقّل الرئيسي", home: "الرئيسية", expenses: "المصاريف",
+    transactions: "العمليات", allTransactionsTab: "الكل", transactionsSubtitle: "كل دخل ومصاريف البيت، بسجلّ واحد.",
+    transactionDate: "التاريخ", transactionAmount: "المبلغ", transactionType: "النوع", transactionMonth: "الشهر", activeStatus: "فعّال",
+    transactionsEmpty: "ما في عمليات مسجّلة بعد.", transactionsNoMatches: "ما في عمليات بتطابق هالفلاتر.", transactionsEndOfHistory: "تمّ عرض كلّ العمليات.",
+    netCashFlow: "صافي التدفق النقدي",
     addTransaction: "إضافة عملية", chooseTransaction: "شو بدّك تضيف؟", expense: "مصروف",
     moneyReceived: "مصاري استلمتها", moneySpent: "مصاري دفعتها",
     income: "الدخل", addIncome: "إضافة دخل", saveIncome: "حفظ الدخل", incomeDetails: "تفاصيل الدخل",
@@ -120,7 +128,7 @@ export const copy = {
     historyEmpty: "ما في مصاريف مسجّلة بعد.", loadMore: "عرض المزيد", endOfHistory: "تمّ عرض كلّ المصاريف.",
     historySubtitle: "كل دفعة دفعها البيت، بسجلّ واحد", historySearch: "ابحث في الملاحظات…",
     historyAllCategories: "كل الفئات", historyAllMonths: "كل الأشهر", historyAllRecorders: "كل المسجّلين", historyAllStatuses: "كل الحالات",
-    historyNoMatches: "ما في مصاريف بتطابق هالفلاتر.", historyClearFilters: "امسح الفلاتر", historyTotal: "المجموع",
+    historyNoMatches: "ما في مصاريف بتطابق هالفلاتر.", historyClearFilters: "امسح الفلاتر", historyTotal: "إجمالي المصروف",
     expenseStatus: "الحالة", paidStatus: "مدفوع", voidedStatus: "مُبطل",
     monthTotal: "إجمالي المصروف بالدولار", paidByCurrency: "المدفوع بكل عملة",
     currencyName: { USD: "الدولار الأميركي", LBP: "الليرة اللبنانية" },
@@ -201,7 +209,11 @@ export const displayLocale = (lang: Language) => `${lang}-LB-u-nu-latn`;
 export const numberText = (value: string, options: Intl.NumberFormatOptions = {}) =>
   new Intl.NumberFormat(displayLocale("en"), { maximumFractionDigits: 2, ...options, numberingSystem: "latn" }).format(value as `${number}`);
 
-export function historyResultLabel(count: number, lang: Language, type: "expense" | "income") {
+export function historyResultLabel(count: number, lang: Language, type: "expense" | "income" | "all") {
+  if (type === "all") {
+    if (lang === "ar") return count % 100 >= 3 && count % 100 <= 10 ? "عمليات" : "عملية";
+    return count === 1 ? "transaction" : "transactions";
+  }
   if (type === "income") {
     if (lang === "ar") return count % 100 >= 3 && count % 100 <= 10 ? "سجلات دخل" : "سجل دخل";
     return count === 1 ? "income entry" : "income entries";
@@ -210,7 +222,7 @@ export function historyResultLabel(count: number, lang: Language, type: "expense
   return count === 1 ? "expense" : "expenses";
 }
 
-export function historyResultCount(count: number, lang: Language, type: "expense" | "income" = "expense") {
+export function historyResultCount(count: number, lang: Language, type: "expense" | "income" | "all" = "expense") {
   return `${numberText(String(count))} ${historyResultLabel(count, lang, type)}`;
 }
 

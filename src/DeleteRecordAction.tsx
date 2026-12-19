@@ -56,7 +56,11 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-effect`}
       onCancel={event => { if (busy) event.preventDefault(); }}
-      onClose={() => { setReviewed(null); if (stale) onRefresh(); }}
+      onClose={() => {
+        if (dialog.current?.open) return;
+        setReviewed(null);
+        if (stale) onRefresh();
+      }}
       className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl border border-border bg-background p-5 text-foreground shadow-xl backdrop:bg-foreground/80 sm:p-6"
     >
       <h2 id={`${id}-title`} className="text-center text-xl font-semibold sm:text-start">{labels.title}</h2>

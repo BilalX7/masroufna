@@ -24,3 +24,10 @@ test("Income ledger counts use Income terminology and English digits in both lan
   assert.equal(historyResultCount(3, "ar", "income"), "3 سجلات دخل");
   assert.equal(historyResultCount(27, "en"), "27 expenses");
 });
+
+test("mixed ledger counts use Transaction terminology and English digits in both languages", () => {
+  assert.equal(historyResultCount(1, "en", "all"), "1 transaction");
+  assert.equal(historyResultCount(29, "en", "all"), "29 transactions");
+  assert.equal(historyResultCount(29, "ar", "all"), "29 عملية");
+  assert.equal(historyResultCount(3, "ar", "all"), "3 عمليات");
+});
