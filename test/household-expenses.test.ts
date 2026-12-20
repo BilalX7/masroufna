@@ -19,6 +19,10 @@ const incomeCategoriesMigration = "db/migrations/0011-income-categories.sql";
 
 async function applySqlFile(db: D1Database, path: string) {
   const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
+  if (sql.trimStart().startsWith("CREATE TRIGGER")) {
+    await db.prepare(sql).run();
+    return;
+  }
   await db.batch(sql.split(";").map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
 }
 
@@ -65,6 +69,90 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("Workspace members can review the seeded Category Catalog and its associated records", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const expense = { category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "12" };
+  const recorded = await request("expenses", { member: "mom", method: "POST", body: expense });
+  assert.equal(recorded.status, 201);
+  const voided = await request("expenses", { member: "dad", method: "POST", body: expense });
+  assert.equal(voided.status, 201);
+  await seedLegacyVoid(db, (await voided.json() as Expense).id, "Duplicate");
+  assert.equal((await request("income", { member: "dad", method: "POST", body: {
+    category: "income-salary", currency: "LBP", amount: "900000", rate: "90000", receivedOn: "2026-11-18",
+  } })).status, 201);
+
+  const catalog = await request("categories", { member: "mom" });
+  assert.equal(catalog.status, 200);
+  const entries = await catalog.json() as { categories: Array<{ id: string; type: string; associationCount: number }> };
+  assert.deepEqual(entries.categories.filter(category => category.type === "expense").map(category => category.id).sort(), [
+    "clothing", "eating-out", "education", "electricity", "family", "fuel", "groceries", "health", "home", "internet", "other", "rent", "savings", "school-bus", "school-fees", "tutoring", "water",
+  ]);
+  assert.deepEqual(entries.categories.filter(category => category.type === "income").map(category => category.id).sort(), [
+    "income-business", "income-freelance", "income-gifts-support", "income-investment", "income-other", "income-rental", "income-salary",
+  ]);
+  assert.deepEqual(entries.categories.find(category => category.id === "groceries"), {
+    id: "groceries", type: "expense", nameEn: "Groceries", nameAr: "مشتريات البقالة", icon: "ShoppingBasket", color: "cat-1", archived: false, associationCount: 2,
+  });
+  assert.equal(entries.categories.find(category => category.id === "income-salary")?.associationCount, 1);
+  assert.equal(entries.categories.find(category => category.id === "income-other")?.associationCount, 0);
+  for (const member of ["dad", "viewer"]) {
+    const response = await request("categories", { member });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), entries);
+  }
+  assert.equal((await request("categories")).status, 401);
+  assert.equal((await request("categories", { member: "pilot" })).status, 403);
+  assert.equal((await request("categories", { member: "mom", method: "POST", body: {} })).status, 405);
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } })).status, 200);
+  assert.deepEqual(await (await request("categories", { member: "dad" })).json(), entries);
+  assert.equal((await request("members/dad", { member: "mom", method: "DELETE", body: {} })).status, 200);
+  assert.equal((await request("categories", { member: "dad" })).status, 403);
+});
+
+test("Category Catalog migration preserves existing financial records, Corrections and classifications", async t => {
+  const db = await testHousehold(t, { migrateBefore: "db/migrations/0012-category-catalog.sql" });
+  const request = localRequests(db);
+  const expenseInput = { category: "electricity", payerId: "dad", paidOn: "2026-11-18", currency: "LBP", amount: "900000", rate: "90000", billingFrom: "2026-09", billingThrough: "2026-10" };
+  const recorded = await request("expenses", { member: "mom", method: "POST", body: expenseInput });
+  assert.equal(recorded.status, 201);
+  const expense = await recorded.json() as Expense;
+  assert.equal((await request(`expenses/${expense.id}`, { member: "dad", method: "PATCH", body: { ...expenseInput, category: "water", revision: 0 } })).status, 200);
+  const voided = await request("expenses", { member: "dad", method: "POST", body: { ...expenseInput, category: "groceries", currency: "USD", amount: "17", rate: undefined } });
+  assert.equal(voided.status, 201);
+  const voidedId = (await voided.json() as Expense).id;
+  await seedLegacyVoid(db, voidedId, "Duplicate");
+  const incomeInput = { category: "income-salary", currency: "USD", amount: "1250", receivedOn: "2026-11-18" };
+  const received = await request("income", { member: "dad", method: "POST", body: incomeInput });
+  assert.equal(received.status, 201);
+  const income = await received.json() as Income;
+  assert.equal((await request(`income/${income.id}`, { member: "mom", method: "PATCH", body: { ...incomeInput, revision: 0, category: "income-freelance", currency: "LBP", amount: "900000", rate: "90000" } })).status, 200);
+  const legacyIncomeId = crypto.randomUUID();
+  await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at)
+    VALUES (?, 'demo-household', 'mom', '50', 'USD', '2026-11-15', '2026-11-15T12:00:00Z')`).bind(legacyIncomeId).run();
+  const paths = [`expenses/${expense.id}`, `expenses/${voidedId}`, `income/${income.id}`, `income/${legacyIncomeId}`, "expenses?month=2026-11", "transactions?month=2026-11"];
+  async function readFinancialRecords() {
+    return Promise.all(paths.map(async path => {
+      const response = await request(path, { member: "viewer" });
+      assert.equal(response.status, 200);
+      return response.json();
+    }));
+  }
+  const before = await readFinancialRecords();
+  await applySqlFile(db, "db/migrations/0012-category-catalog.sql");
+  await applySqlFile(db, "db/migrations/0013-seed-new-workspace-catalog.sql");
+  assert.deepEqual(await readFinancialRecords(), before);
+  const response = await request("categories", { member: "mom" });
+  assert.equal(response.status, 200);
+  const { categories } = await response.json() as { categories: Array<{ id: string; associationCount: number }> };
+  assert.equal(categories.length, 24);
+  assert.equal(categories.find(category => category.id === "water")?.associationCount, 1);
+  assert.equal(categories.find(category => category.id === "electricity")?.associationCount, 0);
+  assert.equal(categories.find(category => category.id === "groceries")?.associationCount, 1);
+  assert.equal(categories.find(category => category.id === "income-freelance")?.associationCount, 1);
+  assert.equal(categories.find(category => category.id === "income-uncategorized"), undefined);
+});
+
 test("a Pilot Invitation opens one private Workspace where its Owner can record an Expense", async t => {
   const db = await testHousehold(t);
   const token = "ab".repeat(32);
@@ -93,6 +181,18 @@ test("a Pilot Invitation opens one private Workspace where its Owner can record 
   const review = await request("expenses?month=2026-11", { member: "pilot" });
   assert.equal((await review.json() as MonthReview).convertedTotal, "12.00");
   assert.equal((await request(`expenses/${expense.id}`, { member: "mom" })).status, 404);
+  assert.equal((await request("income", { member: "pilot", method: "POST", body: {
+    category: "income-salary", currency: "USD", amount: "50", receivedOn: "2026-11-18",
+  } })).status, 201);
+  const ownCatalog = await request("categories", { member: "pilot" });
+  assert.equal(ownCatalog.status, 200);
+  const { categories } = await ownCatalog.json() as { categories: Array<{ id: string; associationCount: number }> };
+  assert.equal(categories.length, 24);
+  assert.equal(categories.find(category => category.id === "groceries")?.associationCount, 1);
+  assert.equal(categories.find(category => category.id === "income-salary")?.associationCount, 1);
+  const otherCatalog = await request(`categories?workspaceId=${session.workspaceId}`, { member: "mom" });
+  assert.equal(otherCatalog.status, 200);
+  assert.equal((await otherCatalog.json() as { categories: Array<{ associationCount: number }> }).categories.every(category => category.associationCount === 0), true);
 });
 
 async function addPilotInvitation(db: D1Database, token: string, email: string, expiresAt = Date.now() + 60_000) {

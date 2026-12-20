@@ -1,6 +1,7 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
 import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
 import { transactionsPath, type TransactionHistoryFilters, type TransactionHistoryPage } from "../shared/transactions.ts";
+import { categoriesPath, type CategoryCatalog } from "../shared/categories.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
@@ -18,7 +19,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (body !== undefined) headers.set("Content-Type", binary ? body.type : "application/json");
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
-    path === transactionsPath || path.startsWith(`${transactionsPath}?`);
+    path === transactionsPath || path.startsWith(`${transactionsPath}?`) || path === categoriesPath;
   if (response.status === 401) {
     if (!signal?.aborted && !import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
     if (!signal?.aborted && import.meta.env.DEV && workspaceRecordRequest) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
@@ -50,6 +51,7 @@ export const api = {
   acceptPilotInvitation: (token: string) => request<SignedInSession>(pilotAcceptancePath, { token }),
   acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
   members: (signal: AbortSignal) => request<WorkspaceMembers>(membersPath, undefined, undefined, signal),
+  categories: (signal: AbortSignal) => request<CategoryCatalog>(categoriesPath, undefined, undefined, signal),
   changeMemberRole: (id: string, role: InvitedRole) => request<WorkspaceMember>(`${membersPath}/${encodeURIComponent(id)}`, { role }, "PATCH"),
   removeMember: (id: string) => request<{ removed: true }>(`${membersPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),

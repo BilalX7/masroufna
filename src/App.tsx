@@ -17,6 +17,7 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
 import { Invitation, type InvitationKind } from "./Invitation.tsx";
 import { Members } from "./Members.tsx";
+import { CategoryCatalog } from "./CategoryCatalog.tsx";
 import { IncomeDetailScreen } from "./IncomeScreen.tsx";
 import { TransactionsScreen } from "./TransactionsScreen.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
@@ -241,6 +242,10 @@ export function App() {
           setAdding(null);
           setScreen(current => current.type === "edit" ? { ...current, type: "detail" } : current);
         }
+        if (next.role !== "owner") {
+          setScreen(current => current.type === "settings" || current.type === "members" ? { type: "month" } :
+            "backTo" in current && (current.backTo === "settings" || current.backTo === "members") ? { ...current, backTo: "month" } : current);
+        }
       }, failure => {
         if (!check.signal.aborted && failureCode(failure) === "forbidden") loseAccess(null);
       });
@@ -332,11 +337,11 @@ export function App() {
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
   const destination = "backTo" in screen ? screen.backTo : screen.type;
   const canManage = canManageExpenses(session.role);
-  const showMembers = session.role === "owner";
+  const isOwner = session.role === "owner";
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
-  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" ? "members" : screen.type === "month" ? "home" : null;
+  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" ? screen.type : screen.type === "month" ? "home" : null;
   return <div key={session.parent.id} className="signed-in-shell min-h-dvh" data-destination={destination}>
-    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} showMembers={showMembers} />
+    <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} isOwner={isOwner} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
         <div className="flex min-h-15 flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-10">
@@ -356,7 +361,8 @@ export function App() {
             onTabChange={navigate} onOpen={(type, id) => openTransaction(type, id, destination)} onEdit={(type, id) => openTransaction(type, id, destination, "edit")}
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
-        {destination === "members" && showMembers && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
+        {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
+        {screen.type === "settings" && isOwner && <CategoryCatalog key={session.workspaceId} lang={lang} />}
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}

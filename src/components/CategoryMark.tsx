@@ -4,10 +4,15 @@ import {
 } from "lucide-react";
 import { categories, type Category, type Language } from "../../shared/expenses.ts";
 import { incomeCategoryLabels, type RecordedIncomeCategory } from "../../shared/income.ts";
+import type { CatalogCategory } from "../../shared/categories.ts";
 import { cn } from "../lib/utils.ts";
 
 type DisplayCategory = Category | RecordedIncomeCategory;
 const categoryLabels = { ...categories, ...incomeCategoryLabels };
+const catalogIcons: Record<string, LucideIcon> = {
+  BookOpen, BriefcaseBusiness, Building2, BusFront, ChartNoAxesCombined, Droplets, Fuel, Gift, GraduationCap, HeartPulse, Home, Laptop,
+  PiggyBank, Shapes, Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Zap,
+};
 const categoryAppearance: Record<DisplayCategory, { icon: LucideIcon; color: string }> = {
   electricity: { icon: Zap, color: "var(--cat-3)" },
   water: { icon: Droplets, color: "var(--cat-4)" },
@@ -36,12 +41,15 @@ const categoryAppearance: Record<DisplayCategory, { icon: LucideIcon; color: str
   "income-uncategorized": { icon: Wallet, color: "var(--cat-14)" },
 };
 
-export function categoryName(category: DisplayCategory, lang: Language) {
+export function categoryName(category: DisplayCategory | CatalogCategory, lang: Language) {
+  if (typeof category !== "string") return (lang === "ar" ? category.nameAr || category.nameEn : category.nameEn || category.nameAr) ?? "";
   return categoryLabels[category][lang];
 }
 
-export function CategoryIcon({ category, className }: { category: DisplayCategory; className?: string }) {
-  const { icon: Icon, color } = categoryAppearance[category];
+export function CategoryIcon({ category, className }: { category: DisplayCategory | CatalogCategory; className?: string }) {
+  const { icon: Icon, color } = typeof category === "string" ? categoryAppearance[category] : {
+    icon: Object.hasOwn(catalogIcons, category.icon) ? catalogIcons[category.icon] : Shapes, color: `var(--${category.color})`,
+  };
   return <span className={cn("expense-category-icon size-6 shrink-0 rounded-lg", className)} style={{ color }} aria-hidden="true">
     <Icon className="size-2/3" strokeWidth={1.8} />
   </span>;
