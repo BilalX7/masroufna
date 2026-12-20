@@ -42,3 +42,4 @@ Ticket numbers follow the issue tracker within each feature.
 ## Custom Categories
 
 - [01 — View the Workspace Category Catalog](custom-categories/01-view-workspace-category-catalog.md)
+- [02 — Create and use custom Expense Categories](custom-categories/02-create-and-use-custom-expense-categories.md)
