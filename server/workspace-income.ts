@@ -6,10 +6,11 @@ import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
-import { activeCategory, requireActiveCategory } from "./workspace-categories.ts";
+import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
 
 const entries = `${incomeDetails} WHERE i.household_id = ?`;
 const activeIncomeCategory = activeCategory("income");
+const correctionIncomeCategory = retainedOrActiveCategory("income");
 
 const reviewedIncomeTarget = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
 
@@ -122,9 +123,9 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const categoryChanged = current.category !== next.category;
       if (categoryChanged) await requireActiveCategory(db, actor.workspaceId, next.category, "income");
       const previous = previousValuesOfCorrection(current, next);
-      const targetValues = [...reviewedIncomeValues(id, actor, revision), Number(categoryChanged), actor.workspaceId, next.category];
+      const targetValues = [...reviewedIncomeValues(id, actor, revision), next.category, actor.workspaceId, next.category];
       if (Object.keys(previous).length === 0) {
-        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND (? = 0 OR ${activeIncomeCategory})`).bind(...targetValues).first();
+        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND ${correctionIncomeCategory}`).bind(...targetValues).first();
         return unchanged ? current : rejectMutation(actor, categoryChanged ? next.category : undefined);
       }
 
@@ -132,7 +133,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const correctionId = crypto.randomUUID();
       const [history] = await db.batch([
         db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
-          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND (? = 0 OR ${activeIncomeCategory})`)
+          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND ${correctionIncomeCategory}`)
           .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
         db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, category = ?, revision = revision + 1
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)

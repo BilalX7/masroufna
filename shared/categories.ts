@@ -29,7 +29,7 @@ export function catalogCategoryName(category: CatalogCategory, lang: Language) {
 }
 
 export function activeCatalogCategories(catalog: CategoryCatalog | null, type: TransactionType) {
-  return catalog?.categories.filter(category => category.type === type && !category.archived) ?? [];
+  return assignableCatalogCategories(catalog, type);
 }
 
 export function assignableCatalogCategories(catalog: CategoryCatalog | null, type: TransactionType, retainedId?: string) {

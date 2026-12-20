@@ -7,6 +7,11 @@ export function activeCategory(type: TransactionType) {
   return `EXISTS (SELECT 1 FROM workspace_categories WHERE workspace_id = ? AND id = ? AND type = '${type}' AND archived = 0)`;
 }
 
+// A Correction can retain the assignment on its reviewed row even after archival.
+export function retainedOrActiveCategory(type: TransactionType) {
+  return `(category = ? OR ${activeCategory(type)})`;
+}
+
 export async function requireActiveCategory(db: D1Database, workspaceId: string, category: string, type: TransactionType) {
   const available = await db.prepare(`SELECT 1 WHERE ${activeCategory(type)}`).bind(workspaceId, category).first();
   if (!available) throw new RequestError(type === "expense" ? "category" : "income-category");

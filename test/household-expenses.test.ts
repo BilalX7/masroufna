@@ -1695,45 +1695,19 @@ test("an Expense write honors Membership changes that reach D1 first", async t =
   const entry = await recorded.json() as Expense;
   const detail = `expenses/${entry.id}`;
 
-  async function duringWrite(begin: (delayed: ReturnType<typeof localRequests>) => Promise<Response>, change: () => Promise<Response>) {
-    let signalWrite!: () => void;
-    let resumeWrite!: () => void;
-    const atWrite = new Promise<void>(resolve => { signalWrite = resolve; });
-    const paused = new Promise<void>(resolve => { resumeWrite = resolve; });
-    const delayedDb = new Proxy(db, {
-      get(target, key) {
-        if (key === "batch") return async (statements: D1PreparedStatement[]) => {
-          signalWrite();
-          await paused;
-          return target.batch(statements);
-        };
-        const value = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    const response = begin(localRequests(delayedDb));
-    await Promise.race([atWrite, response.then(() => assert.fail("Expense request ended before its write"))]);
-    try {
-      assert.equal((await change()).status, 200);
-    } finally {
-      resumeWrite();
-    }
-    return response;
-  }
-
-  const payerRemoved = await duringWrite(
+  const payerRemoved = await duringBatchWrite(db,
     delayed => delayed("expenses", { member: "mom", method: "POST", body: input }),
     () => request("members/viewer", { member: "mom", method: "DELETE", body: {} }),
   );
   assert.equal(payerRemoved.status, 400);
   assert.deepEqual(await payerRemoved.json(), { error: "payer" });
-  const editorDemoted = await duringWrite(
+  const editorDemoted = await duringBatchWrite(db,
     delayed => delayed(detail, { member: "dad", method: "PATCH", body: { ...input, revision: 0, amount: "23" } }),
     () => request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } }),
   );
   assert.equal(editorDemoted.status, 403);
   assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "editor" } })).status, 200);
-  const editorRemoved = await duringWrite(
+  const editorRemoved = await duringBatchWrite(db,
     delayed => delayed(detail, { member: "dad", method: "DELETE", body: { revision: 0 } }),
     () => request("members/dad", { member: "mom", method: "DELETE", body: {} }),
   );
