@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Member } from "../shared/expenses.ts";
 import type { TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { failureCode } from "./api.ts";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 
 export type HistoryOptions = { months: string[]; recorders: Member[] };
 export type HistoryView = TransactionType | "all";
@@ -31,6 +32,7 @@ export function useHistory<Row extends { id: string }, Filters extends Record<st
   emptyFilters: Filters,
   version: number,
 ) {
+  const { refresh } = useWorkspaceCategories();
   const [filters, setFilters] = useState(emptyFilters);
   const [options, setOptions] = useState<HistoryOptions>({ months: [], recorders: [] });
   const [page, setPage] = useState<HistoryPage<Row> | null>(null);
@@ -66,6 +68,7 @@ export function useHistory<Row extends { id: string }, Filters extends Record<st
     const { signal } = controller;
     const isCurrent = () => !signal.aborted && currentRequest.current === request;
     const handle = window.setTimeout(() => {
+      refresh();
       load(request.after, request.filters, signal).then(result => {
         if (!isCurrent()) return;
         setOptions(previous => ({
@@ -92,7 +95,7 @@ export function useHistory<Row extends { id: string }, Filters extends Record<st
       window.clearTimeout(handle);
       controller.abort();
     };
-  }, [request, load]);
+  }, [request, load, refresh]);
 
   return {
     filters, options, page, error, pending: request !== null,

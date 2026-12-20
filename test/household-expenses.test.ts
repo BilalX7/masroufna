@@ -72,6 +72,14 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+function readWorkspaceViews(request: ReturnType<typeof localRequests>, paths: string[]) {
+  return Promise.all(paths.map(async path => {
+    const response = await request(path, { member: "viewer" });
+    assert.equal(response.status, 200);
+    return response.json();
+  }));
+}
+
 test("Workspace members can review the seeded Category Catalog and its associated records", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);
@@ -188,11 +196,7 @@ test("the Owner renames a Category without changing its financial references", a
   assert.equal((await request(`expenses/${corrected.id}`, { member: "dad", method: "PATCH", body: { ...input, currency: "USD", amount: "12", rate: null, category: "fuel", revision: 0 } })).status, 200);
   const patch = { nameEn: " Pets ", nameAr: "الحيوانات الأليفة", icon: "PawPrint", color: "cat-7" };
   const paths = [`expenses/${expense.id}`, `expenses/${corrected.id}`, "expenses?month=2026-11", "expenses/history?category=groceries", "transactions?category=groceries"];
-  const read = () => Promise.all(paths.map(async path => {
-    const result = await request(path, { member: "viewer" });
-    assert.equal(result.status, 200);
-    return result.json();
-  }));
+  const read = () => readWorkspaceViews(request, paths);
   const before = await read();
   const appearance = await request("categories/groceries", { member: "mom", method: "PATCH", body: { ...patch, nameEn: "Groceries", nameAr: "مشتريات البقالة" } });
   assert.equal(appearance.status, 200);
@@ -226,11 +230,7 @@ test("the Owner customizes an Income Category used in current and previous assig
   }
   assert.equal((await request(`income/${entries[0].id}`, { member: "mom", method: "PATCH", body: { ...input, category: "income-salary", revision: 0 } })).status, 200);
   const paths = ["income?month=2026-11", `income/${entries[0].id}`, `income/${entries[1].id}`, `transactions?category=${custom.id}`, "transactions?month=2026-11"];
-  const read = () => Promise.all(paths.map(async path => {
-    const result = await request(path, { member: "viewer" });
-    assert.equal(result.status, 200);
-    return result.json();
-  }));
+  const read = () => readWorkspaceViews(request, paths);
   const before = await read();
   const patch = { nameEn: "Groceries", nameAr: null, icon: "Wallet", color: "cat-3" };
   const updated = await request(`categories/${custom.id}`, { member: "mom", method: "PATCH", body: patch });

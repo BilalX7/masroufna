@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { CatalogCategory, CategoryCatalog } from "../shared/categories.ts";
 import { api, failureCode } from "./api.ts";
 
@@ -17,11 +17,11 @@ export function WorkspaceCategoriesProvider({ children, refreshKey }: { children
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  function refresh() {
+  const refresh = useCallback(() => {
     setError(null);
     setLoading(true);
     setAttempt(previous => previous + 1);
-  }
+  }, []);
 
   useEffect(() => {
     const request = new AbortController();
@@ -37,7 +37,7 @@ export function WorkspaceCategoriesProvider({ children, refreshKey }: { children
   useEffect(() => {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, []);
+  }, [refresh]);
 
   function categorySaved(category: CatalogCategory) {
     setData(current => current && { categories: [...current.categories.filter(entry => entry.id !== category.id), category] });

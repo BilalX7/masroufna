@@ -1,7 +1,7 @@
 import { isHostedAppPath } from "../shared/expenses.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
-import { categoriesPath } from "../shared/categories.ts";
+import { isCategoriesPath } from "../shared/categories.ts";
 import { accessIdentity } from "./access-identity.ts";
 import { householdExpenses } from "./household-expenses.ts";
 import { categoriesResponse, expenseResponse, type Env, incomeResponse, isIncomePath, isWorkspaceMembersPath, json, pilotInvitationResponse, problem, transactionsResponse, workspaceMembersResponse, workspaceSession } from "./http.ts";
@@ -38,7 +38,7 @@ export default {
     }
     if (isIncomePath(url.pathname)) return incomeResponse(request, url, env.DB, identity);
     if (url.pathname === transactionsPath) return transactionsResponse(request, url, env.DB, identity);
-    if (url.pathname === categoriesPath || url.pathname.startsWith(`${categoriesPath}/`)) return categoriesResponse(request, env.DB, identity);
+    if (isCategoriesPath(url.pathname)) return categoriesResponse(request, env.DB, identity);
     return expenseResponse(request, householdExpenses(env.DB, identity), env);
   },
 };

@@ -2,6 +2,7 @@ import type { TransactionType } from "./transactions.ts";
 import type { Language } from "./expenses.ts";
 
 export const categoriesPath = "/api/categories";
+export const isCategoriesPath = (path: string) => path === categoriesPath || path.startsWith(`${categoriesPath}/`);
 
 export const categoryIcons = ["Baby", "BookOpen", "BriefcaseBusiness", "Building2", "BusFront", "Car", "ChartNoAxesCombined", "Coffee", "Droplets", "Dumbbell", "Fuel", "Gift", "GraduationCap", "HeartPulse", "Home", "Laptop", "PawPrint", "PiggyBank", "Plane", "Shapes", "Shirt", "ShoppingBasket", "Sofa", "UtensilsCrossed", "Wallet", "Wifi", "Wrench", "Zap"] as const;
 export const categoryColors = ["cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8", "cat-9", "cat-10", "cat-11", "cat-12", "cat-13", "cat-14"] as const;

@@ -2,7 +2,7 @@ import type { Member, Session } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotDemoAccounts } from "../shared/pilot-invitations.ts";
 import { workspaceDemoAccounts } from "../shared/workspace-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
-import { categoriesPath } from "../shared/categories.ts";
+import { isCategoriesPath } from "../shared/categories.ts";
 import { householdExpenses } from "./household-expenses.ts";
 import { categoriesResponse, expenseResponse, type Env, incomeResponse, isIncomePath, isWorkspaceMembersPath, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, transactionsResponse, workspaceMembersResponse, workspaceSession } from "./http.ts";
 import { RequestError } from "./request-error.ts";
@@ -68,7 +68,7 @@ export default {
       }
       if (isIncomePath(url.pathname)) return incomeResponse(request, url, env.DB, identity);
       if (url.pathname === transactionsPath) return transactionsResponse(request, url, env.DB, identity);
-      if (url.pathname === categoriesPath || url.pathname.startsWith(`${categoriesPath}/`)) return categoriesResponse(request, env.DB, identity);
+      if (isCategoriesPath(url.pathname)) return categoriesResponse(request, env.DB, identity);
       return expenseResponse(request, householdExpenses(env.DB, identity), env);
     } catch (error) {
       return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);

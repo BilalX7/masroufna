@@ -7,6 +7,7 @@ import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { adjacentMonth, copy, displayLocale, errorMessage, parentName, readableDate } from "./copy.ts";
 import { CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 
 function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Language; onOpen: (id: string) => void }) {
   const resolve = useCategoryResolver();
@@ -28,17 +29,19 @@ function MonthlySection<T>({ lang, month, label, load, children }: {
   lang: Language; month: string; label: string; load: (month: string, signal: AbortSignal) => Promise<T>; children: (data: T) => ReactNode;
 }) {
   const t = copy[lang];
+  const { refresh } = useWorkspaceCategories();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const request = new AbortController();
+    refresh();
     load(month, request.signal).then(
       result => { if (!request.signal.aborted) setData(result); },
       failure => { if (!request.signal.aborted) setError(failureCode(failure)); },
     );
     return () => request.abort();
-  }, [month, load, attempt]);
+  }, [month, load, attempt, refresh]);
 
   return <section aria-label={label}>
     {error != null ? <div className="page-card grid gap-2 p-4">
