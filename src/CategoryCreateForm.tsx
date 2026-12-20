@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
 import { categoryColors, categoryIcons, type CatalogCategory, type CategoryColor, type CategoryIconName } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
+import type { TransactionType } from "../shared/transactions.ts";
 import { api, failureCode } from "./api.ts";
 import { catalogIcons, CategoryGlyph } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
@@ -23,7 +24,7 @@ const colorLabels: Record<Language, string[]> = {
   ar: ["أخضر", "أزرق رمادي", "ذهبي", "أزرق سماوي", "بنفسجي", "برتقالي", "مرجاني", "فيروزي", "كهرماني", "زهري", "زيتوني", "وردي", "زمردي", "رمادي"],
 };
 
-export function CategoryCreateForm({ lang, onClose, onCreated }: { lang: Language; onClose: () => void; onCreated: (category: CatalogCategory) => void }) {
+export function CategoryCreateForm({ lang, type, onClose, onCreated }: { lang: Language; type: TransactionType; onClose: () => void; onCreated: (category: CatalogCategory) => void }) {
   const t = copy[lang];
   const [nameEn, setNameEn] = useState("");
   const [nameAr, setNameAr] = useState("");
@@ -40,7 +41,7 @@ export function CategoryCreateForm({ lang, onClose, onCreated }: { lang: Languag
     setError(null);
     setBusy(true);
     try {
-      onCreated(await api.createCategory({ type: "expense", nameEn, nameAr, icon, color }));
+      onCreated(await api.createCategory({ type, nameEn, nameAr, icon, color }));
     } catch (failure) {
       setError(failureCode(failure));
     } finally {
@@ -51,7 +52,7 @@ export function CategoryCreateForm({ lang, onClose, onCreated }: { lang: Languag
   return <dialog {...dialog} className="expense-dialog" aria-labelledby="create-category-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-start justify-between gap-3">
-        <div><h2 id="create-category-title" className="text-xl font-semibold">{t.addCategory}</h2><p className="text-sm text-muted-foreground">{t.expenses}</p></div>
+        <div><h2 id="create-category-title" className="text-xl font-semibold">{t.addCategory}</h2><p className="text-sm text-muted-foreground">{type === "expense" ? t.expenses : t.income}</p></div>
         <Button variant="ghost" className="expense-dialog-close" aria-label={t.close} onClick={onClose} disabled={busy}><X size={17} aria-hidden="true" /></Button>
       </div>
       <form className="grid gap-4" onSubmit={save} noValidate>
@@ -71,7 +72,7 @@ export function CategoryCreateForm({ lang, onClose, onCreated }: { lang: Languag
         <fieldset disabled={busy} className="min-w-0">
           <legend className="mb-2 text-sm font-semibold">{t.categoryColor}</legend>
           <div className="grid max-w-80 grid-cols-7 justify-items-center gap-2">
-            {categoryColors.map((choice, index) => <label key={choice} className="cursor-pointer">
+            {categoryColors.map((choice, index) => <label key={choice} className="w-full max-w-9 cursor-pointer">
               <input type="radio" name="category-color" className="peer sr-only" checked={choice === color} onChange={() => setColor(choice)} aria-label={colorLabels[lang][index]} />
               <span title={colorLabels[lang][index]} style={{ backgroundColor: `var(--${choice})` }} className="grid aspect-square w-full max-w-9 place-items-center rounded-full peer-checked:ring-2 peer-checked:ring-primary peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
                 {choice === color && <Check size={16} className="text-primary-foreground" aria-hidden="true" />}

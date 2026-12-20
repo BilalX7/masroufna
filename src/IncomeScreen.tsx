@@ -99,7 +99,7 @@ export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, 
           </div>
           <div className="flex justify-between gap-3 border-b border-border py-3">
             <dt className="text-sm text-muted-foreground">{t.category}</dt>
-            <dd className="text-end"><CategoryChip category={entry.category} lang={lang} /></dd>
+            <dd className="text-end"><CategoryChip category={entry.category} lang={lang} showIcon /></dd>
           </div>
           <div className="flex justify-between gap-3 border-b border-border py-3">
             <dt className="text-sm text-muted-foreground">{t.incomeDate}</dt>

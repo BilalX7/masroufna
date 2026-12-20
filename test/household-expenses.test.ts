@@ -6,6 +6,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session } from "../shared/expenses.ts";
 import type { Income, IncomeDetails } from "../shared/income.ts";
 import type { TransactionHistoryPage } from "../shared/transactions.ts";
+import { catalogCategoryName, type CatalogCategory, type CategoryCatalog } from "../shared/categories.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
@@ -16,6 +17,7 @@ const workspaceInvitationMigration = "db/migrations/0007-workspace-invitations.s
 const incomeRateMigration = "db/migrations/0009-lbp-income.sql";
 const incomeCorrectionsMigration = "db/migrations/0010-income-corrections.sql";
 const incomeCategoriesMigration = "db/migrations/0011-income-categories.sql";
+const customIncomeMigration = "db/migrations/0016-custom-income-categories.sql";
 
 async function applySqlFile(db: D1Database, path: string) {
   const sql = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -178,7 +180,7 @@ test("Category creation validates effective names atomically and isolates each W
   const request = localRequests(db);
   const input = { type: "expense", nameEn: "Pet care", nameAr: "الحيوانات", icon: "PawPrint", color: "cat-1" };
   for (const invalid of [
-    { nameEn: " ", nameAr: null }, { nameEn: 7 }, { icon: "invalid" }, { color: "red" }, { type: "income" }, { workspaceId: "other-workspace" },
+    { nameEn: " ", nameAr: null }, { nameEn: 7 }, { icon: "invalid" }, { color: "red" }, { type: "transfer" }, { workspaceId: "other-workspace" },
   ]) assert.equal((await request("categories", { member: "mom", method: "POST", body: { ...input, ...invalid } })).status, 400);
   for (const duplicate of [{ nameEn: " GROCERIES ", nameAr: null }, { nameEn: null, nameAr: "مشتريات البقالة" }]) {
     assert.equal((await request("categories", { member: "mom", method: "POST", body: { ...input, ...duplicate } })).status, 409);
@@ -216,6 +218,155 @@ test("Category creation validates effective names atomically and isolates each W
   assert.equal((await request("categories", { member: "dad", method: "POST", body: input })).status, 403);
 });
 
+test("the Owner can create Income Categories independently of Expense Categories", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { type: "income", nameEn: "  Groceries  ", nameAr: null, icon: "Wallet", color: "cat-8" };
+  for (const member of ["dad", "viewer"]) {
+    assert.equal((await request("categories", { member, method: "POST", body: input })).status, 403);
+  }
+  const responses = await Promise.all([input, { ...input, nameEn: "groceries" }].map(body => request("categories", { member: "mom", method: "POST", body })));
+  assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+  const created = await responses.find(response => response.status === 201)!.json() as import("../shared/categories.ts").CatalogCategory;
+  assert.equal(created.type, "income");
+  assert.equal(created.nameEn?.toLowerCase(), "groceries");
+  assert.equal(created.nameAr, null);
+  assert.equal(created.icon, "Wallet");
+  assert.equal(created.color, "cat-8");
+  const catalog = await (await request("categories", { member: "viewer" })).json() as import("../shared/categories.ts").CategoryCatalog;
+  assert.deepEqual(catalog.categories.find(category => category.id === created.id), created);
+  assert.equal(catalog.categories.find(category => category.id === "groceries")?.type, "expense");
+});
+
+test("custom Income migration preserves records, previous Category references and financial totals", async t => {
+  const db = await testHousehold(t, { migrateBefore: customIncomeMigration });
+  const request = localRequests(db);
+  const input = { category: "income-salary", currency: "USD", amount: "25.75", receivedOn: "2026-11-18", note: "Work" };
+  const recorded = await request("income", { member: "dad", method: "POST", body: input });
+  assert.equal(recorded.status, 201);
+  const income = await recorded.json() as Income;
+  const correction = { ...input, category: "income-freelance", currency: "LBP", amount: "900000", rate: "90000", revision: 0 };
+  assert.equal((await request(`income/${income.id}`, { member: "mom", method: "PATCH", body: correction })).status, 200);
+  const legacyId = crypto.randomUUID();
+  await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at)
+    VALUES (?, 'demo-household', 'mom', '50', 'USD', '2026-11-15', '2026-11-15T12:00:00Z')`).bind(legacyId).run();
+  const paths = [`income/${income.id}`, `income/${legacyId}`, "transactions?month=2026-11", "income?month=2026-11", "categories"];
+  const read = () => Promise.all(paths.map(async path => {
+    const response = await request(path, { member: "viewer" });
+    assert.equal(response.status, 200);
+    return response.json();
+  }));
+  const before = await read();
+  await applySqlFile(db, customIncomeMigration);
+  assert.deepEqual(await read(), before);
+  const created = await request("categories", { member: "mom", method: "POST", body: { type: "income", nameEn: "Consulting", icon: "Laptop", color: "cat-8" } });
+  assert.equal(created.status, 201);
+  const category = await created.json() as import("../shared/categories.ts").CatalogCategory;
+  const custom = await request("income", { member: "dad", method: "POST", body: { ...input, category: category.id } });
+  assert.equal(custom.status, 201);
+  assert.equal((await custom.json() as Income).category, category.id);
+});
+
+test("members record, correct and find custom Income with exact complete matching totals", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  async function createCategory(body: unknown, member = "mom") {
+    const response = await request("categories", { member, method: "POST", body });
+    assert.equal(response.status, 201);
+    return await response.json() as CatalogCategory;
+  }
+  const categoryInput = { type: "income", nameEn: "Consulting", nameAr: "", icon: "Laptop", color: "cat-8" };
+  const consulting = await createCategory(categoryInput);
+  const expenses = await createCategory({ ...categoryInput, type: "expense" });
+  const arabic = await createCategory({ ...categoryInput, nameEn: null, nameAr: "دخل إضافي" });
+  const bilingual = await createCategory({ ...categoryInput, nameEn: "Royalties", nameAr: "عوائد" });
+  assert.deepEqual([catalogCategoryName(consulting, "ar"), catalogCategoryName(arabic, "en"), catalogCategoryName(bilingual, "ar")], ["Consulting", "دخل إضافي", "عوائد"]);
+  for (const body of [{ ...categoryInput, nameEn: "", nameAr: " " }, { ...categoryInput, icon: "invalid" }, { ...categoryInput, color: "red" }]) {
+    assert.equal((await request("categories", { member: "mom", method: "POST", body })).status, 400);
+  }
+  assert.equal((await request("categories", { member: "mom", method: "POST", body: { ...categoryInput, nameEn: " CONSULTING " } })).status, 409);
+  assert.equal((await request("categories", { member: "mom", method: "POST", body: { ...categoryInput, nameEn: "", nameAr: "دخل إضافي" } })).status, 409);
+  const input = { category: consulting.id, currency: "USD", amount: "12.50", receivedOn: "2026-11-18", note: "Consulting work" };
+  const created = await request("income", { member: "dad", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const usd = await created.json() as Income;
+  const lbp = await request("income", { member: "mom", method: "POST", body: { ...input, amount: "900000", currency: "LBP", rate: "90000" } });
+  assert.equal(lbp.status, 201);
+  const lbpIncome = await lbp.json() as Income;
+  assert.equal(lbpIncome.usdEquivalent, "10.00");
+  const expense = { category: expenses.id, payerId: "dad", paidOn: input.receivedOn, currency: "USD", amount: "5", note: input.note };
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: expense })).status, 201);
+  assert.equal((await request("income", { member: "viewer", method: "POST", body: input })).status, 403);
+  for (const category of [expenses.id, "income-uncategorized", "unknown"]) {
+    assert.equal((await request("income", { member: "mom", method: "POST", body: { ...input, category } })).status, 400);
+    assert.equal((await request(`income/${usd.id}`, { member: "mom", method: "PATCH", body: { ...input, category, revision: 0 } })).status, 400);
+  }
+  assert.equal((await request("expenses", { member: "mom", method: "POST", body: { ...expense, category: consulting.id } })).status, 400);
+  const token = "af".repeat(32);
+  await addPilotInvitation(db, token, "pilot@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } })).status, 200);
+  const foreign = await createCategory(categoryInput, "pilot");
+  assert.equal((await request("income", { member: "pilot", method: "POST", body: input })).status, 400);
+  assert.equal((await request("income", { member: "mom", method: "POST", body: { ...input, category: foreign.id } })).status, 400);
+  assert.equal((await request(`income/${usd.id}`, { member: "mom", method: "PATCH", body: { ...input, category: foreign.id, revision: 0 } })).status, 400);
+  assert.equal((await request(`transactions?category=${foreign.id}`, { member: "mom" })).status, 400);
+
+  async function catalog() {
+    return (await (await request("categories", { member: "mom" })).json() as CategoryCatalog).categories;
+  }
+  assert.equal((await catalog()).find(category => category.id === consulting.id)?.associationCount, 2);
+  const correction = { ...input, category: arabic.id, revision: 0 };
+  assert.equal((await request(`income/${usd.id}`, { member: "viewer", method: "PATCH", body: correction })).status, 403);
+  assert.equal((await request(`income/${usd.id}`, { member: "mom", method: "PATCH", body: correction })).status, 200);
+  const detail = await (await request(`income/${usd.id}`, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(detail.category, arabic.id);
+  assert.equal(detail.recorder.id, "dad");
+  assert.equal(detail.originalAmount, "12.5");
+  assert.equal(detail.corrections[0].correctedBy.id, "mom");
+  assert.deepEqual(detail.corrections[0].previousValues, { category: consulting.id });
+  assert.equal((await request(`income/${usd.id}`, { member: "mom", method: "PATCH", body: correction })).status, 409);
+  assert.equal((await catalog()).find(category => category.id === consulting.id)?.associationCount, 1);
+  assert.equal((await catalog()).find(category => category.id === arabic.id)?.associationCount, 1);
+  assert.equal((await request(`income/${usd.id}`, { member: "dad", method: "DELETE", body: { revision: 1 } })).status, 200);
+  assert.equal((await catalog()).find(category => category.id === arabic.id)?.associationCount, 0);
+  const lbpCorrection = { ...input, amount: "900000", currency: "LBP", rate: "90000", category: bilingual.id, revision: 0 };
+  assert.equal((await request(`income/${lbpIncome.id}`, { member: "dad", method: "PATCH", body: lbpCorrection })).status, 200);
+  const lbpDetail = await (await request(`income/${lbpIncome.id}`, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(lbpDetail.recorder.id, "mom");
+  assert.equal(lbpDetail.corrections[0].correctedBy.id, "dad");
+  assert.deepEqual(lbpDetail.corrections[0].previousValues, { category: consulting.id });
+  assert.equal((await request(`income/${lbpIncome.id}`, { member: "dad", method: "PATCH", body: { ...lbpCorrection, category: consulting.id, revision: 1 } })).status, 200);
+
+  // Populate more than one page, with exact mixed-currency totals, through the request boundary.
+  for (let index = 0; index < 26; index++) {
+    const recorded = await request("income", { member: "mom", method: "POST", body: { ...input, amount: "0.25" } });
+    assert.equal(recorded.status, 201);
+  }
+  const path = `transactions?category=${consulting.id}&month=2026-11&note=Consulting&recorder=mom&status=active`;
+  const page = await (await request(path, { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(page.transactions.length, 25);
+  assert.ok(page.transactions.every(transaction => transaction.type === "income" && transaction.category === consulting.id));
+  assert.deepEqual(page.summary, { matchCount: 27, received: { convertedTotal: "16.50", originalTotals: { USD: "6.50", LBP: "900000" } }, spent: { convertedTotal: "0.00", originalTotals: { USD: "0.00", LBP: "0" } }, netCashFlow: "16.50" });
+  assert.ok(page.nextCursor);
+  const next = await (await request(`${path}&after=${encodeURIComponent(page.nextCursor)}`, { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(next.transactions.length, 2);
+  assert.deepEqual(next.summary, page.summary);
+  assert.equal(next.nextCursor, null);
+  assert.deepEqual((await (await request(`${path}&type=income`, { member: "viewer" })).json() as TransactionHistoryPage).summary, page.summary);
+  assert.equal((await (await request(`${path}&type=expense`, { member: "viewer" })).json() as TransactionHistoryPage).summary.matchCount, 0);
+  assert.equal((await (await request(`transactions?category=${expenses.id}`, { member: "viewer" })).json() as TransactionHistoryPage).summary.netCashFlow, "-5.00");
+  assert.equal((await (await request("transactions?month=2026-11", { member: "viewer" })).json() as TransactionHistoryPage).summary.netCashFlow, "11.50");
+  await db.prepare("UPDATE workspace_categories SET archived = 1 WHERE workspace_id = 'demo-household' AND id = ?").bind(consulting.id).run();
+  assert.equal((await request("income", { member: "dad", method: "POST", body: input })).status, 400);
+  const activeIncome = await request("income", { member: "dad", method: "POST", body: { ...input, category: bilingual.id } });
+  assert.equal(activeIncome.status, 201);
+  const activeEntry = await activeIncome.json() as Income;
+  assert.equal((await request(`income/${activeEntry.id}`, { member: "dad", method: "PATCH", body: { ...input, revision: 0 } })).status, 400);
+  assert.equal((await request("categories", { member: "mom", method: "POST", body: categoryInput })).status, 409);
+  assert.deepEqual((await (await request(path, { member: "viewer" })).json() as TransactionHistoryPage).summary, page.summary);
+  assert.equal((await request("members/dad", { member: "mom", method: "PATCH", body: { role: "viewer" } })).status, 200);
+  assert.equal((await request("income", { member: "dad", method: "POST", body: { ...input, category: bilingual.id } })).status, 403);
+});
+
 test("Category Catalog migration preserves existing financial records, Corrections and classifications", async t => {
   const db = await testHousehold(t, { migrateBefore: "db/migrations/0012-category-catalog.sql" });
   const request = localRequests(db);
@@ -233,15 +384,17 @@ test("Category Catalog migration preserves existing financial records, Correctio
       VALUES (?, ?, 1, 'dad', '2026-11-18T14:00:00Z', ?)`).bind(crypto.randomUUID(), expenseId, JSON.stringify({ category: "electricity" })),
   ]);
   await seedLegacyVoid(db, voidedId, "Duplicate");
-  const incomeInput = { category: "income-salary", currency: "USD", amount: "1250", receivedOn: "2026-11-18" };
-  const received = await request("income", { member: "dad", method: "POST", body: incomeInput });
-  assert.equal(received.status, 201);
-  const income = await received.json() as Income;
-  assert.equal((await request(`income/${income.id}`, { member: "mom", method: "PATCH", body: { ...incomeInput, revision: 0, category: "income-freelance", currency: "LBP", amount: "900000", rate: "90000" } })).status, 200);
+  const incomeId = crypto.randomUUID();
+  await db.batch([
+    db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at, rate, revision, category)
+      VALUES (?, 'demo-household', 'dad', '900000', 'LBP', '2026-11-18', '2026-11-18T12:00:00Z', '90000', 1, 'income-freelance')`).bind(incomeId),
+    db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
+      VALUES (?, ?, 1, 'mom', '2026-11-18T14:00:00Z', ?)`).bind(crypto.randomUUID(), incomeId, JSON.stringify({ category: "income-salary", original: { originalAmount: "1250", currency: "USD" }, rate: null })),
+  ]);
   const legacyIncomeId = crypto.randomUUID();
   await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at)
     VALUES (?, 'demo-household', 'mom', '50', 'USD', '2026-11-15', '2026-11-15T12:00:00Z')`).bind(legacyIncomeId).run();
-  const paths = [`expenses/${expenseId}`, `expenses/${voidedId}`, `income/${income.id}`, `income/${legacyIncomeId}`, "expenses?month=2026-11", "transactions?month=2026-11"];
+  const paths = [`expenses/${expenseId}`, `expenses/${voidedId}`, `income/${incomeId}`, `income/${legacyIncomeId}`, "expenses?month=2026-11", "transactions?month=2026-11"];
   async function readFinancialRecords() {
     return Promise.all(paths.map(async path => {
       const response = await request(path, { member: "viewer" });
@@ -254,6 +407,7 @@ test("Category Catalog migration preserves existing financial records, Correctio
   await applySqlFile(db, "db/migrations/0013-seed-new-workspace-catalog.sql");
   await applySqlFile(db, "db/migrations/0014-recover-unseeded-workspace-catalogs.sql");
   await applySqlFile(db, "db/migrations/0015-category-name-uniqueness.sql");
+  await applySqlFile(db, customIncomeMigration);
   assert.deepEqual(await readFinancialRecords(), before);
   const response = await request("categories", { member: "mom" });
   assert.equal(response.status, 200);
@@ -1822,7 +1976,14 @@ test("Income Category migration preserves legacy records and Correction history"
   assert.equal(before.recorder.id, "mom");
   assert.equal(before.note, "After");
   assert.deepEqual(before.corrections, [{ id: historyId, correctedBy: { id: "dad", name: "Dad", nameAr: "بابا" }, correctedAt: recordedAt, previousValues }]);
+  // Apply the remaining migrations before exercising the current assignment boundary.
+  await applySqlFile(db, "db/migrations/0012-category-catalog.sql");
+  await applySqlFile(db, "db/migrations/0013-seed-new-workspace-catalog.sql");
+  await applySqlFile(db, "db/migrations/0014-recover-unseeded-workspace-catalogs.sql");
+  await applySqlFile(db, "db/migrations/0015-category-name-uniqueness.sql");
+  await applySqlFile(db, customIncomeMigration);
   const correction = { amount: "900000", currency: "LBP", receivedOn: "2026-11-29", note: "After", category: "income-freelance", revision: 1 };
+  assert.equal((await request(path, { member: "dad", method: "PATCH", body: { ...correction, category: "income-uncategorized" } })).status, 400);
   assert.equal((await request(path, { member: "viewer", method: "PATCH", body: correction })).status, 403);
   assert.equal((await request(path, { member: "dad", method: "PATCH", body: correction })).status, 200);
   const after = await (await request(path, { member: "viewer" })).json() as IncomeDetails;

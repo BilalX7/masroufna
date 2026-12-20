@@ -1,7 +1,8 @@
 import type { Language } from "../shared/expenses.ts";
-import { incomeCategoryLabels, type Income } from "../shared/income.ts";
+import type { Income } from "../shared/income.ts";
 import { api } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
+import { CategoryLabel } from "./components/CategoryMark.tsx";
 import { copy } from "./copy.ts";
 import { DeleteRecordAction } from "./DeleteRecordAction.tsx";
 import { HistoryDate } from "./HistoryLedger.tsx";
@@ -15,7 +16,7 @@ export function DeleteIncomeAction({ income, revision, lang, iconOnly = false, o
       conflict: t.deleteIncomeConflict, notFound: t.incomeNotFound, refresh: t.refreshIncome }}
     summary={<>
       <div>
-        <p className="font-semibold">{incomeCategoryLabels[income.category][lang]}</p>
+        <p className="font-semibold"><CategoryLabel category={income.category} lang={lang} /></p>
         <span className="text-sm text-muted-foreground"><HistoryDate value={income.receivedOn} lang={lang} /></span>
       </div>
       <Amount value={income.originalAmount} currency={income.currency} minimumFractionDigits={income.currency === "USD" ? 2 : 0} className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />

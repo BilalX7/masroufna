@@ -1,12 +1,12 @@
 import { isCalendarDate } from "../shared/calendar.ts";
 import { expenseNoteMaxLength, isMonth, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member } from "../shared/expenses.ts";
-import { incomeCategoryLabels } from "../shared/income.ts";
+import { uncategorizedIncomeCategory } from "../shared/income.ts";
 import { summarizeCashFlow } from "../shared/money.ts";
 import type { Transaction, TransactionHistoryFilters, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { RequestError } from "./request-error.ts";
 import { asExpense, asIncome, expenseDetails, incomeDetails, type ExpenseRow, type IncomeRow } from "./transaction-sources.ts";
 import { requireActiveMembership, writerRoleList } from "./workspace-memberships.ts";
-import { expenseCategoryExists } from "./workspace-categories.ts";
+import { catalogCategoryType } from "./workspace-categories.ts";
 
 const historyPageSize = 25;
 type Cursor = [effectiveDate: string, createdAt: string, id: string];
@@ -76,9 +76,8 @@ async function validateFilters(db: D1Database, workspaceId: string, filters: Par
     (filters.note?.trim().length ?? 0) > expenseNoteMaxLength) throw new RequestError("request");
   let categoryType: TransactionType | null = null;
   if (category) {
-    if (Object.hasOwn(incomeCategoryLabels, category)) categoryType = "income";
-    else if (await expenseCategoryExists(db, workspaceId, category)) categoryType = "expense";
-    else throw new RequestError("request");
+    categoryType = category === uncategorizedIncomeCategory ? "income" : await catalogCategoryType(db, workspaceId, category);
+    if (!categoryType) throw new RequestError("request");
     if (expenseOnly && categoryType !== "expense") throw new RequestError("request");
   }
   return { type, category, categoryType, month, recorder, status, note };

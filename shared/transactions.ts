@@ -1,5 +1,5 @@
 import type { Category, Currency, Expense, ExpenseHistoryFilters, ExpenseVoid, Member } from "./expenses.ts";
-import type { Income, RecordedIncomeCategory } from "./income.ts";
+import type { Income } from "./income.ts";
 
 export const transactionsPath = "/api/transactions";
 export type TransactionType = "income" | "expense";
@@ -27,7 +27,7 @@ export type ExpenseTransaction = TransactionFields & {
 export type IncomeTransaction = TransactionFields & {
   id: `income:${string}`;
   type: "income";
-  category: RecordedIncomeCategory;
+  category: Income["category"];
   voided: null;
   source: Income;
 };

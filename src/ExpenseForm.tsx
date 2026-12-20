@@ -5,7 +5,7 @@ import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts"
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { UsdEquivalentPreview } from "./components/Amount.tsx";
-import { ExpenseCategoryPicker } from "./components/CategoryPicker.tsx";
+import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
@@ -106,7 +106,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
-  const categoryField = <ExpenseCategoryPicker lang={lang} value={draft.category} invalid={error === "category"}
+  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} invalid={error === "category"}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}

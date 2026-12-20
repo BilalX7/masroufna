@@ -3,13 +3,13 @@ import {
   Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
 import { categories, type StarterExpenseCategory, type Language } from "../../shared/expenses.ts";
-import { incomeCategoryLabels, type RecordedIncomeCategory } from "../../shared/income.ts";
+import { incomeCategoryLabels, type StarterIncomeCategory } from "../../shared/income.ts";
 import { catalogCategoryName, type CatalogCategory, type CategoryIconName } from "../../shared/categories.ts";
 import { cn } from "../lib/utils.ts";
 import { copy } from "../copy.ts";
 import { useWorkspaceCategories } from "../WorkspaceCategories.tsx";
 
-type StarterCategory = StarterExpenseCategory | RecordedIncomeCategory;
+type StarterCategory = StarterExpenseCategory | StarterIncomeCategory;
 type DisplayCategory = string | CatalogCategory;
 const categoryLabels = { ...categories, ...incomeCategoryLabels };
 export const catalogIcons: Record<CategoryIconName, LucideIcon> = {
@@ -76,13 +76,14 @@ export function CategoryLabel({ category, lang }: { category: DisplayCategory; l
   return <span className="inline-flex min-w-0 items-center gap-2"><CategoryIcon category={current} /><span dir="auto" className="[overflow-wrap:anywhere]">{categoryName(current, lang)}</span></span>;
 }
 
-export function CategoryChip({ category, lang }: { category: DisplayCategory; lang: Language }) {
+export function CategoryChip({ category, lang, showIcon = false }: { category: DisplayCategory; lang: Language; showIcon?: boolean }) {
   const resolve = useCategoryResolver();
   const current = resolve(category);
-  const { color } = appearance(current);
+  const { color, icon: Icon } = appearance(current);
   return <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
     style={{ backgroundColor: `color-mix(in oklab, ${color} 14%, transparent)`, color: `color-mix(in oklab, ${color} 70%, var(--foreground))` }}>
-    <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+    {showIcon ? <Icon className="size-3.5 shrink-0" strokeWidth={1.8} style={{ color }} aria-hidden="true" /> :
+      <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />}
     <span dir="auto" className="[overflow-wrap:anywhere]">{categoryName(current, lang)}</span>
   </span>;
 }

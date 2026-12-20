@@ -14,21 +14,18 @@ export const incomeCategories = {
   "income-other": { en: "Other", ar: "أخرى" },
 } as const;
 
+export const uncategorizedIncomeCategory = "income-uncategorized";
+
 export const incomeCategoryLabels = {
   ...incomeCategories,
-  "income-uncategorized": { en: "Uncategorized", ar: "غير مصنّف" },
+  [uncategorizedIncomeCategory]: { en: "Uncategorized", ar: "غير مصنّف" },
 } as const;
 
-export type IncomeCategory = keyof typeof incomeCategories;
-export type RecordedIncomeCategory = keyof typeof incomeCategoryLabels;
-
-export function isIncomeCategory(value: unknown): value is IncomeCategory {
-  return typeof value === "string" && Object.hasOwn(incomeCategories, value);
-}
+export type StarterIncomeCategory = keyof typeof incomeCategoryLabels;
 
 export type Income = {
   id: string;
-  category: RecordedIncomeCategory;
+  category: string;
   originalAmount: string;
   currency: Currency;
   receivedOn: string;
@@ -40,7 +37,7 @@ export type Income = {
 
 export type IncomeInput = {
   amount: string;
-  category: IncomeCategory;
+  category: string;
   receivedOn: string;
   note?: string;
 } & ({ currency: "USD"; rate?: never } | { currency: "LBP"; rate: string });

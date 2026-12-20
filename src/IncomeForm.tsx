@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import type { Currency, Language } from "../shared/expenses.ts";
-import { incomeCategories, incomeNoteMaxLength, isIncomeCategory, suggestedIncomeRate, type Income, type IncomeCategory, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { incomeNoteMaxLength, uncategorizedIncomeCategory, suggestedIncomeRate, type Income, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { activeCatalogCategories } from "../shared/categories.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
@@ -11,16 +12,18 @@ import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 
 export function IncomeForm({ lang, correction, onClose, onSaved }: {
   lang: Language; onClose: () => void; onSaved: (entry: Income) => void;
   correction?: { entry: IncomeDetails; onRefresh: () => void };
 }) {
   const t = copy[lang];
+  const { data, refresh } = useWorkspaceCategories();
   const entry = correction?.entry;
   const [amount, setAmount] = useState(entry?.originalAmount ?? "");
   const [currency, setCurrency] = useState<Currency>(entry?.currency ?? "USD");
-  const [category, setCategory] = useState<IncomeCategory | "">(isIncomeCategory(entry?.category) ? entry.category : "");
+  const [category, setCategory] = useState(entry?.category === uncategorizedIncomeCategory ? "" : entry?.category ?? "");
   const [rate, setRate] = useState(() => entry?.rate ?? numberText(suggestedIncomeRate));
   const [receivedOn, setReceivedOn] = useState(() => entry?.receivedOn ?? dateToday());
   const [note, setNote] = useState(entry?.note ?? "");
@@ -48,7 +51,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
       setError("amount");
       return;
     }
-    if (!category) {
+    if (!activeCatalogCategories(data, "income").some(choice => choice.id === category)) {
       setError("income-category");
       return;
     }
@@ -73,7 +76,9 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
       if (activeForm.current) onSaved(saved);
     } catch (failure) {
       if (activeForm.current) {
-        setError(failureCode(failure));
+        const code = failureCode(failure);
+        setError(code);
+        if (code === "income-category") refresh();
         setBusy(false);
       }
     }
@@ -120,7 +125,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
                 aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />
             </label>
           </div>
-          <CategoryPicker lang={lang} value={category} options={incomeCategories} invalid={error === "income-category"}
+          <CategoryPicker lang={lang} type="income" value={category} invalid={error === "income-category"}
             onChange={value => { setCategory(value); setError(null); }} />
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.optionalNote}

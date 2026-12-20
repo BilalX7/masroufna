@@ -144,9 +144,9 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
                   aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{note}</bdi></button> : "—"}
                 {voided && !combined && <span className="sr-only">{t.voidedStatus}</span>}
               </td>
-              <td className="py-4">{note ? <CategoryChip category={category} lang={lang} /> :
+              <td className="py-4">{note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
                 <button type="button" className="rounded-full hover:underline" aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>
-                  <CategoryChip category={category} lang={lang} />
+                  <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} />
                 </button>}
               </td>
               <td className={`history-amount py-4 ${combined ? "min-w-32" : ""} ${amountColor(row)}`}><HistoryAmounts row={row} lang={lang} /></td>

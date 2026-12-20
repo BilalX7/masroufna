@@ -38,7 +38,7 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
     <section className="grid gap-4" aria-labelledby="categories-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="categories-title" className="text-xl font-semibold">{t.categories}</h2>
-        {tab === "expense" && <Button className="rounded-full" disabled={!data} aria-haspopup="dialog" onClick={() => setCreating(true)}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>}
+        <Button className="rounded-full" disabled={!data} aria-haspopup="dialog" onClick={() => setCreating(true)}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>
       </div>
       <div role="tablist" aria-label={t.categories} onKeyDown={moveTab} className="grid grid-cols-2 gap-1 rounded-full border border-border bg-muted p-1 sm:w-fit sm:min-w-64">
         {tabs.map(item => <Button key={item} id={`category-tab-${item}`} role="tab" variant="ghost" tabIndex={tab === item ? 0 : -1}
@@ -72,6 +72,6 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         </div>}
       </div>)}
     </section>
-    {creating && <CategoryCreateForm lang={lang} onClose={() => setCreating(false)} onCreated={category => { categoryCreated(category); setCreating(false); setSearch(""); }} />}
+    {creating && <CategoryCreateForm lang={lang} type={tab} onClose={() => setCreating(false)} onCreated={category => { categoryCreated(category); setCreating(false); setSearch(""); }} />}
   </section>;
 }

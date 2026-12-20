@@ -1,13 +1,15 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import { canManageExpenses, isMonth, type Member } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, isIncomeCategory, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
+import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
+import { activeCategory, requireActiveCategory } from "./workspace-categories.ts";
 
 const entries = `${incomeDetails} WHERE i.household_id = ?`;
+const activeIncomeCategory = activeCategory("income");
 
 const reviewedIncomeTarget = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
 
@@ -24,7 +26,7 @@ function validateIncome(input: unknown, today: string, savedRate: string | null 
   if (originalAmount === null) throw new RequestError("amount");
   const rate = currency === "LBP" ? (submittedRate === undefined ? savedRate : parseExchangeRate(submittedRate)) : null;
   if (currency === "LBP" && rate === null) throw new RequestError("rate");
-  if (!isIncomeCategory(category)) throw new RequestError("income-category");
+  if (typeof category !== "string" || !category || category === uncategorizedIncomeCategory) throw new RequestError("income-category");
   if (note != null && (typeof note !== "string" || note.trim().length > incomeNoteMaxLength)) {
     throw new RequestError("note");
   }
@@ -57,8 +59,10 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
     return row;
   }
 
-  async function rejectMutation(): Promise<never> {
-    await requireWriter();
+  async function rejectMutation(actor: Membership, category?: string): Promise<never> {
+    const current = await requireWriter();
+    if (current.id !== actor.id || current.workspaceId !== actor.workspaceId) throw new RequestError("forbidden", 403);
+    if (category !== undefined) await requireActiveCategory(db, actor.workspaceId, category, "income");
     throw new RequestError("conflict", 409);
   }
 
@@ -67,12 +71,13 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const actor = await requireWriter();
       const now = new Date();
       const entry = validateIncome(input, dateToday(now));
+      await requireActiveCategory(db, actor.workspaceId, entry.category, "income");
       const id = crypto.randomUUID();
       const result = await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, category)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive}`)
-        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category, actor.workspaceId, actor.id)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${activeIncomeCategory}`)
+        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category, actor.workspaceId, actor.id, actor.workspaceId, entry.category)
         .run();
-      if (result.meta.changes === 0) throw new RequestError("forbidden", 403);
+      if (result.meta.changes === 0) return rejectMutation(actor, entry.category);
       const { workspaceId, role, ...recorder } = actor;
       return withUsdEquivalent({ ...entry, id, recorder });
     },
@@ -105,7 +110,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const revision = requireReviewedRevision(input, row.revision);
       const result = await db.prepare(`DELETE FROM income WHERE ${reviewedIncomeTarget}`)
         .bind(...reviewedIncomeValues(id, actor, revision)).run();
-      if (result.meta.changes === 0) await rejectMutation();
+      if (result.meta.changes === 0) await rejectMutation(actor);
     },
     async correct(id: string, input: unknown): Promise<Income> {
       const actor = await requireWriter();
@@ -114,24 +119,25 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const current = asIncome(row);
       const now = new Date();
       const next = validateIncome(input, dateToday(now), current.rate);
+      await requireActiveCategory(db, actor.workspaceId, next.category, "income");
       const previous = previousValuesOfCorrection(current, next);
-      const targetValues = reviewedIncomeValues(id, actor, revision);
+      const targetValues = [...reviewedIncomeValues(id, actor, revision), actor.workspaceId, next.category];
       if (Object.keys(previous).length === 0) {
-        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget}`).bind(...targetValues).first();
-        return unchanged ? current : rejectMutation();
+        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND ${activeIncomeCategory}`).bind(...targetValues).first();
+        return unchanged ? current : rejectMutation(actor, next.category);
       }
 
       // The batch can update Income only if it appended a Correction for the reviewed revision.
       const correctionId = crypto.randomUUID();
       const [history] = await db.batch([
         db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
-          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget}`)
+          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND ${activeIncomeCategory}`)
           .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
         db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, category = ?, revision = revision + 1
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)
           .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, next.category, correctionId),
       ]);
-      if (history.meta.changes === 0) return rejectMutation();
+      if (history.meta.changes === 0) return rejectMutation(actor, next.category);
       return withUsdEquivalent({ ...current, ...next });
     },
   };

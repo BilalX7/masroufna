@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { type Correction, type Language, type Parent } from "../shared/expenses.ts";
-import { incomeCategoryLabels, type IncomeCorrection } from "../shared/income.ts";
+import type { IncomeCorrection } from "../shared/income.ts";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { copy, parentName, readableDate, readableDateTime } from "./copy.ts";
 import { CategoryLabel } from "./components/CategoryMark.tsx";
@@ -28,7 +28,7 @@ export function IncomeCorrectionHistory({ corrections, lang }: { corrections: In
     return { ...correction, values: [
       { label: t.incomeAmount, value: original && <Amount value={original.originalAmount} currency={original.currency} className="money font-semibold" /> },
       { label: t.incomeRate, value: previousRate(rate, t.none) },
-      { label: t.category, value: category && incomeCategoryLabels[category][lang] },
+      { label: t.category, value: category && <CategoryLabel category={category} lang={lang} /> },
       { label: t.incomeDate, value: receivedOn && <time dateTime={receivedOn} dir="ltr" className="money"><bdi>{readableDate(receivedOn, lang)}</bdi></time> },
       { label: t.note, value: previousNote(note, t.none) },
     ].filter(field => field.value !== undefined) };

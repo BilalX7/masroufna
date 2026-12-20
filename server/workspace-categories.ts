@@ -1,16 +1,19 @@
 import { categoryColors, categoryIcons, type CatalogCategory, type CategoryCatalog, type CategoryInput } from "../shared/categories.ts";
 import { activeWorkspaceMember, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
 import { RequestError } from "./request-error.ts";
+import type { TransactionType } from "../shared/transactions.ts";
 
-export const activeExpenseCategory = `EXISTS (SELECT 1 FROM workspace_categories WHERE workspace_id = ? AND id = ? AND type = 'expense' AND archived = 0)`;
-
-export async function requireActiveExpenseCategory(db: D1Database, workspaceId: string, category: string) {
-  const available = await db.prepare(`SELECT 1 WHERE ${activeExpenseCategory}`).bind(workspaceId, category).first();
-  if (!available) throw new RequestError("category");
+export function activeCategory(type: TransactionType) {
+  return `EXISTS (SELECT 1 FROM workspace_categories WHERE workspace_id = ? AND id = ? AND type = '${type}' AND archived = 0)`;
 }
 
-export async function expenseCategoryExists(db: D1Database, workspaceId: string, category: string) {
-  return Boolean(await db.prepare("SELECT 1 FROM workspace_categories WHERE workspace_id = ? AND id = ? AND type = 'expense'").bind(workspaceId, category).first());
+export async function requireActiveCategory(db: D1Database, workspaceId: string, category: string, type: TransactionType) {
+  const available = await db.prepare(`SELECT 1 WHERE ${activeCategory(type)}`).bind(workspaceId, category).first();
+  if (!available) throw new RequestError(type === "expense" ? "category" : "income-category");
+}
+
+export async function catalogCategoryType(db: D1Database, workspaceId: string, category: string) {
+  return db.prepare("SELECT type FROM workspace_categories WHERE workspace_id = ? AND id = ?").bind(workspaceId, category).first<TransactionType>("type");
 }
 
 function categoryNameInput(value: unknown): string | null {
@@ -22,7 +25,7 @@ function categoryNameInput(value: unknown): string | null {
 function validateCategory(input: unknown): CategoryInput {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
   const { type, nameEn, nameAr, icon, color, workspaceId } = input as Record<string, unknown>;
-  if (type !== "expense" || workspaceId !== undefined) throw new RequestError("request");
+  if ((type !== "expense" && type !== "income") || workspaceId !== undefined) throw new RequestError("request");
   const en = categoryNameInput(nameEn);
   const ar = categoryNameInput(nameAr);
   if (!en && !ar) throw new RequestError("category-name");
