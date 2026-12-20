@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { Pencil, Plus, Search, Shapes } from "lucide-react";
+import { Archive, ArchiveRestore, Pencil, Plus, Search, Shapes } from "lucide-react";
 import { activeCatalogCategories, searchCatalogCategories, type CatalogCategory } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
 import type { TransactionType } from "../shared/transactions.ts";
@@ -8,6 +8,7 @@ import { Button, Input } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { CategoryForm } from "./CategoryForm.tsx";
+import { api, failureCode } from "./api.ts";
 
 const tabs: TransactionType[] = ["expense", "income"];
 
@@ -17,6 +18,8 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
   const [tab, setTab] = useState<TransactionType>("expense");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<{ type: TransactionType; category?: CatalogCategory } | null>(null);
+  const [changing, setChanging] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
 
   function moveTab(event: KeyboardEvent<HTMLDivElement>) {
     let next: TransactionType;
@@ -30,15 +33,59 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
   }
 
   const active = activeCatalogCategories(data, tab);
-  const visible = searchCatalogCategories(active, search, lang);
+  const archived = data?.categories.filter(category => category.type === tab && category.archived) ?? [];
   const labels = { expense: t.expenses, income: t.income };
+
+  async function changeAvailability(category: CatalogCategory) {
+    if (changing) return;
+    setChanging(category.id);
+    setActionError(null);
+    try {
+      categorySaved(await api.setCategoryArchived(category.id, !category.archived));
+    } catch (failure) {
+      setActionError(failureCode(failure));
+      refresh();
+    } finally {
+      setChanging(null);
+    }
+  }
+
+  function categoryList(categories: CatalogCategory[], empty: string) {
+    const visible = searchCatalogCategories(categories, search, lang);
+    return <div className="history-card">
+      {visible.length === 0 ? <div className="grid justify-items-center gap-3 p-8 text-center">
+        <span className="history-empty-icon grid size-12 place-items-center rounded-2xl" aria-hidden="true"><Shapes size={22} strokeWidth={1.8} /></span>
+        <p role="status" className="text-muted-foreground">{categories.length === 0 ? empty : t.categoriesNoMatches}</p>
+      </div> : <>
+        <div className="flex justify-between gap-4 bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground sm:px-5">
+          <span>{t.category}</span><span className="me-24">{t.categoryRecords}</span>
+        </div>
+        <ul className="divide-y divide-border">
+          {visible.map(category => {
+            const label = categoryName(category, lang);
+            const action = category.archived ? t.restoreCategory : t.archiveCategory;
+            const Icon = category.archived ? ArchiveRestore : Archive;
+            return <li key={category.id} className="flex min-w-0 items-center gap-2 px-3 py-3 sm:gap-3 sm:px-5">
+              <CategoryIcon category={category} size="md" />
+              <span dir="auto" className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{label}</span>
+              <span className="money shrink-0 text-sm font-semibold" dir="ltr"><span className="sr-only">{t.categoryRecords} </span>{category.associationCount}</span>
+              <div className="flex shrink-0">
+                <Button variant="ghost" className="size-11 rounded-full p-0 text-muted-foreground" aria-label={`${t.editCategory}: ${label}`} title={t.editCategory} aria-haspopup="dialog" disabled={changing !== null} onClick={() => setForm({ type: category.type, category })}><Pencil size={17} strokeWidth={1.8} aria-hidden="true" /></Button>
+                <Button variant="ghost" className="size-11 rounded-full p-0 text-muted-foreground" aria-label={`${action}: ${label}`} title={action} disabled={changing !== null} onClick={() => void changeAvailability(category)}><Icon size={18} strokeWidth={1.8} aria-hidden="true" /></Button>
+              </div>
+            </li>;
+          })}
+        </ul>
+      </>}
+    </div>;
+  }
 
   return <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
     <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
     <section className="grid gap-4" aria-labelledby="categories-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="categories-title" className="text-xl font-semibold">{t.categories}</h2>
-        <Button className="rounded-full" disabled={!data} aria-haspopup="dialog" onClick={() => setForm({ type: tab })}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>
+        <Button className="rounded-full" disabled={!data || changing !== null} aria-haspopup="dialog" onClick={() => setForm({ type: tab })}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>
       </div>
       <div role="tablist" aria-label={t.categories} onKeyDown={moveTab} className="grid grid-cols-2 gap-1 rounded-full border border-border bg-muted p-1 sm:w-fit sm:min-w-64">
         {tabs.map(item => <Button key={item} id={`category-tab-${item}`} role="tab" variant="ghost" tabIndex={tab === item ? 0 : -1}
@@ -50,25 +97,15 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         <Input type="search" aria-label={t.categorySearch} placeholder={t.categorySearch} value={search} onChange={event => setSearch(event.target.value)} className="history-filter-control ps-10" />
       </div>
       {tabs.map(item => <div key={item} id={`category-panel-${item}`} role="tabpanel" aria-labelledby={`category-tab-${item}`} hidden={tab !== item}>
-        {tab === item && <div className="history-card">
+        {tab === item && <div className="grid gap-4">
           {error != null ? <div className="grid justify-items-start gap-3 bg-coral-soft p-5">
             <p role="alert" className="text-destructive">{errorMessage(error, lang)}</p>
             <Button variant="outline" className="rounded-full" onClick={refresh}>{t.retry}</Button>
-          </div> : !data ? <p role="status" className="p-5 text-muted-foreground">{t.loading}</p> : visible.length === 0 ? <div className="grid justify-items-center gap-3 p-8 text-center">
-            <span className="history-empty-icon grid size-12 place-items-center rounded-2xl" aria-hidden="true"><Shapes size={22} strokeWidth={1.8} /></span>
-            <p role="status" className="text-muted-foreground">{active.length === 0 ? t.categoriesEmpty : t.categoriesNoMatches}</p>
-          </div> : <>
-            <div className="flex justify-between gap-4 bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground sm:px-5">
-              <span>{t.category}</span><span className="me-14">{t.categoryRecords}</span>
-            </div>
-            <ul className="divide-y divide-border">
-              {visible.map(category => <li key={category.id} className="flex min-w-0 items-center gap-3 px-4 py-3 sm:px-5">
-                <CategoryIcon category={category} size="md" />
-                <span dir="auto" className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{categoryName(category, lang)}</span>
-                <span className="money shrink-0 text-sm font-semibold" dir="ltr"><span className="sr-only">{t.categoryRecords} </span>{category.associationCount}</span>
-                <Button variant="ghost" className="size-11 shrink-0 rounded-full p-0 text-muted-foreground" aria-label={`${t.editCategory}: ${categoryName(category, lang)}`} title={t.editCategory} aria-haspopup="dialog" onClick={() => setForm({ type: category.type, category })}><Pencil size={17} strokeWidth={1.8} aria-hidden="true" /></Button>
-              </li>)}
-            </ul>
+          </div> : !data ? <p role="status" className="p-5 text-muted-foreground">{t.loading}</p> : <>
+            {actionError != null && <p role="alert" className="rounded-xl bg-coral-soft p-3 text-sm text-destructive">{errorMessage(actionError, lang)}</p>}
+            {changing && <p role="status" className="text-sm text-muted-foreground">{t.saving}</p>}
+            <section aria-label={t.activeCategories} className="grid gap-2"><h3 className="font-semibold">{t.activeCategories}</h3>{categoryList(active, t.categoriesEmpty)}</section>
+            <section aria-label={t.archivedCategories} className="grid gap-2"><h3 className="font-semibold">{t.archivedCategories}</h3>{categoryList(archived, t.archivedCategoriesEmpty)}</section>
           </>}
         </div>}
       </div>)}

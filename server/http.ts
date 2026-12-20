@@ -11,7 +11,7 @@ import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
 import { changeWorkspaceMemberRole, removeWorkspaceMember } from "./workspace-memberships.ts";
-import { createWorkspaceCategory, listWorkspaceCategories, updateWorkspaceCategory } from "./workspace-categories.ts";
+import { createWorkspaceCategory, listWorkspaceCategories, setWorkspaceCategoryArchived, updateWorkspaceCategory } from "./workspace-categories.ts";
 import { categoriesPath } from "../shared/categories.ts";
 
 export interface Env {
@@ -151,11 +151,12 @@ export async function categoriesResponse(request: Request, db: D1Database, ident
         return json(await createWorkspaceCategory(db, identity, await jsonBody(request)), 201);
       }
     } else {
-      const id = url.pathname.slice(categoriesPath.length + 1);
-      if (!/^[a-z0-9-]+$/i.test(id)) return problem("not-found", 404);
+      const route = /^([a-z0-9-]+)(\/archive)?$/i.exec(url.pathname.slice(categoriesPath.length + 1));
+      if (!route) return problem("not-found", 404);
       if (request.method === "PATCH") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
-        return json(await updateWorkspaceCategory(db, identity, id, await jsonBody(request)));
+        const input = await jsonBody(request);
+        return json(await (route[2] ? setWorkspaceCategoryArchived(db, identity, route[1], input) : updateWorkspaceCategory(db, identity, route[1], input)));
       }
     }
     return problem("request", 405);

@@ -128,7 +128,8 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const actor = await requireWriter();
       const current = await getExpense(actor.workspaceId, id);
       const next = validateExpense(input, current);
-      await requireActiveCategory(db, actor.workspaceId, next.category, "expense");
+      const categoryChanged = current.category !== next.category;
+      if (categoryChanged) await requireActiveCategory(db, actor.workspaceId, next.category, "expense");
       if (current.voided) throw new ExpenseError("voided", 409);
       const revision = requireReviewedRevision(input, current.revision);
       const payerChanged = current.payment.payer.id !== next.payerId;
@@ -143,9 +144,9 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           SELECT ?, id, revision + 1, ?, ?, ? FROM expenses
           WHERE id = ? AND household_id = ? AND revision = ?
             AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)
-            AND ${writerStillActive} AND (? = 0 OR ${payerStillActive}) AND ${activeExpenseCategory}`)
+            AND ${writerStillActive} AND (? = 0 OR ${payerStillActive}) AND (? = 0 OR ${activeExpenseCategory})`)
           .bind(correctionId, actor.id, new Date().toISOString(), JSON.stringify(previousValues), id, actor.workspaceId, revision,
-            actor.workspaceId, actor.id, Number(payerChanged), actor.workspaceId, next.payerId, actor.workspaceId, next.category),
+            actor.workspaceId, actor.id, Number(payerChanged), actor.workspaceId, next.payerId, Number(categoryChanged), actor.workspaceId, next.category),
         db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, note = ?, revision = revision + 1
           WHERE id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
           .bind(next.category, next.billingFrom, next.billingThrough, next.note, correctionId),
@@ -154,7 +155,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
           .bind(next.payerId, next.paidOn, next.amount, next.currency, next.rate, correctionId),
         db.prepare(`${expenseDetails} WHERE e.id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`).bind(correctionId),
       ]);
-      if (history.meta.changes === 0) return explainRejectedWrite(actor, payerChanged ? next.payerId : undefined, next.category);
+      if (history.meta.changes === 0) return explainRejectedWrite(actor, payerChanged ? next.payerId : undefined, categoryChanged ? next.category : undefined);
       return asExpense(updated.results[0]);
     },
     async delete(id: string, input: unknown): Promise<void> {

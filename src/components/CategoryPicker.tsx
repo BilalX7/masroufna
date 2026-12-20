@@ -1,7 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Language } from "../../shared/expenses.ts";
-import { activeCatalogCategories, searchCatalogCategories, type CatalogCategory } from "../../shared/categories.ts";
+import { assignableCatalogCategories, searchCatalogCategories, type CatalogCategory } from "../../shared/categories.ts";
 import { incomeCategoryLabels, uncategorizedIncomeCategory } from "../../shared/income.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
 import { copy, errorMessage } from "../copy.ts";
@@ -11,8 +11,8 @@ import { Button, Input } from "./ui.tsx";
 
 type Choice = { id: string; label: string; type: TransactionType | null; category: CatalogCategory | string | null };
 
-export function CategoryPicker({ lang, type, value, invalid = false, onChange, historical = false }: {
-  lang: Language; type: TransactionType | "all"; value: string; invalid?: boolean; onChange: (value: string) => void; historical?: boolean;
+export function CategoryPicker({ lang, type, value, invalid = false, onChange, historical = false, retainedId }: {
+  lang: Language; type: TransactionType | "all"; value: string; invalid?: boolean; onChange: (value: string) => void; historical?: boolean; retainedId?: string;
 }) {
   const t = copy[lang];
   const { data, error, refresh } = useWorkspaceCategories();
@@ -24,13 +24,13 @@ export function CategoryPicker({ lang, type, value, invalid = false, onChange, h
   const container = useRef<HTMLDivElement>(null);
   const available = historical
     ? (data?.categories ?? []).filter(category => type === "all" || category.type === type)
-    : type === "all" ? [] : activeCatalogCategories(data, type);
+    : type === "all" ? [] : assignableCatalogCategories(data, type, retainedId);
   const includeUncategorized = historical && type !== "expense";
   const typeLabel = { income: t.income, expense: t.expenses };
 
   function choices(query: string): Choice[] {
     const result: Choice[] = searchCatalogCategories(available, query, lang).map(category => ({
-      id: category.id, label: categoryName(category, lang), type: category.type, category,
+      id: category.id, label: `${categoryName(category, lang)}${!historical && category.archived ? ` · ${t.archivedCategories}` : ""}`, type: category.type, category,
     }));
     const legacyLabels = incomeCategoryLabels[uncategorizedIncomeCategory];
     if (includeUncategorized && Object.values(legacyLabels).some(name => name.toLowerCase().includes(query.trim().toLowerCase()))) {

@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import type { Currency, Language } from "../shared/expenses.ts";
 import { incomeNoteMaxLength, uncategorizedIncomeCategory, suggestedIncomeRate, type Income, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
-import { activeCatalogCategories } from "../shared/categories.ts";
+import { assignableCatalogCategories } from "../shared/categories.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
@@ -51,8 +51,9 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
       setError("amount");
       return;
     }
-    if (!activeCatalogCategories(data, "income").some(choice => choice.id === category)) {
+    if (!assignableCatalogCategories(data, "income", entry?.category).some(choice => choice.id === category)) {
       setError("income-category");
+      refresh();
       return;
     }
     let input: IncomeInput = { amount: originalAmount, currency: "USD", receivedOn, note, category };
@@ -125,7 +126,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
                 aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />
             </label>
           </div>
-          <CategoryPicker lang={lang} type="income" value={category} invalid={error === "income-category"}
+          <CategoryPicker lang={lang} type="income" value={category} retainedId={entry?.category} invalid={error === "income-category"}
             onChange={value => { setCategory(value); setError(null); }} />
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.optionalNote}

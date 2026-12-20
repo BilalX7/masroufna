@@ -119,25 +119,26 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const current = asIncome(row);
       const now = new Date();
       const next = validateIncome(input, dateToday(now), current.rate);
-      await requireActiveCategory(db, actor.workspaceId, next.category, "income");
+      const categoryChanged = current.category !== next.category;
+      if (categoryChanged) await requireActiveCategory(db, actor.workspaceId, next.category, "income");
       const previous = previousValuesOfCorrection(current, next);
-      const targetValues = [...reviewedIncomeValues(id, actor, revision), actor.workspaceId, next.category];
+      const targetValues = [...reviewedIncomeValues(id, actor, revision), Number(categoryChanged), actor.workspaceId, next.category];
       if (Object.keys(previous).length === 0) {
-        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND ${activeIncomeCategory}`).bind(...targetValues).first();
-        return unchanged ? current : rejectMutation(actor, next.category);
+        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND (? = 0 OR ${activeIncomeCategory})`).bind(...targetValues).first();
+        return unchanged ? current : rejectMutation(actor, categoryChanged ? next.category : undefined);
       }
 
       // The batch can update Income only if it appended a Correction for the reviewed revision.
       const correctionId = crypto.randomUUID();
       const [history] = await db.batch([
         db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
-          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND ${activeIncomeCategory}`)
+          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND (? = 0 OR ${activeIncomeCategory})`)
           .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
         db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, category = ?, revision = revision + 1
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)
           .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, next.category, correctionId),
       ]);
-      if (history.meta.changes === 0) return rejectMutation(actor, next.category);
+      if (history.meta.changes === 0) return rejectMutation(actor, categoryChanged ? next.category : undefined);
       return withUsdEquivalent({ ...current, ...next });
     },
   };

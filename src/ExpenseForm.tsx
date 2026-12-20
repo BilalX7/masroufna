@@ -13,7 +13,7 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
-import { activeCatalogCategories } from "../shared/categories.ts";
+import { assignableCatalogCategories } from "../shared/categories.ts";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
@@ -78,7 +78,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!amount) { setError("amount"); return; }
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
-    if (!draft.category || !activeCatalogCategories(data, "expense").some(category => category.id === draft.category)) { setError("category"); return; }
+    if (!draft.category || !assignableCatalogCategories(data, "expense", expense?.category).some(category => category.id === draft.category)) { setError("category"); refresh(); return; }
     if (!payerSelected) { setError("payer"); return; }
     setBusy(true);
     setError(null);
@@ -106,7 +106,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
-  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} invalid={error === "category"}
+  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} retainedId={expense?.category} invalid={error === "category"}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}

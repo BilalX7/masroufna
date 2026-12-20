@@ -32,6 +32,10 @@ export function activeCatalogCategories(catalog: CategoryCatalog | null, type: T
   return catalog?.categories.filter(category => category.type === type && !category.archived) ?? [];
 }
 
+export function assignableCatalogCategories(catalog: CategoryCatalog | null, type: TransactionType, retainedId?: string) {
+  return catalog?.categories.filter(category => category.type === type && (!category.archived || category.id === retainedId)) ?? [];
+}
+
 export function searchCatalogCategories(categories: CatalogCategory[], query: string, lang: Language) {
   const search = query.trim().toLowerCase();
   return categories.filter(category => [category.nameEn, category.nameAr].some(name => name?.toLowerCase().includes(search)))
