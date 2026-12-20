@@ -46,12 +46,12 @@ export function categoryName(category: DisplayCategory | CatalogCategory, lang: 
   return categoryLabels[category][lang];
 }
 
-export function CategoryIcon({ category, className }: { category: DisplayCategory | CatalogCategory; className?: string }) {
+export function CategoryIcon({ category, className, size = "sm" }: { category: DisplayCategory | CatalogCategory; className?: string; size?: "sm" | "md" }) {
   const { icon: Icon, color } = typeof category === "string" ? categoryAppearance[category] : {
     icon: Object.hasOwn(catalogIcons, category.icon) ? catalogIcons[category.icon] : Shapes, color: `var(--${category.color})`,
   };
-  return <span className={cn("expense-category-icon size-6 shrink-0 rounded-lg", className)} style={{ color }} aria-hidden="true">
-    <Icon className="size-2/3" strokeWidth={1.8} />
+  return <span className={cn("expense-category-icon shrink-0", size === "md" ? "size-11 rounded-2xl" : "size-6 rounded-lg", className)} style={{ color }} aria-hidden="true">
+    <Icon className={size === "md" ? "size-5" : "size-2/3"} strokeWidth={1.8} />
   </span>;
 }
 

@@ -142,7 +142,7 @@ button, input, select { font: inherit; }
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
 :root[lang="ar"] :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
-:is(.history-page, .expense-dialog) .numerals, :is(.home-page, .income-page, .transactions-page, .members-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+:is(.history-page, .expense-dialog) .numerals, :is(.home-page, .income-page, .transactions-page, .members-page, .settings-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
 :is(.home-page, .members-page, .settings-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: -0.015em; }
 :root[lang="ar"] :is(.home-page, .members-page, .settings-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: 0; }
 :is(.history-page, .income-page, .transactions-page) {
@@ -185,8 +185,8 @@ button, input, select { font: inherit; }
 
 @media (prefers-reduced-motion: no-preference) {
   :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .invitation-page) { animation: page-appear 300ms ease-out; }
-  :is(.members-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
-  :is(.members-page, .invitation) [data-slot="button"]:active { scale: .95; }
+  :is(.members-page, .settings-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
+  :is(.members-page, .settings-page, .invitation) [data-slot="button"]:active { scale: .95; }
 }
 @keyframes page-appear {
   from { opacity: 0; translate: 0 .6rem; }

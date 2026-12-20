@@ -66,9 +66,9 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
       </div>
       {tabs.map(item => <div key={item} id={`category-panel-${item}`} role="tabpanel" aria-labelledby={`category-tab-${item}`} hidden={tab !== item}>
         {tab === item && <div className="history-card">
-          {error != null ? <div className="grid justify-items-start gap-3 p-5">
+          {error != null ? <div className="grid justify-items-start gap-3 bg-coral-soft p-5">
             <p role="alert" className="text-destructive">{errorMessage(error, lang)}</p>
-            <Button variant="outline" onClick={retry}>{t.retry}</Button>
+            <Button variant="outline" className="rounded-full" onClick={retry}>{t.retry}</Button>
           </div> : !data ? <p role="status" className="p-5 text-muted-foreground">{t.loading}</p> : visible.length === 0 ? <div className="grid justify-items-center gap-3 p-8 text-center">
             <span className="history-empty-icon grid size-12 place-items-center rounded-2xl" aria-hidden="true"><Shapes size={22} strokeWidth={1.8} /></span>
             <p role="status" className="text-muted-foreground">{active.length === 0 ? t.categoriesEmpty : t.categoriesNoMatches}</p>
@@ -78,9 +78,9 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
             </div>
             <ul className="divide-y divide-border">
               {visible.map(category => <li key={category.id} className="flex min-w-0 items-center gap-3 px-4 py-3 sm:px-5">
-                <CategoryIcon category={category} className="size-11 rounded-2xl" />
+                <CategoryIcon category={category} size="md" />
                 <span dir="auto" className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{categoryName(category, lang)}</span>
-                <span className="shrink-0 tabular-nums text-sm font-semibold" dir="ltr"><span className="sr-only">{t.categoryRecords} </span>{category.associationCount}</span>
+                <span className="money shrink-0 text-sm font-semibold" dir="ltr"><span className="sr-only">{t.categoryRecords} </span>{category.associationCount}</span>
               </li>)}
             </ul>
           </>}

@@ -141,6 +141,7 @@ test("Category Catalog migration preserves existing financial records, Correctio
   const before = await readFinancialRecords();
   await applySqlFile(db, "db/migrations/0012-category-catalog.sql");
   await applySqlFile(db, "db/migrations/0013-seed-new-workspace-catalog.sql");
+  await applySqlFile(db, "db/migrations/0014-recover-unseeded-workspace-catalogs.sql");
   assert.deepEqual(await readFinancialRecords(), before);
   const response = await request("categories", { member: "mom" });
   assert.equal(response.status, 200);
@@ -151,6 +152,23 @@ test("Category Catalog migration preserves existing financial records, Correctio
   assert.equal(categories.find(category => category.id === "groceries")?.associationCount, 1);
   assert.equal(categories.find(category => category.id === "income-freelance")?.associationCount, 1);
   assert.equal(categories.find(category => category.id === "income-uncategorized"), undefined);
+});
+
+test("Workspace creation during the Category Catalog rollout receives the complete catalog", async t => {
+  const db = await testHousehold(t, { migrateBefore: "db/migrations/0013-seed-new-workspace-catalog.sql" });
+  const request = localRequests(db);
+  const token = "ac".repeat(32);
+  await addPilotInvitation(db, token, "pilot@example.test");
+  const accepted = await request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } });
+  assert.equal(accepted.status, 200);
+  const migrations = (await readdir(new URL("../db/migrations/", import.meta.url))).filter(file => file.endsWith(".sql") && file >= "0013-seed-new-workspace-catalog.sql").sort();
+  for (const file of migrations) await applySqlFile(db, `db/migrations/${file}`);
+  const catalog = await request("categories", { member: "pilot" });
+  assert.equal(catalog.status, 200);
+  const seeded = await catalog.json() as { categories: unknown[] };
+  assert.equal(seeded.categories.length, 24);
+  await applySqlFile(db, "db/migrations/0014-recover-unseeded-workspace-catalogs.sql");
+  assert.deepEqual(await (await request("categories", { member: "pilot" })).json(), seeded);
 });
 
 test("a Pilot Invitation opens one private Workspace where its Owner can record an Expense", async t => {
