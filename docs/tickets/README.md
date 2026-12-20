@@ -45,3 +45,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [02 — Create and use custom Expense Categories](custom-categories/02-create-and-use-custom-expense-categories.md)
 - [03 — Create and use custom Income Categories](custom-categories/03-create-and-use-custom-income-categories.md)
 - [04 — Recognize custom Expense Categories](custom-categories/04-recognize-custom-expense-categories.md)
+- [05 — Rename and customize Categories](custom-categories/05-rename-and-customize-categories.md)
