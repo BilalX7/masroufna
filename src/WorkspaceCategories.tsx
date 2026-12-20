@@ -7,10 +7,10 @@ type CatalogState = {
   error: unknown;
   loading: boolean;
   refresh: () => void;
-  categoryCreated: (category: CatalogCategory) => void;
+  categorySaved: (category: CatalogCategory) => void;
 };
 
-const WorkspaceCategories = createContext<CatalogState>({ data: null, error: null, loading: true, refresh: () => {}, categoryCreated: () => {} });
+const WorkspaceCategories = createContext<CatalogState>({ data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {} });
 
 export function WorkspaceCategoriesProvider({ children, refreshKey }: { children: ReactNode; refreshKey: string }) {
   const [data, setData] = useState<CategoryCatalog | null>(null);
@@ -39,12 +39,12 @@ export function WorkspaceCategoriesProvider({ children, refreshKey }: { children
     return () => window.removeEventListener("focus", refresh);
   }, []);
 
-  function categoryCreated(category: CatalogCategory) {
+  function categorySaved(category: CatalogCategory) {
     setData(current => current && { categories: [...current.categories.filter(entry => entry.id !== category.id), category] });
     refresh();
   }
 
-  return <WorkspaceCategories.Provider value={{ data, error, loading, refresh, categoryCreated }}>{children}</WorkspaceCategories.Provider>;
+  return <WorkspaceCategories.Provider value={{ data, error, loading, refresh, categorySaved }}>{children}</WorkspaceCategories.Provider>;
 }
 
 export function useWorkspaceCategories() {

@@ -1,4 +1,4 @@
-import { categoryColors, categoryIcons, type CatalogCategory, type CategoryCatalog, type CategoryInput } from "../shared/categories.ts";
+import { categoryColors, categoryIcons, type CatalogCategory, type CategoryCatalog, type CategoryPresentationInput } from "../shared/categories.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
 import { RequestError } from "./request-error.ts";
 import type { TransactionType } from "../shared/transactions.ts";
@@ -22,10 +22,14 @@ function categoryNameInput(value: unknown): string | null {
   return value.trim() || null;
 }
 
-function validateCategory(input: unknown): CategoryInput {
+function categoryFields(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
-  const { type, nameEn, nameAr, icon, color, workspaceId } = input as Record<string, unknown>;
-  if ((type !== "expense" && type !== "income") || workspaceId !== undefined) throw new RequestError("request");
+  const fields = input as Record<string, unknown>;
+  if (fields.workspaceId !== undefined || fields.id !== undefined || fields.archived !== undefined) throw new RequestError("request");
+  return fields;
+}
+
+function validatePresentation({ nameEn, nameAr, icon, color }: Record<string, unknown>): CategoryPresentationInput {
   const en = categoryNameInput(nameEn);
   const ar = categoryNameInput(nameAr);
   if (!en && !ar) throw new RequestError("category-name");
@@ -33,36 +37,68 @@ function validateCategory(input: unknown): CategoryInput {
   if (!selectedIcon) throw new RequestError("category-icon");
   const selectedColor = categoryColors.find(choice => choice === color);
   if (!selectedColor) throw new RequestError("category-color");
-  return { type, nameEn: en, nameAr: ar, icon: selectedIcon, color: selectedColor };
+  return { nameEn: en, nameAr: ar, icon: selectedIcon, color: selectedColor };
 }
+
+function presentationValues({ nameEn, nameAr, icon, color }: CategoryPresentationInput) {
+  const enKey = (nameEn ?? nameAr)!.normalize("NFC").toLowerCase();
+  const arKey = (nameAr ?? nameEn)!.normalize("NFC").toLowerCase();
+  return [nameEn, nameAr, icon, color, enKey, arKey];
+}
+
+const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
 
 export async function createWorkspaceCategory(db: D1Database, identity: string | null, input: unknown): Promise<CatalogCategory> {
   const actor = await requireWorkspaceOwner(db, identity);
-  const category = validateCategory(input);
+  const fields = categoryFields(input);
+  const { type } = fields;
+  if (type !== "expense" && type !== "income") throw new RequestError("request");
+  const category = validatePresentation(fields);
   const id = crypto.randomUUID();
-  const { nameEn, nameAr, type, icon, color } = category;
-  const enKey = (nameEn ?? nameAr)!.normalize("NFC").toLowerCase();
-  const arKey = (nameAr ?? nameEn)!.normalize("NFC").toLowerCase();
   const created = await db.prepare(`INSERT INTO workspace_categories (workspace_id, id, type, name_en, name_ar, icon, color, name_en_key, name_ar_key)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${ownerStillActive}
     ON CONFLICT DO NOTHING RETURNING id`)
-    .bind(actor.workspaceId, id, type, nameEn, nameAr, icon, color, enKey, arKey, actor.workspaceId, actor.id).first();
+    .bind(actor.workspaceId, id, type, ...presentationValues(category), actor.workspaceId, actor.id).first();
   if (!created) {
     const current = await requireWorkspaceOwner(db, identity);
     assertSameMembership(actor, current);
     throw new RequestError("category-name-taken", 409);
   }
-  return { id, ...category, archived: false, associationCount: 0 };
+  return { id, type, ...category, archived: false, associationCount: 0 };
+}
+
+type CategoryRow = Omit<CatalogCategory, "archived"> & { archived: number };
+const categoryProjection = `id, type, name_en AS nameEn, name_ar AS nameAr, icon, color, archived,
+    CASE type
+      WHEN 'expense' THEN (SELECT COUNT(*) FROM expenses e WHERE e.household_id = workspace_categories.workspace_id AND e.category = workspace_categories.id)
+      WHEN 'income' THEN (SELECT COUNT(*) FROM income i WHERE i.household_id = workspace_categories.workspace_id AND i.category = workspace_categories.id)
+    END AS associationCount`;
+
+function catalogCategory(row: CategoryRow): CatalogCategory {
+  return { ...row, archived: row.archived === 1 };
+}
+
+export async function updateWorkspaceCategory(db: D1Database, identity: string | null, id: string, input: unknown): Promise<CatalogCategory> {
+  const actor = await requireWorkspaceOwner(db, identity);
+  const fields = categoryFields(input);
+  if (fields.type !== undefined) throw new RequestError("request");
+  const category = validatePresentation(fields);
+  const updated = await db.prepare(`UPDATE OR IGNORE workspace_categories
+    SET name_en = ?, name_ar = ?, icon = ?, color = ?, name_en_key = ?, name_ar_key = ?
+    WHERE workspace_id = ? AND id = ? AND ${ownerStillActive}
+    RETURNING ${categoryProjection}`)
+    .bind(...presentationValues(category), actor.workspaceId, id, actor.workspaceId, actor.id).first<CategoryRow>();
+  if (!updated) {
+    assertSameMembership(actor, await requireWorkspaceOwner(db, identity));
+    if (!await catalogCategoryType(db, actor.workspaceId, id)) throw new RequestError("category-unavailable", 404);
+    throw new RequestError("category-name-taken", 409);
+  }
+  return catalogCategory(updated);
 }
 
 export async function listWorkspaceCategories(db: D1Database, identity: string | null): Promise<CategoryCatalog> {
   const { workspaceId } = await requireActiveMembership(db, identity);
-  const { results } = await db.prepare(`SELECT c.id, c.type, c.name_en AS nameEn, c.name_ar AS nameAr, c.icon, c.color, c.archived,
-    CASE c.type
-      WHEN 'expense' THEN (SELECT COUNT(*) FROM expenses e WHERE e.household_id = c.workspace_id AND e.category = c.id)
-      WHEN 'income' THEN (SELECT COUNT(*) FROM income i WHERE i.household_id = c.workspace_id AND i.category = c.id)
-    END AS associationCount
-    FROM workspace_categories c WHERE c.workspace_id = ? ORDER BY c.type, c.id`)
-    .bind(workspaceId).all<Omit<CatalogCategory, "archived"> & { archived: number }>();
-  return { categories: results.map(category => ({ ...category, archived: category.archived === 1 })) };
+  const { results } = await db.prepare(`SELECT ${categoryProjection} FROM workspace_categories WHERE workspace_id = ? ORDER BY type, id`)
+    .bind(workspaceId).all<CategoryRow>();
+  return { categories: results.map(catalogCategory) };
 }

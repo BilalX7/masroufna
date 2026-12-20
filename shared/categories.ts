@@ -20,7 +20,8 @@ export type CatalogCategory = {
 };
 
 export type CategoryCatalog = { categories: CatalogCategory[] };
-export type CategoryInput = Pick<CatalogCategory, "type" | "nameEn" | "nameAr" | "icon" | "color">;
+export type CategoryPresentationInput = Pick<CatalogCategory, "nameEn" | "nameAr" | "icon" | "color">;
+export type CategoryInput = CategoryPresentationInput & Pick<CatalogCategory, "type">;
 
 export function catalogCategoryName(category: CatalogCategory, lang: Language) {
   return (lang === "ar" ? category.nameAr || category.nameEn : category.nameEn || category.nameAr) ?? "";

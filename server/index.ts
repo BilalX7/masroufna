@@ -38,7 +38,7 @@ export default {
     }
     if (isIncomePath(url.pathname)) return incomeResponse(request, url, env.DB, identity);
     if (url.pathname === transactionsPath) return transactionsResponse(request, url, env.DB, identity);
-    if (url.pathname === categoriesPath) return categoriesResponse(request, env.DB, identity);
+    if (url.pathname === categoriesPath || url.pathname.startsWith(`${categoriesPath}/`)) return categoriesResponse(request, env.DB, identity);
     return expenseResponse(request, householdExpenses(env.DB, identity), env);
   },
 };

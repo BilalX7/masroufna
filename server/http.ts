@@ -11,7 +11,8 @@ import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
 import { changeWorkspaceMemberRole, removeWorkspaceMember } from "./workspace-memberships.ts";
-import { createWorkspaceCategory, listWorkspaceCategories } from "./workspace-categories.ts";
+import { createWorkspaceCategory, listWorkspaceCategories, updateWorkspaceCategory } from "./workspace-categories.ts";
+import { categoriesPath } from "../shared/categories.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -141,11 +142,21 @@ export async function transactionsResponse(request: Request, url: URL, db: D1Dat
 }
 
 export async function categoriesResponse(request: Request, db: D1Database, identity: string | null) {
+  const url = new URL(request.url);
   try {
-    if (request.method === "GET") return json(await listWorkspaceCategories(db, identity));
-    if (request.method === "POST") {
-      if (!sameOrigin(request, new URL(request.url))) return problem("forbidden", 403);
-      return json(await createWorkspaceCategory(db, identity, await jsonBody(request)), 201);
+    if (url.pathname === categoriesPath) {
+      if (request.method === "GET") return json(await listWorkspaceCategories(db, identity));
+      if (request.method === "POST") {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await createWorkspaceCategory(db, identity, await jsonBody(request)), 201);
+      }
+    } else {
+      const id = url.pathname.slice(categoriesPath.length + 1);
+      if (!/^[a-z0-9-]+$/i.test(id)) return problem("not-found", 404);
+      if (request.method === "PATCH") {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await updateWorkspaceCategory(db, identity, id, await jsonBody(request)));
+      }
     }
     return problem("request", 405);
   } catch (error) {

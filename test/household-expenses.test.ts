@@ -7,6 +7,7 @@ import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session 
 import type { Income, IncomeDetails } from "../shared/income.ts";
 import type { TransactionHistoryPage } from "../shared/transactions.ts";
 import { catalogCategoryName, type CatalogCategory, type CategoryCatalog } from "../shared/categories.ts";
+import { suggestExpense } from "../src/expense-suggestions.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
@@ -173,6 +174,122 @@ test("the Owner creates an Expense Category and members record and review spendi
   await db.prepare("UPDATE workspace_categories SET archived = 1 WHERE workspace_id = 'demo-household' AND id = ?").bind(category.id).run();
   assert.equal((await request("expenses", { member: "mom", method: "POST", body: input })).status, 400);
   assert.equal((await request(`expenses/history?category=${category.id}`, { member: "viewer" })).status, 200);
+});
+
+test("the Owner renames a Category without changing its financial references", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "LBP", amount: "900000", rate: "90000" };
+  const response = await request("expenses", { member: "dad", method: "POST", body: input });
+  assert.equal(response.status, 201);
+  const expense = await response.json() as Expense;
+  const changed = await request("expenses", { member: "mom", method: "POST", body: { ...input, currency: "USD", amount: "12", rate: null } });
+  assert.equal(changed.status, 201);
+  const corrected = await changed.json() as Expense;
+  assert.equal((await request(`expenses/${corrected.id}`, { member: "dad", method: "PATCH", body: { ...input, currency: "USD", amount: "12", rate: null, category: "fuel", revision: 0 } })).status, 200);
+  const patch = { nameEn: " Pets ", nameAr: "الحيوانات الأليفة", icon: "PawPrint", color: "cat-7" };
+  const paths = [`expenses/${expense.id}`, `expenses/${corrected.id}`, "expenses?month=2026-11", "expenses/history?category=groceries", "transactions?category=groceries"];
+  const read = () => Promise.all(paths.map(async path => {
+    const result = await request(path, { member: "viewer" });
+    assert.equal(result.status, 200);
+    return result.json();
+  }));
+  const before = await read();
+  const appearance = await request("categories/groceries", { member: "mom", method: "PATCH", body: { ...patch, nameEn: "Groceries", nameAr: "مشتريات البقالة" } });
+  assert.equal(appearance.status, 200);
+  const appearanceCatalog = await (await request("categories", { member: "dad" })).json() as CategoryCatalog;
+  assert.equal(suggestExpense("$20 at the supermarket", appearanceCatalog).category, "groceries");
+  const updated = await request("categories/groceries", { member: "mom", method: "PATCH", body: patch });
+  assert.equal(updated.status, 200);
+  const category = await updated.json() as CatalogCategory;
+  assert.deepEqual(category, { id: "groceries", type: "expense", ...patch, nameEn: "Pets", archived: false, associationCount: 1 });
+  assert.deepEqual(await read(), before);
+  const catalog = await (await request("categories", { member: "viewer" })).json() as CategoryCatalog;
+  assert.deepEqual(catalog.categories.find(entry => entry.id === "groceries"), category);
+  assert.deepEqual(suggestExpense("$20 at the supermarket", catalog), { amount: "20", currency: "USD" });
+  assert.equal(suggestExpense("$20 for pets", catalog).category, "groceries");
+  assert.equal(suggestExpense("٢٠ دولار عالحيوانات الأليفة", catalog).category, "groceries");
+  assert.deepEqual((before[1] as ExpenseDetails).corrections[0].previousValues, { category: "groceries" });
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: input })).status, 201);
+});
+
+test("the Owner customizes an Income Category used in current and previous assignments", async t => {
+  const request = localRequests(await testHousehold(t));
+  const created = await request("categories", { member: "mom", method: "POST", body: { type: "income", nameEn: "Consulting", icon: "Laptop", color: "cat-8" } });
+  assert.equal(created.status, 201);
+  const custom = await created.json() as CatalogCategory;
+  const input = { category: custom.id, currency: "LBP", amount: "900000", rate: "90000", receivedOn: "2026-11-18", note: "Work" };
+  const entries: Income[] = [];
+  for (const member of ["dad", "mom"]) {
+    const recorded = await request("income", { member, method: "POST", body: input });
+    assert.equal(recorded.status, 201);
+    entries.push(await recorded.json() as Income);
+  }
+  assert.equal((await request(`income/${entries[0].id}`, { member: "mom", method: "PATCH", body: { ...input, category: "income-salary", revision: 0 } })).status, 200);
+  const paths = ["income?month=2026-11", `income/${entries[0].id}`, `income/${entries[1].id}`, `transactions?category=${custom.id}`, "transactions?month=2026-11"];
+  const read = () => Promise.all(paths.map(async path => {
+    const result = await request(path, { member: "viewer" });
+    assert.equal(result.status, 200);
+    return result.json();
+  }));
+  const before = await read();
+  const patch = { nameEn: "Groceries", nameAr: null, icon: "Wallet", color: "cat-3" };
+  const updated = await request(`categories/${custom.id}`, { member: "mom", method: "PATCH", body: patch });
+  assert.equal(updated.status, 200);
+  const expected = { ...custom, ...patch, associationCount: 1 };
+  assert.deepEqual(await updated.json(), expected);
+  assert.deepEqual(await read(), before);
+  assert.deepEqual((before[1] as IncomeDetails).corrections[0].previousValues, { category: custom.id });
+  for (const member of ["mom", "dad", "viewer"]) {
+    const catalog = await (await request("categories", { member })).json() as CategoryCatalog;
+    assert.deepEqual(catalog.categories.find(category => category.id === custom.id), expected);
+    assert.equal(catalogCategoryName(catalog.categories.find(category => category.id === custom.id)!, "ar"), "Groceries");
+    assert.equal(catalog.categories.find(category => category.id === "groceries")?.nameEn, "Groceries");
+  }
+  assert.equal((await request("income", { member: "dad", method: "POST", body: input })).status, 201);
+});
+
+test("Category updates enforce Owner access, immutable identity and atomic name uniqueness", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const patch = { nameEn: "Pet care", nameAr: "الحيوانات", icon: "PawPrint", color: "cat-7" };
+  const update = (id: string, body: unknown, member = "mom") => request(`categories/${id}`, { member, method: "PATCH", body });
+  const read = async (member = "mom") => (await (await request("categories", { member })).json() as CategoryCatalog).categories;
+  const before = await read();
+  assert.equal((await request("categories/groceries", { method: "PATCH", body: patch })).status, 401);
+  for (const member of ["dad", "viewer", "pilot"]) assert.equal((await update("groceries", patch, member)).status, 403);
+  for (const invalid of [{ nameEn: " ", nameAr: null }, { nameEn: 7 }, { icon: "invalid" }, { color: "red" }, { type: "income" }, { workspaceId: "other" }, { id: "fuel" }, { archived: true }]) {
+    assert.equal((await update("groceries", { ...patch, ...invalid })).status, 400);
+  }
+  for (const duplicate of [{ nameEn: " FUEL ", nameAr: null }, { nameEn: null, nameAr: "مشتريات البقالة" }]) {
+    assert.equal((await update(duplicate.nameEn ? "groceries" : "fuel", { ...patch, ...duplicate })).status, 409);
+  }
+  assert.deepEqual(await read(), before);
+  await db.prepare("UPDATE workspace_categories SET archived = 1 WHERE workspace_id = 'demo-household' AND id = 'fuel'").run();
+  assert.equal((await update("groceries", { ...patch, nameEn: "Fuel", nameAr: null })).status, 409);
+  const original = (await read()).find(category => category.id === "groceries")!;
+  const { nameEn, nameAr, icon, color } = original;
+  assert.deepEqual(await (await update("groceries", { nameEn, nameAr, icon, color })).json(), original);
+  const competing = await Promise.all([update("groceries", patch), update("rent", { ...patch, nameEn: " PET CARE " })]);
+  assert.deepEqual(competing.map(response => response.status).sort(), [200, 409]);
+  const createOrUpdate = await Promise.all([
+    request("categories", { member: "mom", method: "POST", body: { ...patch, type: "expense", nameEn: "Camping", nameAr: null } }),
+    update("health", { ...patch, nameEn: "CAMPING", nameAr: null }),
+  ]);
+  assert.equal(createOrUpdate.filter(response => response.status === 409).length, 1);
+  assert.equal(createOrUpdate.filter(response => response.ok).length, 1);
+  assert.equal((await read()).filter(category => category.nameEn?.toLowerCase() === "camping").length, 1);
+
+  const token = "ae".repeat(32);
+  await addPilotInvitation(db, token, "pilot@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } })).status, 200);
+  const foreign = await request("categories", { member: "pilot", method: "POST", body: { ...patch, type: "expense" } });
+  assert.equal(foreign.status, 201);
+  const foreignCategory = await foreign.json() as CatalogCategory;
+  assert.equal((await update(foreignCategory.id, { ...patch, nameEn: "Other" })).status, 404);
+  const local = await read();
+  assert.equal((await update("groceries", { ...patch, nameEn: "Foreign Groceries", nameAr: null }, "pilot")).status, 200);
+  assert.deepEqual(await read(), local);
+  assert.deepEqual((await read("pilot")).find(category => category.id === foreignCategory.id), foreignCategory);
 });
 
 test("Category creation validates effective names atomically and isolates each Workspace", async t => {

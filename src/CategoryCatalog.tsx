@@ -1,22 +1,22 @@
 import { useState, type KeyboardEvent } from "react";
-import { Plus, Search, Shapes } from "lucide-react";
-import { activeCatalogCategories, searchCatalogCategories } from "../shared/categories.ts";
+import { Pencil, Plus, Search, Shapes } from "lucide-react";
+import { activeCatalogCategories, searchCatalogCategories, type CatalogCategory } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
 import type { TransactionType } from "../shared/transactions.ts";
 import { CategoryIcon, categoryName } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
-import { CategoryCreateForm } from "./CategoryCreateForm.tsx";
+import { CategoryForm } from "./CategoryForm.tsx";
 
 const tabs: TransactionType[] = ["expense", "income"];
 
 export function CategoryCatalog({ lang }: { lang: Language }) {
   const t = copy[lang];
-  const { data, error, refresh, categoryCreated } = useWorkspaceCategories();
+  const { data, error, refresh, categorySaved } = useWorkspaceCategories();
   const [tab, setTab] = useState<TransactionType>("expense");
   const [search, setSearch] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState<{ type: TransactionType; category?: CatalogCategory } | null>(null);
 
   function moveTab(event: KeyboardEvent<HTMLDivElement>) {
     let next: TransactionType;
@@ -38,7 +38,7 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
     <section className="grid gap-4" aria-labelledby="categories-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="categories-title" className="text-xl font-semibold">{t.categories}</h2>
-        <Button className="rounded-full" disabled={!data} aria-haspopup="dialog" onClick={() => setCreating(true)}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>
+        <Button className="rounded-full" disabled={!data} aria-haspopup="dialog" onClick={() => setForm({ type: tab })}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>
       </div>
       <div role="tablist" aria-label={t.categories} onKeyDown={moveTab} className="grid grid-cols-2 gap-1 rounded-full border border-border bg-muted p-1 sm:w-fit sm:min-w-64">
         {tabs.map(item => <Button key={item} id={`category-tab-${item}`} role="tab" variant="ghost" tabIndex={tab === item ? 0 : -1}
@@ -59,19 +59,20 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
             <p role="status" className="text-muted-foreground">{active.length === 0 ? t.categoriesEmpty : t.categoriesNoMatches}</p>
           </div> : <>
             <div className="flex justify-between gap-4 bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground sm:px-5">
-              <span>{t.category}</span><span>{t.categoryRecords}</span>
+              <span>{t.category}</span><span className="me-14">{t.categoryRecords}</span>
             </div>
             <ul className="divide-y divide-border">
               {visible.map(category => <li key={category.id} className="flex min-w-0 items-center gap-3 px-4 py-3 sm:px-5">
                 <CategoryIcon category={category} size="md" />
                 <span dir="auto" className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{categoryName(category, lang)}</span>
                 <span className="money shrink-0 text-sm font-semibold" dir="ltr"><span className="sr-only">{t.categoryRecords} </span>{category.associationCount}</span>
+                <Button variant="ghost" className="size-11 shrink-0 rounded-full p-0 text-muted-foreground" aria-label={`${t.editCategory}: ${categoryName(category, lang)}`} title={t.editCategory} aria-haspopup="dialog" onClick={() => setForm({ type: category.type, category })}><Pencil size={17} strokeWidth={1.8} aria-hidden="true" /></Button>
               </li>)}
             </ul>
           </>}
         </div>}
       </div>)}
     </section>
-    {creating && <CategoryCreateForm lang={lang} type={tab} onClose={() => setCreating(false)} onCreated={category => { categoryCreated(category); setCreating(false); setSearch(""); }} />}
+    {form && <CategoryForm lang={lang} {...form} onClose={() => setForm(null)} onSaved={category => { categorySaved(category); setForm(null); setSearch(""); }} />}
   </section>;
 }

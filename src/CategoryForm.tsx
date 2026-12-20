@@ -24,12 +24,12 @@ const colorLabels: Record<Language, string[]> = {
   ar: ["أخضر", "أزرق رمادي", "ذهبي", "أزرق سماوي", "بنفسجي", "برتقالي", "مرجاني", "فيروزي", "كهرماني", "زهري", "زيتوني", "وردي", "زمردي", "رمادي"],
 };
 
-export function CategoryCreateForm({ lang, type, onClose, onCreated }: { lang: Language; type: TransactionType; onClose: () => void; onCreated: (category: CatalogCategory) => void }) {
+export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang: Language; type: TransactionType; category?: CatalogCategory; onClose: () => void; onSaved: (category: CatalogCategory) => void }) {
   const t = copy[lang];
-  const [nameEn, setNameEn] = useState("");
-  const [nameAr, setNameAr] = useState("");
-  const [icon, setIcon] = useState<CategoryIconName>("Shapes");
-  const [color, setColor] = useState<CategoryColor>("cat-14");
+  const [nameEn, setNameEn] = useState(category?.nameEn ?? "");
+  const [nameAr, setNameAr] = useState(category?.nameAr ?? "");
+  const [icon, setIcon] = useState<CategoryIconName>(category?.icon ?? "Shapes");
+  const [color, setColor] = useState<CategoryColor>(category?.color ?? "cat-14");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const dialog = useModalDialog(() => { if (!busy) onClose(); });
@@ -41,7 +41,8 @@ export function CategoryCreateForm({ lang, type, onClose, onCreated }: { lang: L
     setError(null);
     setBusy(true);
     try {
-      onCreated(await api.createCategory({ type, nameEn, nameAr, icon, color }));
+      const presentation = { nameEn, nameAr, icon, color };
+      onSaved(await (category ? api.updateCategory(category.id, presentation) : api.createCategory({ type, ...presentation })));
     } catch (failure) {
       setError(failureCode(failure));
     } finally {
@@ -49,10 +50,10 @@ export function CategoryCreateForm({ lang, type, onClose, onCreated }: { lang: L
     }
   }
 
-  return <dialog {...dialog} className="expense-dialog" aria-labelledby="create-category-title">
+  return <dialog {...dialog} className="expense-dialog" aria-labelledby="category-form-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-start justify-between gap-3">
-        <div><h2 id="create-category-title" className="text-xl font-semibold">{t.addCategory}</h2><p className="text-sm text-muted-foreground">{type === "expense" ? t.expenses : t.income}</p></div>
+        <div><h2 id="category-form-title" className="text-xl font-semibold">{category ? t.editCategory : t.addCategory}</h2><p className="text-sm text-muted-foreground">{type === "expense" ? t.expenses : t.income}</p></div>
         <Button variant="ghost" className="expense-dialog-close" aria-label={t.close} onClick={onClose} disabled={busy}><X size={17} aria-hidden="true" /></Button>
       </div>
       <form className="grid gap-4" onSubmit={save} noValidate>
