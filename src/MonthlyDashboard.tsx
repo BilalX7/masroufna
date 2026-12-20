@@ -15,7 +15,7 @@ function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Lang
           <strong>{categories[category][lang]}</strong>
           <small className="text-muted-foreground">{readableDate(payment.paidOn, lang)} · {parentName(payment.payer, lang)}</small>
         </span>
-        <Amount value={payment.originalAmount} currency={payment.currency} minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="text-end font-semibold" />
+        <Amount value={payment.originalAmount} currency={payment.currency} minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="money text-end font-semibold" />
       </button>
     </li>)}
   </ul>;
@@ -121,7 +121,7 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
     </div>
     <div className="page-card mt-4 flex items-center gap-2 px-2 py-1.5 sm:px-4">
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.previousMonth} disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>
-      <Input aria-label={t.transactionMonth} type="month" dir="ltr" lang={displayLocale(lang)} className="date-control w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
+      <Input aria-label={t.transactionMonth} type="month" dir="ltr" lang={displayLocale(lang)} className="date-control money w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.nextMonth} disabled={month === lastMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
     </div>
     <div key={month} className="mt-4 grid gap-4">
