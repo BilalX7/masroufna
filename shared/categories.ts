@@ -8,6 +8,7 @@ export const categoryIcons = ["Baby", "BookOpen", "BriefcaseBusiness", "Building
 export const categoryColors = ["cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6", "cat-7", "cat-8", "cat-9", "cat-10", "cat-11", "cat-12", "cat-13", "cat-14"] as const;
 export type CategoryIconName = typeof categoryIcons[number];
 export type CategoryColor = typeof categoryColors[number];
+export type CategoryDeletionBlock = "category-current-reference" | "category-correction-reference" | "category-last-active";
 
 export type CatalogCategory = {
   id: string;
@@ -18,6 +19,7 @@ export type CatalogCategory = {
   color: CategoryColor;
   archived: boolean;
   associationCount: number;
+  deletionBlock: CategoryDeletionBlock | null;
 };
 
 export type CategoryCatalog = { categories: CatalogCategory[] };

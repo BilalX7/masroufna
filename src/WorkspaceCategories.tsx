@@ -8,9 +8,10 @@ type CatalogState = {
   loading: boolean;
   refresh: () => void;
   categorySaved: (category: CatalogCategory) => void;
+  categoryDeleted: (id: string) => void;
 };
 
-const WorkspaceCategories = createContext<CatalogState>({ data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {} });
+const WorkspaceCategories = createContext<CatalogState>({ data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {}, categoryDeleted: () => {} });
 
 export function WorkspaceCategoriesProvider({ children, refreshKey }: { children: ReactNode; refreshKey: string }) {
   const [data, setData] = useState<CategoryCatalog | null>(null);
@@ -44,7 +45,12 @@ export function WorkspaceCategoriesProvider({ children, refreshKey }: { children
     refresh();
   }
 
-  return <WorkspaceCategories.Provider value={{ data, error, loading, refresh, categorySaved }}>{children}</WorkspaceCategories.Provider>;
+  function categoryDeleted(id: string) {
+    setData(current => current && { categories: current.categories.filter(entry => entry.id !== id) });
+    refresh();
+  }
+
+  return <WorkspaceCategories.Provider value={{ data, error, loading, refresh, categorySaved, categoryDeleted }}>{children}</WorkspaceCategories.Provider>;
 }
 
 export function useWorkspaceCategories() {

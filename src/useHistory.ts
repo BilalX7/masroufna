@@ -3,6 +3,7 @@ import type { Member } from "../shared/expenses.ts";
 import type { TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { failureCode } from "./api.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { uncategorizedIncomeCategory } from "../shared/income.ts";
 
 export type HistoryOptions = { months: string[]; recorders: Member[] };
 export type HistoryView = TransactionType | "all";
@@ -32,7 +33,7 @@ export function useHistory<Row extends { id: string }, Filters extends Record<st
   emptyFilters: Filters,
   version: number,
 ) {
-  const { refresh } = useWorkspaceCategories();
+  const { data: catalog, refresh } = useWorkspaceCategories();
   const [filters, setFilters] = useState(emptyFilters);
   const [options, setOptions] = useState<HistoryOptions>({ months: [], recorders: [] });
   const [page, setPage] = useState<HistoryPage<Row> | null>(null);
@@ -61,6 +62,12 @@ export function useHistory<Row extends { id: string }, Filters extends Record<st
   }
 
   useEffect(() => loadPage(), [version]);
+
+  useEffect(() => {
+    if (catalog && filters.category && filters.category !== uncategorizedIncomeCategory && !catalog.categories.some(category => category.id === filters.category)) {
+      changeFilter("category", "");
+    }
+  }, [catalog, filters.category]);
 
   useEffect(() => {
     if (!request) return;

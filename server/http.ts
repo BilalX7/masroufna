@@ -11,7 +11,7 @@ import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
 import { changeWorkspaceMemberRole, removeWorkspaceMember } from "./workspace-memberships.ts";
-import { createWorkspaceCategory, listWorkspaceCategories, setWorkspaceCategoryArchived, updateWorkspaceCategory } from "./workspace-categories.ts";
+import { createWorkspaceCategory, deleteWorkspaceCategory, listWorkspaceCategories, setWorkspaceCategoryArchived, updateWorkspaceCategory } from "./workspace-categories.ts";
 import { categoriesPath } from "../shared/categories.ts";
 
 export interface Env {
@@ -157,6 +157,11 @@ export async function categoriesResponse(request: Request, db: D1Database, ident
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         const input = await jsonBody(request);
         return json(await (route[2] ? setWorkspaceCategoryArchived(db, identity, route[1], input) : updateWorkspaceCategory(db, identity, route[1], input)));
+      }
+      if (request.method === "DELETE" && !route[2]) {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        await deleteWorkspaceCategory(db, identity, route[1]);
+        return json({ deleted: true });
       }
     }
     return problem("request", 405);

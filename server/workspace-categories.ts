@@ -1,4 +1,4 @@
-import { categoryColors, categoryIcons, type CatalogCategory, type CategoryCatalog, type CategoryPresentationInput } from "../shared/categories.ts";
+import { categoryColors, categoryIcons, type CatalogCategory, type CategoryCatalog, type CategoryDeletionBlock, type CategoryPresentationInput } from "../shared/categories.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
 import { RequestError } from "./request-error.ts";
 import type { TransactionType } from "../shared/transactions.ts";
@@ -69,15 +69,34 @@ export async function createWorkspaceCategory(db: D1Database, identity: string |
     assertSameMembership(actor, current);
     throw new RequestError("category-name-taken", 409);
   }
-  return { id, type, ...category, archived: false, associationCount: 0 };
+  return { id, type, ...category, archived: false, associationCount: 0, deletionBlock: null };
 }
 
 type CategoryRow = Omit<CatalogCategory, "archived"> & { archived: number };
-const categoryProjection = `id, type, name_en AS nameEn, name_ar AS nameAr, icon, color, archived,
-    CASE type
+const associationCount = `CASE type
       WHEN 'expense' THEN (SELECT COUNT(*) FROM expenses e WHERE e.household_id = workspace_categories.workspace_id AND e.category = workspace_categories.id)
       WHEN 'income' THEN (SELECT COUNT(*) FROM income i WHERE i.household_id = workspace_categories.workspace_id AND i.category = workspace_categories.id)
-    END AS associationCount`;
+    END`;
+const otherActiveCategory = `EXISTS (
+  SELECT 1 FROM workspace_categories other WHERE other.workspace_id = workspace_categories.workspace_id
+    AND other.type = workspace_categories.type AND other.id <> workspace_categories.id AND other.archived = 0
+)`;
+const correctionReference = `CASE type
+  WHEN 'expense' THEN EXISTS (
+    SELECT 1 FROM expense_corrections c JOIN expenses e ON e.id = c.expense_id
+    WHERE e.household_id = workspace_categories.workspace_id AND json_extract(c.previous_values, '$.category') = workspace_categories.id
+  )
+  WHEN 'income' THEN EXISTS (
+    SELECT 1 FROM income_corrections c JOIN income i ON i.id = c.income_id
+    WHERE i.household_id = workspace_categories.workspace_id AND json_extract(c.previous_values, '$.category') = workspace_categories.id
+  ) END`;
+const deletionBlock = `CASE
+  WHEN (${associationCount}) > 0 THEN 'category-current-reference'
+  WHEN (${correctionReference}) THEN 'category-correction-reference'
+  WHEN archived = 0 AND NOT ${otherActiveCategory} THEN 'category-last-active'
+  ELSE NULL END`;
+const categoryProjection = `id, type, name_en AS nameEn, name_ar AS nameAr, icon, color, archived,
+  ${associationCount} AS associationCount, ${deletionBlock} AS deletionBlock`;
 
 function catalogCategory(row: CategoryRow): CatalogCategory {
   return { ...row, archived: row.archived === 1 };
@@ -107,10 +126,7 @@ export async function setWorkspaceCategoryArchived(db: D1Database, identity: str
   const archived = Number(input.archived);
   const updated = await db.prepare(`UPDATE workspace_categories SET archived = ?
     WHERE workspace_id = ? AND id = ? AND ${ownerStillActive}
-      AND (? = 0 OR archived = 1 OR EXISTS (
-        SELECT 1 FROM workspace_categories other WHERE other.workspace_id = workspace_categories.workspace_id
-          AND other.type = workspace_categories.type AND other.id <> workspace_categories.id AND other.archived = 0
-      )) RETURNING ${categoryProjection}`)
+      AND (? = 0 OR archived = 1 OR ${otherActiveCategory}) RETURNING ${categoryProjection}`)
     .bind(archived, actor.workspaceId, id, actor.workspaceId, actor.id, archived).first<CategoryRow>();
   if (!updated) {
     assertSameMembership(actor, await requireWorkspaceOwner(db, identity));
@@ -118,6 +134,20 @@ export async function setWorkspaceCategoryArchived(db: D1Database, identity: str
     throw new RequestError("category-last-active", 409);
   }
   return catalogCategory(updated);
+}
+
+export async function deleteWorkspaceCategory(db: D1Database, identity: string | null, id: string): Promise<void> {
+  const actor = await requireWorkspaceOwner(db, identity);
+  const deleted = await db.prepare(`DELETE FROM workspace_categories
+    WHERE workspace_id = ? AND id = ? AND ${ownerStillActive} AND (${deletionBlock}) IS NULL RETURNING id`)
+    .bind(actor.workspaceId, id, actor.workspaceId, actor.id).first();
+  if (!deleted) {
+    assertSameMembership(actor, await requireWorkspaceOwner(db, identity));
+    const row = await db.prepare(`SELECT ${deletionBlock} AS deletionBlock FROM workspace_categories WHERE workspace_id = ? AND id = ?`)
+      .bind(actor.workspaceId, id).first<{ deletionBlock: CategoryDeletionBlock | null }>();
+    if (!row) throw new RequestError("category-unavailable", 404);
+    throw new RequestError(row.deletionBlock ?? "unavailable", 409);
+  }
 }
 
 export async function listWorkspaceCategories(db: D1Database, identity: string | null): Promise<CategoryCatalog> {

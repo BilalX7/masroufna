@@ -3,18 +3,19 @@ import { Archive, ArchiveRestore, Pencil, Plus, Search, Shapes } from "lucide-re
 import { activeCatalogCategories, searchCatalogCategories, type CatalogCategory } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
 import type { TransactionType } from "../shared/transactions.ts";
-import { CategoryIcon, categoryName } from "./components/CategoryMark.tsx";
+import { CategoryIcon, CategoryLabel, categoryName } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { CategoryForm } from "./CategoryForm.tsx";
 import { api, failureCode } from "./api.ts";
+import { DeleteRecordAction } from "./DeleteRecordAction.tsx";
 
 const tabs: TransactionType[] = ["expense", "income"];
 
 export function CategoryCatalog({ lang }: { lang: Language }) {
   const t = copy[lang];
-  const { data, error, refresh, categorySaved } = useWorkspaceCategories();
+  const { data, error, loading, refresh, categorySaved, categoryDeleted } = useWorkspaceCategories();
   const [tab, setTab] = useState<TransactionType>("expense");
   const [search, setSearch] = useState("");
   const [form, setForm] = useState<{ type: TransactionType; category?: CatalogCategory } | null>(null);
@@ -50,6 +51,17 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
     }
   }
 
+  async function deleteCategory(category: CatalogCategory) {
+    setActionError(null);
+    try {
+      await api.deleteCategory(category.id);
+    } catch (failure) {
+      setActionError(failureCode(failure));
+      refresh();
+      throw failure;
+    }
+  }
+
   function categoryList(categories: CatalogCategory[], empty: string) {
     const visible = searchCatalogCategories(categories, search, lang);
     return <div className="history-card">
@@ -58,20 +70,26 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         <p role="status" className="text-muted-foreground">{categories.length === 0 ? empty : t.categoriesNoMatches}</p>
       </div> : <>
         <div className="flex justify-between gap-4 bg-muted px-4 py-3 text-sm font-semibold text-muted-foreground sm:px-5">
-          <span>{t.category}</span><span className="me-24">{t.categoryRecords}</span>
+          <span>{t.category}</span><span className="sm:me-36">{t.categoryRecords}</span>
         </div>
         <ul className="divide-y divide-border">
           {visible.map(category => {
             const label = categoryName(category, lang);
             const action = category.archived ? t.restoreCategory : t.archiveCategory;
             const Icon = category.archived ? ArchiveRestore : Archive;
-            return <li key={category.id} className="flex min-w-0 items-center gap-2 px-3 py-3 sm:gap-3 sm:px-5">
+            return <li key={category.id} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:px-5">
               <CategoryIcon category={category} size="md" />
-              <span dir="auto" className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{label}</span>
+              <div className="grid min-w-0 gap-0.5"><span dir="auto" className="font-medium [overflow-wrap:anywhere]">{label}</span>
+                {category.deletionBlock && <span className="text-xs text-muted-foreground">{errorMessage(category.deletionBlock, lang)}</span>}
+              </div>
               <span className="money shrink-0 text-sm font-semibold" dir="ltr"><span className="sr-only">{t.categoryRecords} </span>{category.associationCount}</span>
-              <div className="flex shrink-0">
+              <div className="col-span-3 flex justify-self-end sm:col-span-1">
                 <Button variant="ghost" className="size-11 rounded-full p-0 text-muted-foreground" aria-label={`${t.editCategory}: ${label}`} title={t.editCategory} aria-haspopup="dialog" disabled={changing !== null} onClick={() => setForm({ type: category.type, category })}><Pencil size={17} strokeWidth={1.8} aria-hidden="true" /></Button>
                 <Button variant="ghost" className="size-11 rounded-full p-0 text-muted-foreground" aria-label={`${action}: ${label}`} title={action} disabled={changing !== null} onClick={() => void changeAvailability(category)}><Icon size={18} strokeWidth={1.8} aria-hidden="true" /></Button>
+                <DeleteRecordAction lang={lang} iconOnly triggerLabel={`${t.deleteCategory}: ${label}`} disabled={loading || changing !== null || category.deletionBlock !== null}
+                  labels={{ action: t.deleteCategory, title: t.deleteCategoryConfirm, effect: t.deleteCategoryEffect, conflict: t.deleteCategoryConflict }}
+                  summary={<CategoryLabel category={category} lang={lang} />} note={null}
+                  onConfirm={() => deleteCategory(category)} onDeleted={() => categoryDeleted(category.id)} onRefresh={refresh} />
               </div>
             </li>;
           })}

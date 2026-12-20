@@ -6,13 +6,13 @@ import type { CatalogCategory, CategoryCatalog } from "../shared/categories.ts";
 
 const starterCatalog: CategoryCatalog = {
   categories: Object.entries(categories).map(([id, names]) => ({
-    id, type: "expense", nameEn: names.en, nameAr: names.ar, icon: "Shapes", color: "cat-14", archived: false, associationCount: 0,
+    id, type: "expense", nameEn: names.en, nameAr: names.ar, icon: "Shapes", color: "cat-14", archived: false, associationCount: 0, deletionBlock: null,
   })),
 };
 
 const petCare: CatalogCategory = {
   id: "pet-care-custom", type: "expense", nameEn: "Pet Care", nameAr: "العناية بالحيوانات الأليفة",
-  icon: "PawPrint", color: "cat-7", archived: false, associationCount: 0,
+  icon: "PawPrint", color: "cat-7", archived: false, associationCount: 0, deletionBlock: null,
 };
 
 test("typed and spoken phrases recognize current custom Category names in either language", () => {

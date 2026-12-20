@@ -8,8 +8,8 @@ import { cn } from "./lib/utils.ts";
 
 const actionMotion = "motion-safe:transition-transform motion-safe:active:scale-95";
 
-export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, note, onConfirm, onDeleted, onRefresh }: {
-  lang: Language; iconOnly?: boolean;
+export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, triggerLabel, labels, summary, note, onConfirm, onDeleted, onRefresh }: {
+  lang: Language; iconOnly?: boolean; disabled?: boolean; triggerLabel?: string;
   labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string };
   summary: ReactNode; note: string | null;
   onConfirm: () => Promise<unknown>; onDeleted: () => void; onRefresh: () => void;
@@ -31,7 +31,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || stale || !reviewed) return;
+    if (busy || stale || disabled || !reviewed) return;
     setBusy(true);
     setError(null);
     try {
@@ -47,7 +47,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
 
   return <>
     <Button variant={iconOnly ? "ghost" : "outline"} className={cn(actionMotion, "text-destructive", iconOnly ? "size-11 p-0" : "rounded-full")}
-      aria-label={iconOnly ? labels.action : undefined} title={iconOnly ? labels.action : undefined}
+      aria-label={triggerLabel ?? (iconOnly ? labels.action : undefined)} title={iconOnly ? labels.action : undefined} disabled={disabled}
       aria-haspopup="dialog" onClick={open}>
       <Trash2 size={17} strokeWidth={1.8} aria-hidden />{!iconOnly && labels.action}
     </Button>
@@ -77,7 +77,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, labels, summary, no
           <Button variant="outline" className={cn("rounded-full", actionMotion)} disabled={busy} onClick={() => dialog.current?.close()}>
             {stale && labels.refresh ? labels.refresh : t.cancel}
           </Button>
-          <Button type="submit" variant="destructive" className={cn("rounded-full", actionMotion)} disabled={busy || stale}>
+          <Button type="submit" variant="destructive" className={cn("rounded-full", actionMotion)} disabled={busy || stale || disabled}>
             {busy ? t.deleting : labels.action}
           </Button>
         </div>

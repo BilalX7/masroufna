@@ -129,7 +129,7 @@ test("Workspace members can review the seeded Category Catalog and its associate
     "income-business", "income-freelance", "income-gifts-support", "income-investment", "income-other", "income-rental", "income-salary",
   ]);
   assert.deepEqual(entries.categories.find(category => category.id === "groceries"), {
-    id: "groceries", type: "expense", nameEn: "Groceries", nameAr: "مشتريات البقالة", icon: "ShoppingBasket", color: "cat-1", archived: false, associationCount: 2,
+    id: "groceries", type: "expense", nameEn: "Groceries", nameAr: "مشتريات البقالة", icon: "ShoppingBasket", color: "cat-1", archived: false, associationCount: 2, deletionBlock: "category-current-reference",
   });
   assert.equal(entries.categories.find(category => category.id === "income-salary")?.associationCount, 1);
   assert.equal(entries.categories.find(category => category.id === "income-other")?.associationCount, 0);
@@ -157,7 +157,7 @@ test("the Owner creates an Expense Category and members record and review spendi
   const created = await request("categories", { member: "mom", method: "POST", body: categoryInput });
   assert.equal(created.status, 201);
   const category = await created.json() as import("../shared/categories.ts").CatalogCategory;
-  assert.deepEqual(category, { id: category.id, type: "expense", nameEn: "Pet care", nameAr: null, icon: "PawPrint", color: "cat-7", archived: false, associationCount: 0 });
+  assert.deepEqual(category, { id: category.id, type: "expense", nameEn: "Pet care", nameAr: null, icon: "PawPrint", color: "cat-7", archived: false, associationCount: 0, deletionBlock: null });
   const input = { category: category.id, payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "12", note: "Pet food" };
   const usd = await request("expenses", { member: "dad", method: "POST", body: input });
   assert.equal(usd.status, 201);
@@ -231,7 +231,7 @@ test("the Owner renames a Category without changing its financial references", a
   const updated = await request("categories/groceries", { member: "mom", method: "PATCH", body: patch });
   assert.equal(updated.status, 200);
   const category = await updated.json() as CatalogCategory;
-  assert.deepEqual(category, { id: "groceries", type: "expense", ...patch, nameEn: "Pets", archived: false, associationCount: 1 });
+  assert.deepEqual(category, { id: "groceries", type: "expense", ...patch, nameEn: "Pets", archived: false, associationCount: 1, deletionBlock: "category-current-reference" });
   assert.deepEqual(await read(), before);
   const catalog = await (await request("categories", { member: "viewer" })).json() as CategoryCatalog;
   assert.deepEqual(catalog.categories.find(entry => entry.id === "groceries"), category);
@@ -261,7 +261,7 @@ test("the Owner customizes an Income Category used in current and previous assig
   const patch = { nameEn: "Groceries", nameAr: null, icon: "Wallet", color: "cat-3" };
   const updated = await request(`categories/${custom.id}`, { member: "mom", method: "PATCH", body: patch });
   assert.equal(updated.status, 200);
-  const expected = { ...custom, ...patch, associationCount: 1 };
+  const expected = { ...custom, ...patch, associationCount: 1, deletionBlock: "category-current-reference" };
   assert.deepEqual(await updated.json(), expected);
   assert.deepEqual(await read(), before);
   assert.deepEqual((before[1] as IncomeDetails).corrections[0].previousValues, { category: custom.id });
@@ -391,6 +391,144 @@ test("archive reaching D1 first blocks new assignments but allows a retained Cat
     assert.equal(after.category, input.category);
     assert.equal(after.revision, 1);
   }
+});
+
+test("only unreferenced Expense Categories can be permanently deleted", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const remove = (id: string, member = "mom") => request(`categories/${id}`, { member, method: "DELETE", body: {} });
+  const catalog = async () => (await (await request("categories", { member: "mom" })).json() as CategoryCatalog).categories;
+  const input = { category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "LBP", amount: "900000", rate: "90000" };
+  const recorded = await request("expenses", { member: "dad", method: "POST", body: input });
+  assert.equal(recorded.status, 201);
+  const entry = await recorded.json() as Expense;
+  const duplicate = await request("expenses", { member: "dad", method: "POST", body: { ...input, category: "fuel" } });
+  const voided = await duplicate.json() as Expense;
+  await seedLegacyVoid(db, voided.id, "Duplicate");
+  for (const id of ["groceries", "fuel"]) {
+    assert.equal((await catalog()).find(category => category.id === id)?.deletionBlock, "category-current-reference");
+    const refused = await remove(id);
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), { error: "category-current-reference" });
+  }
+  assert.equal((await request(`expenses/${entry.id}`, { member: "dad", method: "PATCH", body: { ...input, category: "health", revision: 0 } })).status, 200);
+  const historical = (await catalog()).find(category => category.id === "groceries");
+  assert.equal(historical?.associationCount, 0);
+  assert.equal(historical?.deletionBlock, "category-correction-reference");
+  const refused = await remove("groceries");
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { error: "category-correction-reference" });
+  assert.equal((await request("categories/groceries/archive", { member: "mom", method: "PATCH", body: { archived: true } })).status, 200);
+  assert.equal((await remove("groceries")).status, 409);
+  const views = ["expenses?month=2026-11", "transactions?month=2026-11", `expenses/${entry.id}`];
+  const before = await readWorkspaceViews(request, views);
+  assert.equal((await remove("water", "dad")).status, 403);
+  assert.equal((await remove("water", "viewer")).status, 403);
+  assert.equal((await remove("water")).status, 200);
+  assert.equal((await remove("water")).status, 404);
+  assert.deepEqual(await readWorkspaceViews(request, views), before);
+  assert.equal((await catalog()).some(category => category.id === "water"), false);
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: { ...input, category: "water" } })).status, 400);
+  assert.equal((await request("expenses/history?category=water", { member: "viewer" })).status, 400);
+  assert.equal(suggestExpense("$20 for water", { categories: await catalog() }).category, undefined);
+  assert.equal((await request(`expenses/${entry.id}`, { member: "dad", method: "DELETE", body: { revision: 1 } })).status, 200);
+  assert.equal((await request(`expenses/${voided.id}`, { member: "dad", method: "DELETE", body: { revision: 0 } })).status, 200);
+  assert.equal((await catalog()).find(category => category.id === "groceries")?.deletionBlock, null);
+  assert.equal((await remove("groceries")).status, 200);
+  assert.equal((await remove("fuel")).status, 200);
+});
+
+test("custom Income Category deletion honors historical references and Workspace boundaries", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const input = { type: "income", nameEn: "Consulting", icon: "Laptop", color: "cat-8" };
+  const created = await request("categories", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const custom = await created.json() as CatalogCategory;
+  const remove = (id: string, member?: string) => request(`categories/${id}`, { member, method: "DELETE", body: {} });
+  const list = async (member = "mom") => (await (await request("categories", { member })).json() as CategoryCatalog).categories;
+  const income = { category: custom.id, currency: "LBP", amount: "900000", rate: "90000", receivedOn: "2026-11-18" };
+  const recorded = await request("income", { member: "dad", method: "POST", body: income });
+  assert.equal(recorded.status, 201);
+  const entry = await recorded.json() as Income;
+  const path = `income/${entry.id}`;
+  assert.equal((await remove(custom.id, undefined)).status, 401);
+  for (const member of ["dad", "viewer", "pilot"]) assert.equal((await remove(custom.id, member)).status, 403);
+  assert.equal((await remove(custom.id, "mom")).status, 409);
+  assert.equal((await request(path, { member: "dad", method: "PATCH", body: { ...income, category: "income-salary", revision: 0 } })).status, 200);
+  assert.equal((await request(`categories/${custom.id}/archive`, { member: "mom", method: "PATCH", body: { archived: true } })).status, 200);
+  assert.equal((await list()).find(category => category.id === custom.id)?.associationCount, 0);
+  assert.equal((await list()).find(category => category.id === custom.id)?.deletionBlock, "category-correction-reference");
+  assert.equal((await remove(custom.id, "mom")).status, 409);
+  const token = "ac".repeat(32);
+  await addPilotInvitation(db, token, "pilot@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot", method: "POST", body: { token } })).status, 200);
+  const foreign = await request("categories", { member: "pilot", method: "POST", body: input });
+  assert.equal(foreign.status, 201);
+  const foreignId = (await foreign.json() as CatalogCategory).id;
+  assert.equal((await remove(foreignId, "mom")).status, 404);
+  assert.equal((await remove(custom.id, "pilot")).status, 404);
+  assert.equal((await remove("income-salary", "pilot")).status, 200);
+  assert.equal((await list()).find(category => category.id === "income-salary")?.deletionBlock, "category-current-reference");
+  assert.equal((await request(path, { member: "dad", method: "DELETE", body: { revision: 1 } })).status, 200);
+  assert.equal((await list()).find(category => category.id === custom.id)?.deletionBlock, null);
+  assert.equal((await remove(custom.id, "mom")).status, 200);
+  assert.equal((await list()).some(category => category.id === custom.id), false);
+  assert.equal((await list("pilot")).some(category => category.id === foreignId), true);
+  assert.equal((await request("income", { member: "dad", method: "POST", body: income })).status, 400);
+  assert.equal((await request(`transactions?category=${custom.id}`, { member: "viewer" })).status, 400);
+  assert.equal((await request("categories", { member: "mom", method: "POST", body: input })).status, 201);
+});
+
+test("competing Category deletion and archive requests preserve the last active Category of each type", async t => {
+  const request = localRequests(await testHousehold(t));
+  const list = async () => (await (await request("categories", { member: "mom" })).json() as CategoryCatalog).categories;
+  const remove = (id: string) => request(`categories/${id}`, { member: "mom", method: "DELETE", body: {} });
+  const archive = (id: string) => request(`categories/${id}/archive`, { member: "mom", method: "PATCH", body: { archived: true } });
+  for (const type of ["expense", "income"]) {
+    const active = (await list()).filter(category => category.type === type);
+    for (const category of active.slice(2)) assert.equal((await archive(category.id)).status, 200);
+    const outcomes = await Promise.all([remove(active[0].id), archive(active[1].id)]);
+    assert.deepEqual(outcomes.map(response => response.status).sort(), [200, 409]);
+    const remaining = (await list()).filter(category => category.type === type && !category.archived);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].deletionBlock, "category-last-active");
+    const last = await remove(remaining[0].id);
+    assert.equal(last.status, 409);
+    assert.deepEqual(await last.json(), { error: "category-last-active" });
+    const archived = (await list()).find(category => category.type === type && category.archived)!;
+    assert.equal(archived.deletionBlock, null);
+    assert.equal((await remove(archived.id)).status, 200);
+  }
+});
+
+test("Category deletion reaching D1 first prevents dangling new assignments and Corrections", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const remove = (id: string) => request(`categories/${id}`, { member: "mom", method: "DELETE", body: {} });
+  const expense = { category: "groceries", payerId: "dad", paidOn: "2026-11-18", currency: "USD", amount: "20" };
+  const income = { category: "income-salary", currency: "USD", amount: "20", receivedOn: "2026-11-18" };
+  const postedExpense = await request("expenses", { member: "dad", method: "POST", body: expense });
+  const postedIncome = await request("income", { member: "dad", method: "POST", body: income });
+  const expensePath = `expenses/${(await postedExpense.json() as Expense).id}`;
+  const incomePath = `income/${(await postedIncome.json() as Income).id}`;
+  const rejectedExpense = await duringBatchWrite(db, delayed => delayed("expenses", { member: "dad", method: "POST", body: { ...expense, category: "fuel" } }), () => remove("fuel"));
+  assert.equal(rejectedExpense.status, 400);
+  for (const [path, input, other, code] of [[expensePath, expense, "health", "category"], [incomePath, income, "income-freelance", "income-category"]] as const) {
+    const before = await (await request(path, { member: "viewer" })).json();
+    const rejected = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, category: other, revision: 0 } }), () => remove(other));
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(await rejected.json(), { error: code });
+    assert.deepEqual(await (await request(path, { member: "viewer" })).json(), before);
+  }
+  const results = await Promise.all([
+    request("income", { member: "dad", method: "POST", body: { ...income, category: "income-investment" } }),
+    remove("income-investment"),
+  ]);
+  const statuses = results.map(response => response.status);
+  assert.ok((statuses[0] === 201 && statuses[1] === 409) || (statuses[0] === 400 && statuses[1] === 200));
+  assert.equal((await remove("groceries")).status, 409);
+  assert.equal((await remove("income-salary")).status, 409);
 });
 
 test("Category updates enforce Owner access, immutable identity and atomic name uniqueness", async t => {
