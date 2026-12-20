@@ -44,7 +44,7 @@ The exchange rate in LBP per USD confirmed for an **Income** entry received in L
 A person’s access to a **Workspace** under an **Owner**, **Editor**, or **Viewer** role.
 
 **Net Cash Flow**:
-The household’s recorded **Income** minus its recorded spending within the selected period or filtered set of **Transactions**.
+The household’s recorded **Income** minus its recorded spending within the selected period or filtered set of **Transactions**. A positive reported amount is a surplus, a negative reported amount is a deficit, and zero represents a balanced period.
 
 **Note**:
 Optional free text a household member records about an **Expense**.

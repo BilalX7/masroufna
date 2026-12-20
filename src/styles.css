@@ -176,6 +176,10 @@ button, input, select { font: inherit; }
 .history-status[data-voided="true"] { color: var(--muted-foreground); background: var(--muted); }
 .history-card.cash-flow-net { background: var(--sage-soft); }
 .history-card.cash-flow-net[data-negative="true"] { background: var(--coral-soft); }
+.history-card.month-spending-hero { background: var(--brand-gradient); color: var(--primary-foreground); border-color: transparent; }
+.history-card.month-net[data-state="surplus"] { background: var(--sage-soft); color: var(--primary); }
+.history-card.month-net[data-state="deficit"] { background: var(--coral-soft); color: var(--destructive); }
+.history-card.month-net[data-state="balanced"] { background: var(--muted); color: var(--foreground); }
 .history-entry[data-voided="true"] { color: var(--muted-foreground); }
 .history-entry[data-voided="true"] :is(.history-label, .history-amount) { text-decoration: line-through; }
 

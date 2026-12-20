@@ -3,11 +3,11 @@ import { maxExchangeRateDecimals, usdEquivalent } from "../../shared/money.ts";
 import { copy, numberText } from "../copy.ts";
 import { cn } from "../lib/utils.ts";
 
-export function Amount({ value, currency, minimumFractionDigits = 0, className }: {
-  value: string; currency: Currency; minimumFractionDigits?: number; className?: string;
+export function Amount({ value, currency, minimumFractionDigits = 0, signDisplay, className }: {
+  value: string; currency: Currency; minimumFractionDigits?: number; signDisplay?: Intl.NumberFormatOptions["signDisplay"]; className?: string;
 }) {
   return <bdi dir="ltr" className={cn("numerals whitespace-nowrap", className)}>
-    {numberText(value, { minimumFractionDigits })}{"\u00a0"}{currency}
+    {numberText(value, { minimumFractionDigits, signDisplay })}{"\u00a0"}<span className="whitespace-nowrap">{currency}</span>
   </bdi>;
 }
 

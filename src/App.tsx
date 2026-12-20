@@ -334,7 +334,7 @@ export function App() {
   const canManage = canManageExpenses(session.role);
   const showMembers = session.role === "owner";
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
-  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" ? "members" : null;
+  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" ? "members" : screen.type === "month" ? "home" : null;
   return <div key={session.parent.id} className="signed-in-shell min-h-dvh" data-destination={destination}>
     <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} showMembers={showMembers} />
     <div className="app-surface">

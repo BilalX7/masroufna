@@ -67,7 +67,7 @@ export const api = {
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
   deleteExpense: (id: string, revision: number) => request<{ deleted: true }>(`/api/expenses/${encodeURIComponent(id)}`, { revision }, "DELETE"),
-  reviewMonth: (month: string) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`),
+  reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {
     const params = historyParams(after, filters);
     return request<ExpenseHistoryPage>(`/api/expenses/history?${params}`, undefined, undefined, signal);

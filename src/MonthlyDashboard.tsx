@@ -1,6 +1,7 @@
-import { useEffect, useState, type MouseEventHandler } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { useEffect, useState, type MouseEventHandler, type ReactNode } from "react";
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { categories, firstMonth, isMonth, lastMonth, type Expense, type Language, type MonthReview } from "../shared/expenses.ts";
+import type { TransactionHistoryPage } from "../shared/transactions.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
@@ -20,49 +21,79 @@ function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Lang
   </ul>;
 }
 
-function MonthSpending({ lang, month, onOpen }: { lang: Language; month: string; onOpen: (id: string) => void }) {
+function MonthlySection<T>({ lang, month, label, load, children }: {
+  lang: Language; month: string; label: string; load: (month: string, signal: AbortSignal) => Promise<T>; children: (data: T) => ReactNode;
+}) {
   const t = copy[lang];
-  const [review, setReview] = useState<MonthReview | null>(null);
+  const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let active = true;
-    api.reviewMonth(month).then(
-      result => { if (active) setReview(result); },
-      failure => { if (active) setError(failureCode(failure)); },
+    const request = new AbortController();
+    load(month, request.signal).then(
+      result => { if (!request.signal.aborted) setData(result); },
+      failure => { if (!request.signal.aborted) setError(failureCode(failure)); },
     );
-    return () => { active = false; };
-  }, [month, attempt]);
+    return () => request.abort();
+  }, [month, load, attempt]);
 
-  if (error != null) return <div className="mt-4 grid gap-2">
-    <p role="alert">{errorMessage(error, lang)}</p>
-    <Button variant="outline" className="justify-self-start" onClick={() => {
-      setError(null);
-      setAttempt(attempt + 1);
-    }}>{t.retry}</Button>
-  </div>;
-  if (!review) return <p role="status" className="mt-4 text-muted-foreground">{t.loading}</p>;
+  return <section aria-label={label}>
+    {error != null ? <div className="page-card grid gap-2 p-4">
+      <p className="font-semibold">{label}</p>
+      <p role="alert" className="text-destructive">{errorMessage(error, lang)}</p>
+      <Button variant="outline" className="justify-self-start" onClick={() => {
+        setError(null);
+        setData(null);
+        setAttempt(previous => previous + 1);
+      }}>{t.retry}</Button>
+    </div> : data === null ? <p role="status" className="text-muted-foreground">{label} · {t.loading}</p> : children(data)}
+  </section>;
+}
 
-  return <div className="mt-4 grid gap-4">
-    <dl className="rounded-[1.25rem] bg-primary px-5 py-4 text-primary-foreground sm:p-6">
-      <dt className="font-semibold">{t.monthTotal}</dt>
-      <dd className="mt-1 text-start font-bold"><Amount value={review.convertedTotal} currency="USD" minimumFractionDigits={2} className={review.convertedTotal.length > 11 ? "text-base" : "text-3xl sm:text-4xl"} /></dd>
+function readCashFlow(month: string, signal: AbortSignal) {
+  return api.transactionHistory(null, { month, status: "active" }, signal).then(page => page.summary);
+}
+
+function MonthlyCashFlow({ lang, summary }: { lang: Language; summary: TransactionHistoryPage["summary"] }) {
+  const t = copy[lang];
+  const state = summary.netCashFlow === "0.00" ? "balanced" : summary.netCashFlow.startsWith("-") ? "deficit" : "surplus";
+  const flows = [
+    { label: t.monthTotal, originalLabel: t.paidByCurrency, totals: summary.spent, Icon: ArrowUpRight, hero: true },
+    { label: t.monthlyIncome, originalLabel: t.receivedByCurrency, totals: summary.received, Icon: ArrowDownLeft, hero: false },
+  ];
+
+  return <div className="grid gap-3">
+    <dl className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      {flows.map(({ label, originalLabel, totals, Icon, hero }) => <div key={label} className={`history-card grid min-w-0 content-start gap-2 p-5 sm:p-6 ${hero ? "month-spending-hero" : ""}`}>
+        <dt className={`flex items-start gap-2 font-semibold ${hero ? "" : "text-primary"}`}><Icon size={20} strokeWidth={1.8} className="shrink-0" aria-hidden />{label}</dt>
+        <dd className="min-w-0"><Amount value={totals.convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal font-bold [overflow-wrap:anywhere] ${totals.convertedTotal.length > 20 ? "text-sm sm:text-base" : totals.convertedTotal.length > 12 ? "text-lg" : hero ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl"}`} /></dd>
+        <dd className={`grid min-w-0 gap-1 border-t pt-3 text-sm ${hero ? "border-primary-foreground/20 text-primary-foreground/90" : "border-border text-muted-foreground"}`}>
+          <span>{originalLabel}</span>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 font-semibold">
+            <Amount value={totals.originalTotals.USD} currency="USD" minimumFractionDigits={2} className="money min-w-0 whitespace-normal [overflow-wrap:anywhere]" />
+            <Amount value={totals.originalTotals.LBP} currency="LBP" className="money min-w-0 whitespace-normal [overflow-wrap:anywhere]" />
+          </div>
+        </dd>
+      </div>)}
+      <div className="history-card month-net grid min-w-0 content-start gap-2 p-5 sm:p-6" data-state={state}>
+        <dt className="flex items-start gap-2 font-semibold"><ArrowLeftRight size={20} strokeWidth={1.8} className="shrink-0" aria-hidden />{t.netCashFlow}</dt>
+        <dd className="min-w-0"><Amount value={summary.netCashFlow} currency="USD" minimumFractionDigits={2} signDisplay="exceptZero" className={`money whitespace-normal font-bold [overflow-wrap:anywhere] ${summary.netCashFlow.length > 20 ? "text-sm sm:text-base" : summary.netCashFlow.length > 12 ? "text-lg" : "text-2xl sm:text-3xl"}`} /></dd>
+        <dd className="text-sm font-semibold">{t[state]}</dd>
+      </div>
     </dl>
-    <section className="page-card p-4 sm:px-5" aria-labelledby="currency-breakdown">
-      <h2 id="currency-breakdown" className="mb-3 font-semibold">{t.paidByCurrency}</h2>
-      <dl className="flex flex-wrap gap-3">
-        {(["USD", "LBP"] as const).map(currency => <div key={currency} className="min-w-min flex-[1_1_7.5rem]">
-          <dt className="text-sm font-semibold text-muted-foreground">{t.currencyName[currency]}</dt>
-          <dd className="mt-1 font-semibold"><Amount value={review.originalTotals[currency]} currency={currency} minimumFractionDigits={currency === "USD" ? 2 : 0} /></dd>
-        </div>)}
-      </dl>
-    </section>
+    {summary.matchCount === 0 && <div className="page-card flex items-center gap-3 p-4 text-muted-foreground"><CalendarDays size={20} className="shrink-0" aria-hidden /><p>{t.noActiveMonthlyTransactions}</p></div>}
+  </div>;
+}
+
+function MonthSpending({ lang, review, onOpen }: { lang: Language; review: MonthReview; onOpen: (id: string) => void }) {
+  const t = copy[lang];
+  return <div className="grid gap-4">
     {review.byCategory.length > 0 && <section className="page-card px-4 pb-1 pt-3 sm:px-5" aria-labelledby="category-breakdown">
       <h2 id="category-breakdown" className="mb-1 font-semibold">{t.spendingByCategory}</h2>
       <dl className="divide-y divide-border">
         {review.byCategory.map(({ category, convertedTotal }) => <div key={category} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2.5">
           <dt className="font-semibold">{categories[category][lang]}</dt>
-          <dd className="ms-auto text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} /></dd>
+          <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
         </div>)}
       </dl>
     </section>}
@@ -85,14 +116,21 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
   const t = copy[lang];
   return <section aria-labelledby="month-title">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 id="month-title" className="text-3xl font-bold">{t.monthView}</h1>
+      <h1 id="month-title" className="text-3xl font-bold">{t.home}</h1>
       {onAdd && <Button aria-haspopup="dialog" onClick={onAdd}><Plus size={18} aria-hidden />{t.addExpense}</Button>}
     </div>
     <div className="page-card mt-4 flex items-center gap-2 px-2 py-1.5 sm:px-4">
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.previousMonth} disabled={month === firstMonth} onClick={() => setMonth(adjacentMonth(month, -1))}><ChevronLeft className="rtl:rotate-180" size={20} aria-hidden /></Button>
-      <Input aria-label={t.month} type="month" dir="ltr" lang={displayLocale(lang)} className="date-control w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
+      <Input aria-label={t.transactionMonth} type="month" dir="ltr" lang={displayLocale(lang)} className="date-control w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.nextMonth} disabled={month === lastMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
     </div>
-    <MonthSpending key={month} lang={lang} month={month} onOpen={onOpen} />
+    <div key={month} className="mt-4 grid gap-4">
+      <MonthlySection lang={lang} month={month} label={t.monthlyCashFlow} load={readCashFlow}>
+        {summary => <MonthlyCashFlow lang={lang} summary={summary} />}
+      </MonthlySection>
+      <MonthlySection lang={lang} month={month} label={t.monthlyExpenseDetails} load={api.reviewMonth}>
+        {review => <MonthSpending lang={lang} review={review} onOpen={onOpen} />}
+      </MonthlySection>
+    </div>
   </section>;
 }
