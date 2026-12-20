@@ -1,4 +1,5 @@
 import type { TransactionType } from "./transactions.ts";
+import type { Language } from "./expenses.ts";
 
 export const categoriesPath = "/api/categories";
 
@@ -20,3 +21,17 @@ export type CatalogCategory = {
 
 export type CategoryCatalog = { categories: CatalogCategory[] };
 export type CategoryInput = Pick<CatalogCategory, "type" | "nameEn" | "nameAr" | "icon" | "color">;
+
+export function catalogCategoryName(category: CatalogCategory, lang: Language) {
+  return (lang === "ar" ? category.nameAr || category.nameEn : category.nameEn || category.nameAr) ?? "";
+}
+
+export function activeCatalogCategories(catalog: CategoryCatalog | null, type: TransactionType) {
+  return catalog?.categories.filter(category => category.type === type && !category.archived) ?? [];
+}
+
+export function searchCatalogCategories(categories: CatalogCategory[], query: string, lang: Language) {
+  const search = query.trim().toLowerCase();
+  return categories.filter(category => [category.nameEn, category.nameAr].some(name => name?.toLowerCase().includes(search)))
+    .sort((a, b) => catalogCategoryName(a, lang).localeCompare(catalogCategoryName(b, lang), lang));
+}

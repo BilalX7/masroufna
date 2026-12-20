@@ -73,7 +73,7 @@ export function CategoryCreateForm({ lang, onClose, onCreated }: { lang: Languag
           <div className="grid max-w-80 grid-cols-7 justify-items-center gap-2">
             {categoryColors.map((choice, index) => <label key={choice} className="cursor-pointer">
               <input type="radio" name="category-color" className="peer sr-only" checked={choice === color} onChange={() => setColor(choice)} aria-label={colorLabels[lang][index]} />
-              <span title={colorLabels[lang][index]} style={{ backgroundColor: `var(--${choice})` }} className="grid size-9 place-items-center rounded-full peer-checked:ring-2 peer-checked:ring-primary peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
+              <span title={colorLabels[lang][index]} style={{ backgroundColor: `var(--${choice})` }} className="grid aspect-square w-full max-w-9 place-items-center rounded-full peer-checked:ring-2 peer-checked:ring-primary peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-ring">
                 {choice === color && <Check size={16} className="text-primary-foreground" aria-hidden="true" />}
               </span>
             </label>)}

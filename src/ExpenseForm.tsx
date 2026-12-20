@@ -13,6 +13,7 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { activeCatalogCategories } from "../shared/categories.ts";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
@@ -77,7 +78,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!amount) { setError("amount"); return; }
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
-    if (!draft.category || !data?.categories.some(category => category.type === "expense" && category.id === draft.category && !category.archived)) { setError("category"); return; }
+    if (!draft.category || !activeCatalogCategories(data, "expense").some(category => category.id === draft.category)) { setError("category"); return; }
     if (!payerSelected) { setError("payer"); return; }
     setBusy(true);
     setError(null);

@@ -137,6 +137,9 @@ test("the Owner creates an Expense Category and members record and review spendi
   const all = await request(`transactions?category=${category.id}&month=2026-11`, { member: "viewer" });
   assert.equal(all.status, 200);
   assert.equal((await all.json() as TransactionHistoryPage).summary.spent.convertedTotal, "22.00");
+  const otherType = await request(`transactions?type=income&category=${category.id}`, { member: "viewer" });
+  assert.equal(otherType.status, 200);
+  assert.equal((await otherType.json() as TransactionHistoryPage).summary.matchCount, 0);
   assert.equal((await request(`expenses/${expense.id}`, { member: "mom", method: "PATCH", body: { ...input, category: "groceries", revision: 0 } })).status, 200);
   const details = await (await request(`expenses/${expense.id}`, { member: "viewer" })).json() as ExpenseDetails;
   assert.equal(details.category, "groceries");

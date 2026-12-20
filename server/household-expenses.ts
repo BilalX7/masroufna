@@ -6,7 +6,7 @@ import { activeWorkspaceMember, requireActiveMembership, writerStillActive, type
 import { isCalendarDate } from "../shared/calendar.ts";
 import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 import { workspaceTransactions } from "./workspace-transactions.ts";
-import { activeExpenseCategory, requireExpenseCategory } from "./workspace-categories.ts";
+import { activeExpenseCategory, requireActiveExpenseCategory } from "./workspace-categories.ts";
 
 const expenseById = `${expenseDetails} WHERE e.household_id = ? AND e.id = ?`;
 const expenseOrder = "ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC";
@@ -83,7 +83,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
     const current = await requireWriter();
     if (current.id !== actor.id || current.workspaceId !== actor.workspaceId) throw new ExpenseError("forbidden", 403);
     if (payerId !== undefined) await requirePayer(actor.workspaceId, payerId);
-    if (category !== undefined) await requireExpenseCategory(db, actor.workspaceId, category);
+    if (category !== undefined) await requireActiveExpenseCategory(db, actor.workspaceId, category);
     throw new ExpenseError("conflict", 409);
   }
 
@@ -92,7 +92,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
     async record(input: unknown) {
       const actor = await requireWriter();
       const expense = validateExpense(input);
-      await requireExpenseCategory(db, actor.workspaceId, expense.category);
+      await requireActiveExpenseCategory(db, actor.workspaceId, expense.category);
       await requirePayer(actor.workspaceId, expense.payerId);
       const expenseId = crypto.randomUUID();
       // Check active access in the same batch as the write, including any new Payer.
@@ -126,7 +126,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const actor = await requireWriter();
       const current = await getExpense(actor.workspaceId, id);
       const next = validateExpense(input, current);
-      await requireExpenseCategory(db, actor.workspaceId, next.category);
+      await requireActiveExpenseCategory(db, actor.workspaceId, next.category);
       if (current.voided) throw new ExpenseError("voided", 409);
       const revision = requireReviewedRevision(input, current.revision);
       const payerChanged = current.payment.payer.id !== next.payerId;

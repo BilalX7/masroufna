@@ -4,12 +4,12 @@ import { RequestError } from "./request-error.ts";
 
 export const activeExpenseCategory = `EXISTS (SELECT 1 FROM workspace_categories WHERE workspace_id = ? AND id = ? AND type = 'expense' AND archived = 0)`;
 
-export async function requireExpenseCategory(db: D1Database, workspaceId: string, category: string) {
+export async function requireActiveExpenseCategory(db: D1Database, workspaceId: string, category: string) {
   const available = await db.prepare(`SELECT 1 WHERE ${activeExpenseCategory}`).bind(workspaceId, category).first();
   if (!available) throw new RequestError("category");
 }
 
-export async function isRecordedExpenseCategory(db: D1Database, workspaceId: string, category: string) {
+export async function expenseCategoryExists(db: D1Database, workspaceId: string, category: string) {
   return Boolean(await db.prepare("SELECT 1 FROM workspace_categories WHERE workspace_id = ? AND id = ? AND type = 'expense'").bind(workspaceId, category).first());
 }
 

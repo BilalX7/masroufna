@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { categories, type StarterExpenseCategory, type Language } from "../../shared/expenses.ts";
 import { incomeCategoryLabels, type RecordedIncomeCategory } from "../../shared/income.ts";
-import type { CatalogCategory, CategoryIconName } from "../../shared/categories.ts";
+import { catalogCategoryName, type CatalogCategory, type CategoryIconName } from "../../shared/categories.ts";
 import { cn } from "../lib/utils.ts";
 import { copy } from "../copy.ts";
 import { useWorkspaceCategories } from "../WorkspaceCategories.tsx";
@@ -45,7 +45,7 @@ const categoryAppearance: Record<StarterCategory, { icon: LucideIcon; color: str
 };
 
 export function categoryName(category: DisplayCategory, lang: Language) {
-  if (typeof category !== "string") return (lang === "ar" ? category.nameAr || category.nameEn : category.nameEn || category.nameAr) ?? "";
+  if (typeof category !== "string") return catalogCategoryName(category, lang);
   return Object.hasOwn(categoryLabels, category) ? categoryLabels[category as StarterCategory][lang] : copy[lang].categoryUnavailable;
 }
 

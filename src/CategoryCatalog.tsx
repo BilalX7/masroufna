@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { Plus, Search, Shapes } from "lucide-react";
+import { activeCatalogCategories, searchCatalogCategories } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
 import type { TransactionType } from "../shared/transactions.ts";
 import { CategoryIcon, categoryName } from "./components/CategoryMark.tsx";
@@ -28,10 +29,8 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
     event.currentTarget.querySelector<HTMLButtonElement>(`#category-tab-${next}`)?.focus();
   }
 
-  const query = search.trim().toLocaleLowerCase();
-  const active = data?.categories.filter(category => category.type === tab && !category.archived) ?? [];
-  const visible = active.filter(category => [category.nameEn, category.nameAr].some(name => name?.toLocaleLowerCase().includes(query)))
-    .sort((a, b) => categoryName(a, lang).localeCompare(categoryName(b, lang), lang));
+  const active = activeCatalogCategories(data, tab);
+  const visible = searchCatalogCategories(active, search, lang);
   const labels = { expense: t.expenses, income: t.income };
 
   return <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">

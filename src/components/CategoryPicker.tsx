@@ -1,7 +1,8 @@
 import * as Select from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { StarterExpenseCategory, Language } from "../../shared/expenses.ts";
+import { activeCatalogCategories, searchCatalogCategories } from "../../shared/categories.ts";
 import type { IncomeCategory } from "../../shared/income.ts";
 import { copy, errorMessage } from "../copy.ts";
 import { CategoryIcon, categoryName } from "./CategoryMark.tsx";
@@ -60,11 +61,19 @@ export function ExpenseCategoryPicker({ lang, value, invalid, onChange }: { lang
   const [highlighted, setHighlighted] = useState(0);
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const available = data?.categories.filter(category => category.type === "expense" && !category.archived) ?? [];
+  const container = useRef<HTMLDivElement>(null);
+  const available = activeCatalogCategories(data, "expense");
   const selected = available.find(category => category.id === value);
-  const query = search.trim().toLowerCase();
-  const visible = available.filter(category => [category.nameEn, category.nameAr].some(name => name?.toLowerCase().includes(query)))
-    .sort((a, b) => categoryName(a, lang).localeCompare(categoryName(b, lang), lang));
+  const visible = searchCatalogCategories(available, search, lang);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismissOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [open]);
 
   function close() {
     setOpen(false);
@@ -90,12 +99,12 @@ export function ExpenseCategoryPicker({ lang, value, invalid, onChange }: { lang
     }
   }
 
-  return <div className="grid min-w-0 gap-1.5" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  return <div ref={container} className="grid min-w-0 gap-1.5" onBlur={event => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
     <label htmlFor={id} className="text-sm font-semibold">{t.category}</label>
     <button ref={trigger} type="button" id={id} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
-      aria-invalid={invalid || undefined} disabled={!data} onClick={() => { setSearch(""); setHighlighted(0); setOpen(previous => !previous); }}
+      aria-invalid={invalid || undefined} disabled={!data} onClick={() => { if (!open) refresh(); setSearch(""); setHighlighted(0); setOpen(!open); }}
       className="expense-category-trigger flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 py-2 text-start text-base aria-invalid:border-destructive">
       {selected ? <span className="flex min-w-0 items-center gap-2"><CategoryIcon category={selected} /><span dir="auto" className="truncate">{categoryName(selected, lang)}</span></span> :
         <span className="text-muted-foreground">{data ? t.chooseCategory : t.loading}</span>}
