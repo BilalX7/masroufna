@@ -1,11 +1,13 @@
 import { Check, Mic, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { categories, type Language } from "../shared/expenses.ts";
+import type { Language } from "../shared/expenses.ts";
 import { latinDigits } from "../shared/money.ts";
 import { Button, Input } from "./components/ui.tsx";
 import { copy, numberText } from "./copy.ts";
 import { recordExpenseAudio, type ExpenseRecording } from "./expense-audio.ts";
 import { suggestExpense, type ExpenseSuggestion } from "./expense-suggestions.ts";
+import { CategoryLabel } from "./components/CategoryMark.tsx";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 
 type Recognition = {
   lang: string;
@@ -27,8 +29,9 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
   onApply: (suggestion: ExpenseSuggestion) => void;
 }) {
   const t = copy[lang];
+  const { data, refresh } = useWorkspaceCategories();
   const [text, setText] = useState("");
-  const [suggestion, setSuggestion] = useState<ExpenseSuggestion | null>(null);
+  const [previewText, setPreviewText] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "starting" | "listening" | "transcribing">("idle");
   const [speechError, setSpeechError] = useState<string | null>(null);
   const recognition = useRef<Recognition | null>(null);
@@ -43,7 +46,8 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
   }, []);
 
   function preview(value: string) {
-    setSuggestion(value.trim() && value.length <= maxLength ? suggestExpense(value) : {});
+    setPreviewText(value.length <= maxLength ? value : "");
+    refresh();
   }
 
   function toggleMicrophone() {
@@ -58,7 +62,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
 
     setSpeechError(null);
     if (audioTranscription) {
-      setSuggestion(null);
+      setPreviewText(null);
       setPhase("starting");
       recording.current = recordExpenseAudio({
         onPhase: setPhase,
@@ -95,7 +99,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
       if (recognition.current !== current) return;
       spoken = latinDigits(Array.from(event.results, result => result[0]?.transcript ?? "").join(" ").trim());
       setText(spoken);
-      setSuggestion(null);
+      setPreviewText(null);
     };
     current.onerror = event => {
       if (recognition.current !== current) return;
@@ -130,6 +134,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
     listening: audioTranscription ? t.voiceRecording : t.voiceListening,
     transcribing: t.voiceProcessing,
   }[phase];
+  const suggestion = previewText === null ? null : suggestExpense(previewText, data);
   const canApply = Boolean(suggestion?.amount || suggestion?.currency || suggestion?.category);
 
   return <div className="expense-quick-entry grid gap-3 rounded-3xl p-4">
@@ -151,7 +156,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
     <div className="flex gap-2">
       <Input className="expense-control min-w-0" dir="auto" maxLength={maxLength} value={text}
         aria-label={t.voiceInput} placeholder={t.voiceInput} disabled={entryDisabled}
-        onChange={event => { setText(latinDigits(event.target.value)); setSuggestion(null); }}
+        onChange={event => { setText(latinDigits(event.target.value)); setPreviewText(null); }}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -166,12 +171,12 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
       {canApply ? <>
         <p className="text-sm font-semibold text-primary">{t.voiceSuggestion}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <dl className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          <dl className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-sm">
             {suggestion.amount && <div><dt className="sr-only">{t.amount}</dt><dd dir="ltr" className="numerals font-semibold">{numberText(suggestion.amount)}</dd></div>}
             {suggestion.currency && <div><dt className="sr-only">{t.currency}</dt><dd dir="ltr">{suggestion.currency}</dd></div>}
-            {suggestion.category && <div><dt className="sr-only">{t.category}</dt><dd>{categories[suggestion.category][lang]}</dd></div>}
+            {suggestion.category && <div className="min-w-0"><dt className="sr-only">{t.category}</dt><dd><CategoryLabel category={suggestion.category} lang={lang} /></dd></div>}
           </dl>
-          <Button className="rounded-full" disabled={entryDisabled} onClick={() => { onApply(suggestion); setSuggestion(null); }}>
+          <Button className="rounded-full" disabled={entryDisabled} onClick={() => { onApply(suggestion); setPreviewText(null); }}>
             <Check size={16} aria-hidden />{t.voiceApply}
           </Button>
         </div>

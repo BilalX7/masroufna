@@ -1,8 +1,9 @@
 import Decimal from "decimal.js";
-import type { StarterExpenseCategory, Currency } from "../shared/expenses.ts";
+import { categories, type Category, type StarterExpenseCategory, type Currency } from "../shared/expenses.ts";
+import { activeCatalogCategories, type CategoryCatalog } from "../shared/categories.ts";
 import { latinDigits, parseAmount } from "../shared/money.ts";
 
-export type ExpenseSuggestion = { amount?: string; currency?: Currency; category?: StarterExpenseCategory };
+export type ExpenseSuggestion = { amount?: string; currency?: Currency; category?: Category };
 
 const numberWords: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -32,7 +33,7 @@ const amountPattern = new RegExp(
   "gu",
 );
 
-const categoryKeywords: Record<Exclude<StarterExpenseCategory, "other">, RegExp> = {
+const categoryKeywords: Partial<Record<StarterExpenseCategory, RegExp>> = {
   electricity: /^(?:edl|electric(?:ity)?|generator|كهربا(?:ء)?|مولد)$/,
   water: /^(?:water|مياه|مي)$/,
   internet: /^(?:internet|wifi|انترنت)$/,
@@ -51,10 +52,31 @@ const categoryKeywords: Record<Exclude<StarterExpenseCategory, "other">, RegExp>
   savings: /^(?:savings|ادخار|تحويش)$/,
 };
 
-export function suggestExpense(text: string): ExpenseSuggestion {
-  const normalized = latinDigits(text.normalize("NFKC").toLowerCase())
+function normalizeText(text: string) {
+  return latinDigits(text.normalize("NFKC").toLowerCase())
     .replaceAll("٬", ",").replaceAll("٫", ".").replaceAll("−", "-")
     .replace(/[\u064B-\u065F\u0670ـ]/g, "").replace(/[أإآ]/g, "ا");
+}
+
+const arabicPrefix = /^(?:وعال|عال|بال|وال|لل|ال)/;
+
+function categoryWordForms(text: string) {
+  return (text.match(/[\p{L}\p{M}\p{N}]+|[\p{S}#&]+/gu) ?? []).map(word => {
+    if (word === "&") return [word, "and", "و"];
+    const withoutPrefix = word.replace(arabicPrefix, "");
+    return withoutPrefix && withoutPrefix !== word ? [word, withoutPrefix] : [word];
+  });
+}
+
+function matchesCategoryName(words: string[][], name: string | null) {
+  if (!name) return false;
+  const nameForms = categoryWordForms(normalizeText(name));
+  return nameForms.length > 0 && words.some((_, index) => nameForms.every((forms, offset) =>
+    forms.some(form => words[index + offset]?.includes(form))));
+}
+
+export function suggestExpense(text: string, catalog: CategoryCatalog | null): ExpenseSuggestion {
+  const normalized = normalizeText(text);
   const suggestion: ExpenseSuggestion = {};
   const amounts = [...normalized.matchAll(amountPattern)];
 
@@ -80,11 +102,18 @@ export function suggestExpense(text: string): ExpenseSuggestion {
 
   const words = normalized.match(/\p{L}+/gu) ?? [];
   const terms = words.flatMap((word, index) => [
-    word, word.replace(/^(?:وعال|عال|بال|وال|لل|ال)/, ""), `${word} ${words[index + 1] ?? ""}`,
+    word, word.replace(arabicPrefix, ""), `${word} ${words[index + 1] ?? ""}`,
   ]);
-  const matches = (Object.keys(categoryKeywords) as (keyof typeof categoryKeywords)[])
-    .filter(category => terms.some(term => categoryKeywords[category].test(term)));
-  if (matches.length === 1) suggestion.category = matches[0];
+  const textForms = categoryWordForms(normalized);
+  const matches = activeCatalogCategories(catalog, "expense").filter(category => {
+    if (matchesCategoryName(textForms, category.nameEn) || matchesCategoryName(textForms, category.nameAr)) return true;
+    if (!Object.hasOwn(categories, category.id)) return false;
+    const starterId = category.id as StarterExpenseCategory;
+    const starter = categories[starterId];
+    const keywords = categoryKeywords[starterId];
+    return category.nameEn === starter.en && category.nameAr === starter.ar && keywords !== undefined && terms.some(term => keywords.test(term));
+  });
+  if (matches.length === 1) suggestion.category = matches[0].id;
 
   return suggestion;
 }
