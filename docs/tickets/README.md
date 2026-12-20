@@ -47,3 +47,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [04 — Recognize custom Expense Categories](custom-categories/04-recognize-custom-expense-categories.md)
 - [05 — Rename and customize Categories](custom-categories/05-rename-and-customize-categories.md)
 - [06 — Archive and restore Categories](custom-categories/06-archive-and-restore-categories.md)
+- [07 — Permanently delete unused Categories](custom-categories/07-permanently-delete-unused-categories.md)
