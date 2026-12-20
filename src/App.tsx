@@ -98,14 +98,16 @@ function Landing({ lang, session, error, toggle, onSignIn, onSignOut, retry }: {
 }
 
 function useExpenseDetails(id: string) {
+  const { refresh: refreshCatalog } = useWorkspaceCategories();
   const [entry, setEntry] = useState<ExpenseDetailsData | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    refreshCatalog();
     api.lookup(id).then(value => { if (live) setEntry(value); }, failure => { if (live) setError(failureCode(failure)); });
     return () => { live = false; };
-  }, [id, attempt]);
+  }, [id, attempt, refreshCatalog]);
   function refresh() {
     setEntry(null);
     setError(null);
