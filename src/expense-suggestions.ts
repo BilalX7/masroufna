@@ -1,8 +1,8 @@
 import Decimal from "decimal.js";
-import type { Category, Currency } from "../shared/expenses.ts";
+import type { StarterExpenseCategory, Currency } from "../shared/expenses.ts";
 import { latinDigits, parseAmount } from "../shared/money.ts";
 
-export type ExpenseSuggestion = { amount?: string; currency?: Currency; category?: Category };
+export type ExpenseSuggestion = { amount?: string; currency?: Currency; category?: StarterExpenseCategory };
 
 const numberWords: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -32,7 +32,7 @@ const amountPattern = new RegExp(
   "gu",
 );
 
-const categoryKeywords: Record<Exclude<Category, "other">, RegExp> = {
+const categoryKeywords: Record<Exclude<StarterExpenseCategory, "other">, RegExp> = {
   electricity: /^(?:edl|electric(?:ity)?|generator|كهربا(?:ء)?|مولد)$/,
   water: /^(?:water|مياه|مي)$/,
   internet: /^(?:internet|wifi|انترنت)$/,

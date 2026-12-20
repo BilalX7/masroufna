@@ -1,19 +1,22 @@
 import {
-  BookOpen, BriefcaseBusiness, Building2, BusFront, ChartNoAxesCombined, Droplets, Fuel, Gift, GraduationCap, HeartPulse, Home, Laptop, PiggyBank, Shapes,
-  Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Zap, type LucideIcon,
+  Baby, BookOpen, BriefcaseBusiness, Building2, BusFront, Car, ChartNoAxesCombined, Coffee, Droplets, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, Home, Laptop, PawPrint, PiggyBank, Plane, Shapes,
+  Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
-import { categories, type Category, type Language } from "../../shared/expenses.ts";
+import { categories, type StarterExpenseCategory, type Language } from "../../shared/expenses.ts";
 import { incomeCategoryLabels, type RecordedIncomeCategory } from "../../shared/income.ts";
-import type { CatalogCategory } from "../../shared/categories.ts";
+import type { CatalogCategory, CategoryIconName } from "../../shared/categories.ts";
 import { cn } from "../lib/utils.ts";
+import { copy } from "../copy.ts";
+import { useWorkspaceCategories } from "../WorkspaceCategories.tsx";
 
-type DisplayCategory = Category | RecordedIncomeCategory;
+type StarterCategory = StarterExpenseCategory | RecordedIncomeCategory;
+type DisplayCategory = string | CatalogCategory;
 const categoryLabels = { ...categories, ...incomeCategoryLabels };
-const catalogIcons: Record<string, LucideIcon> = {
-  BookOpen, BriefcaseBusiness, Building2, BusFront, ChartNoAxesCombined, Droplets, Fuel, Gift, GraduationCap, HeartPulse, Home, Laptop,
-  PiggyBank, Shapes, Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Zap,
+export const catalogIcons: Record<CategoryIconName, LucideIcon> = {
+  Baby, BookOpen, BriefcaseBusiness, Building2, BusFront, Car, ChartNoAxesCombined, Coffee, Droplets, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, Home, Laptop,
+  PawPrint, PiggyBank, Plane, Shapes, Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Wrench, Zap,
 };
-const categoryAppearance: Record<DisplayCategory, { icon: LucideIcon; color: string }> = {
+const categoryAppearance: Record<StarterCategory, { icon: LucideIcon; color: string }> = {
   electricity: { icon: Zap, color: "var(--cat-3)" },
   water: { icon: Droplets, color: "var(--cat-4)" },
   internet: { icon: Wifi, color: "var(--cat-5)" },
@@ -41,25 +44,45 @@ const categoryAppearance: Record<DisplayCategory, { icon: LucideIcon; color: str
   "income-uncategorized": { icon: Wallet, color: "var(--cat-14)" },
 };
 
-export function categoryName(category: DisplayCategory | CatalogCategory, lang: Language) {
+export function categoryName(category: DisplayCategory, lang: Language) {
   if (typeof category !== "string") return (lang === "ar" ? category.nameAr || category.nameEn : category.nameEn || category.nameAr) ?? "";
-  return categoryLabels[category][lang];
+  return Object.hasOwn(categoryLabels, category) ? categoryLabels[category as StarterCategory][lang] : copy[lang].categoryUnavailable;
 }
 
-export function CategoryIcon({ category, className, size = "sm" }: { category: DisplayCategory | CatalogCategory; className?: string; size?: "sm" | "md" }) {
-  const { icon: Icon, color } = typeof category === "string" ? categoryAppearance[category] : {
-    icon: Object.hasOwn(catalogIcons, category.icon) ? catalogIcons[category.icon] : Shapes, color: `var(--${category.color})`,
-  };
+export function useCategoryResolver() {
+  const { data } = useWorkspaceCategories();
+  return (category: DisplayCategory) => typeof category === "string" ? data?.categories.find(entry => entry.id === category) ?? category : category;
+}
+
+function appearance(category: DisplayCategory) {
+  if (typeof category !== "string") return { icon: catalogIcons[category.icon] ?? Shapes, color: `var(--${category.color})` };
+  return Object.hasOwn(categoryAppearance, category) ? categoryAppearance[category as StarterCategory] : { icon: Shapes, color: "var(--cat-14)" };
+}
+
+export function CategoryGlyph({ icon: Icon, color, className, size = "sm" }: { icon: LucideIcon; color: string; className?: string; size?: "sm" | "md" }) {
   return <span className={cn("expense-category-icon shrink-0", size === "md" ? "size-11 rounded-2xl" : "size-6 rounded-lg", className)} style={{ color }} aria-hidden="true">
     <Icon className={size === "md" ? "size-5" : "size-2/3"} strokeWidth={1.8} />
   </span>;
 }
 
+export function CategoryIcon({ category, className, size }: { category: DisplayCategory; className?: string; size?: "sm" | "md" }) {
+  const resolve = useCategoryResolver();
+  return <CategoryGlyph {...appearance(resolve(category))} className={className} size={size} />;
+}
+
+export function CategoryLabel({ category, lang }: { category: DisplayCategory; lang: Language }) {
+  const resolve = useCategoryResolver();
+  const current = resolve(category);
+  return <span className="inline-flex min-w-0 items-center gap-2"><CategoryIcon category={current} /><span dir="auto" className="[overflow-wrap:anywhere]">{categoryName(current, lang)}</span></span>;
+}
+
 export function CategoryChip({ category, lang }: { category: DisplayCategory; lang: Language }) {
-  const { color } = categoryAppearance[category];
+  const resolve = useCategoryResolver();
+  const current = resolve(category);
+  const { color } = appearance(current);
   return <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
     style={{ backgroundColor: `color-mix(in oklab, ${color} 14%, transparent)`, color: `color-mix(in oklab, ${color} 70%, var(--foreground))` }}>
     <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
-    {categoryName(category, lang)}
+    <span dir="auto" className="[overflow-wrap:anywhere]">{categoryName(current, lang)}</span>
   </span>;
 }

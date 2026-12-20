@@ -1,19 +1,22 @@
 import { useEffect, useState, type MouseEventHandler, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { categories, firstMonth, isMonth, lastMonth, type Expense, type Language, type MonthReview } from "../shared/expenses.ts";
+import { firstMonth, isMonth, lastMonth, type Expense, type Language, type MonthReview } from "../shared/expenses.ts";
 import type { TransactionHistoryPage } from "../shared/transactions.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { adjacentMonth, copy, displayLocale, errorMessage, parentName, readableDate } from "./copy.ts";
+import { CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 
 function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Language; onOpen: (id: string) => void }) {
+  const resolve = useCategoryResolver();
   return <ul className="page-card divide-y divide-border">
     {entries.map(({ id, category, payment }) => <li key={id}>
       <button onClick={() => onOpen(id)} className="grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-start hover:bg-muted/40">
-        <span className="grid min-w-0 gap-0.5">
-          <strong>{categories[category][lang]}</strong>
-          <small className="text-muted-foreground">{readableDate(payment.paidOn, lang)} · {parentName(payment.payer, lang)}</small>
+        <span className="flex min-w-0 items-center gap-3">
+          <CategoryIcon category={category} size="md" />
+          <span className="grid min-w-0 gap-0.5"><strong dir="auto" className="[overflow-wrap:anywhere]">{categoryName(resolve(category), lang)}</strong>
+            <small className="text-muted-foreground">{readableDate(payment.paidOn, lang)} · {parentName(payment.payer, lang)}</small></span>
         </span>
         <Amount value={payment.originalAmount} currency={payment.currency} minimumFractionDigits={payment.currency === "USD" ? 2 : 0} className="money text-end font-semibold" />
       </button>
@@ -87,12 +90,13 @@ function MonthlyCashFlow({ lang, summary }: { lang: Language; summary: Transacti
 
 function MonthSpending({ lang, review, onOpen }: { lang: Language; review: MonthReview; onOpen: (id: string) => void }) {
   const t = copy[lang];
+  const resolve = useCategoryResolver();
   return <div className="grid gap-4">
     {review.byCategory.length > 0 && <section className="page-card px-4 pb-1 pt-3 sm:px-5" aria-labelledby="category-breakdown">
       <h2 id="category-breakdown" className="mb-1 font-semibold">{t.spendingByCategory}</h2>
       <dl className="divide-y divide-border">
         {review.byCategory.map(({ category, convertedTotal }) => <div key={category} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2.5">
-          <dt className="font-semibold">{categories[category][lang]}</dt>
+          <dt className="flex min-w-0 items-center gap-2 font-semibold"><CategoryIcon category={category} /><span dir="auto" className="[overflow-wrap:anywhere]">{categoryName(resolve(category), lang)}</span></dt>
           <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
         </div>)}
       </dl>

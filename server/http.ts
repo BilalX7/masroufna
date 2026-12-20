@@ -11,7 +11,7 @@ import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
 import { changeWorkspaceMemberRole, removeWorkspaceMember } from "./workspace-memberships.ts";
-import { listWorkspaceCategories } from "./workspace-categories.ts";
+import { createWorkspaceCategory, listWorkspaceCategories } from "./workspace-categories.ts";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -141,9 +141,13 @@ export async function transactionsResponse(request: Request, url: URL, db: D1Dat
 }
 
 export async function categoriesResponse(request: Request, db: D1Database, identity: string | null) {
-  if (request.method !== "GET") return problem("request", 405);
   try {
-    return json(await listWorkspaceCategories(db, identity));
+    if (request.method === "GET") return json(await listWorkspaceCategories(db, identity));
+    if (request.method === "POST") {
+      if (!sameOrigin(request, new URL(request.url))) return problem("forbidden", 403);
+      return json(await createWorkspaceCategory(db, identity, await jsonBody(request)), 201);
+    }
+    return problem("request", 405);
   } catch (error) {
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }

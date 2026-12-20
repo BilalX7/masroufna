@@ -1,11 +1,12 @@
 import { isCalendarDate } from "../shared/calendar.ts";
-import { categories, expenseNoteMaxLength, isMonth, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, isMonth, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member } from "../shared/expenses.ts";
 import { incomeCategoryLabels } from "../shared/income.ts";
 import { summarizeCashFlow } from "../shared/money.ts";
 import type { Transaction, TransactionHistoryFilters, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { RequestError } from "./request-error.ts";
 import { asExpense, asIncome, expenseDetails, incomeDetails, type ExpenseRow, type IncomeRow } from "./transaction-sources.ts";
 import { requireActiveMembership, writerRoleList } from "./workspace-memberships.ts";
+import { isRecordedExpenseCategory } from "./workspace-categories.ts";
 
 const historyPageSize = 25;
 type Cursor = [effectiveDate: string, createdAt: string, id: string];
@@ -65,11 +66,11 @@ function project(transaction: TransactionRow): Transaction {
   };
 }
 
-function validateFilters(filters: Partial<TransactionHistoryFilters>): TransactionHistoryFilters {
+async function validateFilters(db: D1Database, workspaceId: string, filters: Partial<TransactionHistoryFilters>): Promise<TransactionHistoryFilters> {
   const { type = "", category = "", month = "", recorder = "", status = "" } = filters;
   const note = filters.note?.trim().toLowerCase() ?? "";
   if ((type && type !== "income" && type !== "expense") ||
-    (category && !Object.hasOwn(categories, category) && !Object.hasOwn(incomeCategoryLabels, category)) ||
+    (category && !Object.hasOwn(incomeCategoryLabels, category) && !await isRecordedExpenseCategory(db, workspaceId, category)) ||
     (month && !isMonth(month)) || (status && status !== "active" && status !== "voided") ||
     (filters.note?.trim().length ?? 0) > expenseNoteMaxLength) throw new RequestError("request");
   return { type, category, month, recorder, status, note };
@@ -102,7 +103,7 @@ function filteredSource(db: D1Database, workspaceId: string, filters: Transactio
 
 export function workspaceTransactions(db: D1Database, identity: string | null) {
   async function read(workspaceId: string, cursor: Cursor | null, input: Partial<TransactionHistoryFilters>): Promise<TransactionHistoryPage> {
-    const filters = validateFilters(input);
+    const filters = await validateFilters(db, workspaceId, input);
     const { type, note } = filters;
     const sources: SourceQuery[] = [];
     if (type !== "income") {
@@ -161,7 +162,7 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
     async expenseHistory(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {
       const actor = await requireActiveMembership(db, identity);
       const { category, status } = filters;
-      if ((category && !Object.hasOwn(categories, category)) || (status && status !== "paid" && status !== "voided")) throw new RequestError("request");
+      if ((category && !await isRecordedExpenseCategory(db, actor.workspaceId, category)) || (status && status !== "paid" && status !== "voided")) throw new RequestError("request");
       const legacyCursor = parseCursor(after);
       const cursor: Cursor | null = legacyCursor && [legacyCursor[0], legacyCursor[1], `expense:${legacyCursor[2]}`];
       const page = await read(actor.workspaceId, cursor, { ...filters, type: "expense", status: status === "paid" ? "active" : status });

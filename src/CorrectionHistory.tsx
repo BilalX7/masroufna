@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { categories, type Correction, type Language, type Parent } from "../shared/expenses.ts";
+import { type Correction, type Language, type Parent } from "../shared/expenses.ts";
 import { incomeCategoryLabels, type IncomeCorrection } from "../shared/income.ts";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { copy, parentName, readableDate, readableDateTime } from "./copy.ts";
+import { CategoryLabel } from "./components/CategoryMark.tsx";
 
 export function CorrectionHistory({ corrections, recorder, lang }: { corrections: Correction[]; recorder?: Parent; lang: Language }) {
   const t = copy[lang];
@@ -11,7 +12,7 @@ export function CorrectionHistory({ corrections, recorder, lang }: { corrections
     return { ...correction, values: [
       { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} /> },
       { label: t.rate, value: previousRate(rate, t.none) },
-      { label: t.category, value: category && categories[category][lang] },
+      { label: t.category, value: category && <CategoryLabel category={category} lang={lang} /> },
       { label: t.payer, value: payer && parentName(payer, lang) },
       { label: t.date, value: paidOn && readableDate(paidOn, lang) },
       { label: t.note, value: previousNote(note, t.none) },

@@ -1,10 +1,12 @@
 import { ChevronDown, Search } from "lucide-react";
-import { categories, expenseNoteMaxLength, type ExpenseHistoryFilters, type Language } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, type ExpenseHistoryFilters, type Language } from "../shared/expenses.ts";
 import { incomeCategoryLabels, incomeNoteMaxLength } from "../shared/income.ts";
 import type { IncomeHistoryFilters } from "../shared/transactions.ts";
 import { Input, Select } from "./components/ui.tsx";
 import { copy, parentName, readableDate } from "./copy.ts";
 import type { HistoryOptions } from "./useHistory.ts";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { categoryName } from "./components/CategoryMark.tsx";
 
 type Selection = { value: string; label: string };
 type SelectionGroup = { label: string; options: Selection[] };
@@ -33,11 +35,13 @@ type FilterProps = { lang: Language; options: HistoryOptions } & (
 export function HistoryFilters(props: FilterProps) {
   const { lang, filters, options, onChange, type } = props;
   const t = copy[lang];
+  const { data } = useWorkspaceCategories();
+  const expenseCategories = (data?.categories ?? []).filter(category => category.type === "expense").map(category => ({ value: category.id, label: categoryName(category, lang) }));
   const months = [...new Set([...(filters.month ? [filters.month] : []), ...options.months])].sort().reverse();
   const categoryOptions = (catalog: Record<string, Record<Language, string>>, context?: string) => Object.entries(catalog).map(([value, names]) => ({ value, label: context ? `${names[lang]} · ${context}` : names[lang] }));
   const view = {
     expense: {
-      categories: categoryOptions(categories), groups: undefined, month: t.month,
+      categories: expenseCategories, groups: undefined, month: t.month,
       noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-5", status: { value: "paid", label: t.paidStatus },
     },
     income: {
@@ -46,7 +50,7 @@ export function HistoryFilters(props: FilterProps) {
     },
     all: {
       categories: undefined,
-      groups: [{ label: t.income, options: categoryOptions(incomeCategoryLabels, t.income) }, { label: t.expenses, options: categoryOptions(categories, t.expense) }],
+      groups: [{ label: t.income, options: categoryOptions(incomeCategoryLabels, t.income) }, { label: t.expenses, options: expenseCategories.map(category => ({ ...category, label: `${category.label} · ${t.expense}` })) }],
       month: t.transactionMonth, noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-5", status: { value: "active", label: t.activeStatus },
     },
   }[type];

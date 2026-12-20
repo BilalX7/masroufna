@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Language } from "../shared/expenses.ts";
 import type { Transaction, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { Amount } from "./components/Amount.tsx";
-import { CategoryChip, CategoryIcon, categoryName } from "./components/CategoryMark.tsx";
+import { CategoryChip, CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { Button } from "./components/ui.tsx";
 import { copy, errorMessage, historyResultLabel, numberText, parentName, readableDate } from "./copy.ts";
 import type { HistoryResultsState, HistorySummary as HistorySummaryData, HistoryView } from "./useHistory.ts";
@@ -117,6 +117,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
   rows: Row[]; lang: Language; type: HistoryView; onOpen: (row: Row) => void; renderActions?: (row: Row) => ReactNode;
 }) {
   const t = copy[lang];
+  const resolve = useCategoryResolver();
   const labels = historyPresentation(lang, type);
   const combined = type === "all";
   const columns = [labels.date, ...(combined ? [t.transactionType] : []), t.note, t.category, labels.amount, t.recorder];
@@ -134,7 +135,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
         <tbody className="divide-y divide-border">
           {rows.map(row => {
             const { id, effectiveDate, note, category, recorder, voided } = row;
-            const label = note || categoryName(category, lang);
+            const label = note || categoryName(resolve(category), lang);
             return <tr key={id} className="history-entry hover:bg-muted/55" data-voided={Boolean(voided)}>
               <td className="whitespace-nowrap py-4"><HistoryDate value={effectiveDate} lang={lang} /></td>
               {combined && <td className="py-4"><div className="grid gap-1"><TransactionBadge type={row.type} lang={lang} />{voided && <StatusBadge voided lang={lang} />}</div></td>}
@@ -159,7 +160,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
     <ul aria-label={labels.title} className="divide-y divide-border md:hidden">
       {rows.map(row => {
         const { id, effectiveDate, note, category, recorder, voided } = row;
-        const label = note || categoryName(category, lang);
+        const label = note || categoryName(resolve(category), lang);
         return <li key={id} className="history-entry flex flex-wrap items-start gap-2.5 px-3 py-3" data-voided={Boolean(voided)}>
           <div className="flex min-w-0 flex-[1_1_8.5rem] items-start gap-2.5">
             <CategoryIcon category={category} className="size-9 rounded-xl" />
@@ -167,7 +168,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
               <button type="button" dir="auto" className={`history-label ${note ? "truncate" : "whitespace-normal [overflow-wrap:anywhere]"} text-start font-semibold hover:underline`}
                 aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>{label}</button>
               {combined && <TransactionBadge type={row.type} lang={lang} />}
-              {note && <span className="text-xs text-muted-foreground">{categoryName(category, lang)}</span>}
+              {note && <span dir="auto" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{categoryName(resolve(category), lang)}</span>}
               <span className="text-xs text-muted-foreground">
                 <HistoryDate value={effectiveDate} lang={lang} /> · {parentName(recorder, lang)}
               </span>

@@ -1,17 +1,18 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { categories, expenseNoteMaxLength, suggestedRate, type Category, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, suggestedRate, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { UsdEquivalentPreview } from "./components/Amount.tsx";
-import { CategoryPicker } from "./components/CategoryPicker.tsx";
+import { ExpenseCategoryPicker } from "./components/CategoryPicker.tsx";
 import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 import { useModalDialog } from "./components/useModalDialog.ts";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
@@ -23,12 +24,13 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   onSaved: (expense: Expense) => void; onBack: () => void;
 }) {
   const t = copy[lang];
+  const { data, refresh } = useWorkspaceCategories();
   const originalPayment = expense?.payment;
   const [draft, setDraft] = useState({
     amount: originalPayment?.originalAmount ?? "",
     currency: (originalPayment?.currency ?? "USD") as Currency | "",
     rate: originalPayment?.rate ?? suggestedRate,
-    category: expense?.category ?? ("" as Category | ""),
+    category: expense?.category ?? "",
     payerId: originalPayment?.payer.id ?? parent.id,
     paidOn: originalPayment?.paidOn ?? dateToday(),
     note: expense?.note ?? "",
@@ -75,7 +77,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!amount) { setError("amount"); return; }
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
-    if (!draft.category) { setError("category"); return; }
+    if (!draft.category || !data?.categories.some(category => category.type === "expense" && category.id === draft.category && !category.archived)) { setError("category"); return; }
     if (!payerSelected) { setError("payer"); return; }
     setBusy(true);
     setError(null);
@@ -89,7 +91,11 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
         onSaved(saved);
       }
     } catch (failure) {
-      if (activeForm.current) setError(failureCode(failure));
+      if (activeForm.current) {
+        const code = failureCode(failure);
+        setError(code);
+        if (code === "category") refresh();
+      }
     } finally {
       if (activeForm.current) setBusy(false);
     }
@@ -99,7 +105,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
-  const categoryField = <CategoryPicker lang={lang} value={draft.category} options={categories} invalid={error === "category"}
+  const categoryField = <ExpenseCategoryPicker lang={lang} value={draft.category} invalid={error === "category"}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, CircleUserRound, Pencil } from "lucide-react";
 import logo from "../assets/brand/masroufna-logo.png";
-import { canManageExpenses, categories, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
+import { canManageExpenses, hostedAppPath, isHostedAppPath, type Expense, type ExpenseDetails as ExpenseDetailsData, type Language, type Parent, type Session } from "../shared/expenses.ts";
 import { pilotFragment } from "../shared/pilot-invitations.ts";
 import { workspaceFragment } from "../shared/workspace-invitations.ts";
 import type { TransactionType } from "../shared/transactions.ts";
@@ -17,7 +17,18 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
 import { Invitation, type InvitationKind } from "./Invitation.tsx";
 import { Members } from "./Members.tsx";
-import { CategoryCatalog } from "./CategoryCatalog.tsx";
+import { WorkspaceCategoriesProvider, useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { CategoryLabel } from "./components/CategoryMark.tsx";
+
+const CategoryCatalog = lazy(() => import("./CategoryCatalog.tsx").then(module => ({ default: module.CategoryCatalog })));
+
+function CatalogLoadError({ lang }: { lang: Language }) {
+  const { error, refresh } = useWorkspaceCategories();
+  if (error == null) return null;
+  return <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-coral-soft p-3 text-sm text-destructive">
+    <p role="alert">{errorMessage(error, lang)}</p><Button variant="outline" className="rounded-full" onClick={refresh}>{copy[lang].retry}</Button>
+  </div>;
+}
 import { IncomeDetailScreen } from "./IncomeScreen.tsx";
 import { TransactionsScreen } from "./TransactionsScreen.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
@@ -131,7 +142,7 @@ function ExpenseDetails({ id, lang, writeActions }: {
   if (!entry) return <p role="status">{t.loading}</p>;
   const { payment, note, voided } = entry;
   const fields = [
-    { label: t.category, value: categories[entry.category][lang] },
+    { label: t.category, value: <CategoryLabel category={entry.category} lang={lang} /> },
     { label: t.date, value: readableDate(payment.paidOn, lang) },
     { label: t.payer, value: parentName(payment.payer, lang) },
     { label: t.recorder, value: parentName(entry.recorder, lang) },
@@ -340,7 +351,7 @@ export function App() {
   const isOwner = session.role === "owner";
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
   const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" ? screen.type : screen.type === "month" ? "home" : null;
-  return <div key={session.parent.id} className="signed-in-shell min-h-dvh" data-destination={destination}>
+  return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`}><div className="signed-in-shell min-h-dvh" data-destination={destination}>
     <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} isOwner={isOwner} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
@@ -353,6 +364,7 @@ export function App() {
       </header>
       <main className={pageStyle ? `${pageStyle}-page mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-8` : "frame py-6 sm:py-9"}>
         {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
+        {(destination === "month" || destination === "history" || destination === "transactions" || ("transaction" in screen && screen.transaction === "expense")) && <CatalogLoadError lang={lang} />}
         {screen.type === "detail" && screen.transaction === "expense" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
         {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
           onAdd={openAddExpense} onOpen={id => openTransaction("expense", id, "month")} />}
@@ -362,7 +374,7 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
-        {screen.type === "settings" && isOwner && <CategoryCatalog key={session.workspaceId} lang={lang} />}
+        {screen.type === "settings" && isOwner && <Suspense fallback={<p role="status">{t.loading}</p>}><CategoryCatalog key={session.workspaceId} lang={lang} /></Suspense>}
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
@@ -379,5 +391,5 @@ export function App() {
         onSaved={entry => showSavedTransaction("expense", entry, destination)} onBack={closeAdd} />}
       {adding === "income" && canManage && <IncomeForm lang={lang} onSaved={entry => showSavedTransaction("income", entry, destination)} onClose={closeAdd} />}
     </div>
-  </div>;
+  </div></WorkspaceCategoriesProvider>;
 }

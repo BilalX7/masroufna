@@ -1,7 +1,7 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
 import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
 import { transactionsPath, type TransactionHistoryFilters, type TransactionHistoryPage } from "../shared/transactions.ts";
-import { categoriesPath, type CategoryCatalog } from "../shared/categories.ts";
+import { categoriesPath, type CatalogCategory, type CategoryCatalog, type CategoryInput } from "../shared/categories.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
@@ -52,6 +52,7 @@ export const api = {
   acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
   members: (signal: AbortSignal) => request<WorkspaceMembers>(membersPath, undefined, undefined, signal),
   categories: (signal: AbortSignal) => request<CategoryCatalog>(categoriesPath, undefined, undefined, signal),
+  createCategory: (input: CategoryInput) => request<CatalogCategory>(categoriesPath, input),
   changeMemberRole: (id: string, role: InvitedRole) => request<WorkspaceMember>(`${membersPath}/${encodeURIComponent(id)}`, { role }, "PATCH"),
   removeMember: (id: string) => request<{ removed: true }>(`${membersPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),

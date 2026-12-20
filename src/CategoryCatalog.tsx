@@ -1,38 +1,21 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
-import { Search, Shapes } from "lucide-react";
-import type { CategoryCatalog as Catalog } from "../shared/categories.ts";
+import { useState, type KeyboardEvent } from "react";
+import { Plus, Search, Shapes } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
 import type { TransactionType } from "../shared/transactions.ts";
-import { api, failureCode } from "./api.ts";
 import { CategoryIcon, categoryName } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { CategoryCreateForm } from "./CategoryCreateForm.tsx";
 
 const tabs: TransactionType[] = ["expense", "income"];
 
 export function CategoryCatalog({ lang }: { lang: Language }) {
   const t = copy[lang];
-  const [data, setData] = useState<Catalog | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [attempt, setAttempt] = useState(0);
+  const { data, error, refresh, categoryCreated } = useWorkspaceCategories();
   const [tab, setTab] = useState<TransactionType>("expense");
   const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    api.categories(controller.signal).then(value => {
-      if (!controller.signal.aborted) setData(value);
-    }, failure => {
-      if (!controller.signal.aborted) setError(failureCode(failure));
-    });
-    return () => controller.abort();
-  }, [attempt]);
-
-  function retry() {
-    setData(null);
-    setError(null);
-    setAttempt(previous => previous + 1);
-  }
+  const [creating, setCreating] = useState(false);
 
   function moveTab(event: KeyboardEvent<HTMLDivElement>) {
     let next: TransactionType;
@@ -54,7 +37,10 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
   return <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
     <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
     <section className="grid gap-4" aria-labelledby="categories-title">
-      <h2 id="categories-title" className="text-xl font-semibold">{t.categories}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="categories-title" className="text-xl font-semibold">{t.categories}</h2>
+        {tab === "expense" && <Button className="rounded-full" disabled={!data} aria-haspopup="dialog" onClick={() => setCreating(true)}><Plus size={18} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>}
+      </div>
       <div role="tablist" aria-label={t.categories} onKeyDown={moveTab} className="grid grid-cols-2 gap-1 rounded-full border border-border bg-muted p-1 sm:w-fit sm:min-w-64">
         {tabs.map(item => <Button key={item} id={`category-tab-${item}`} role="tab" variant="ghost" tabIndex={tab === item ? 0 : -1}
           aria-selected={tab === item} aria-controls={`category-panel-${item}`} onClick={() => setTab(item)}
@@ -68,7 +54,7 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         {tab === item && <div className="history-card">
           {error != null ? <div className="grid justify-items-start gap-3 bg-coral-soft p-5">
             <p role="alert" className="text-destructive">{errorMessage(error, lang)}</p>
-            <Button variant="outline" className="rounded-full" onClick={retry}>{t.retry}</Button>
+            <Button variant="outline" className="rounded-full" onClick={refresh}>{t.retry}</Button>
           </div> : !data ? <p role="status" className="p-5 text-muted-foreground">{t.loading}</p> : visible.length === 0 ? <div className="grid justify-items-center gap-3 p-8 text-center">
             <span className="history-empty-icon grid size-12 place-items-center rounded-2xl" aria-hidden="true"><Shapes size={22} strokeWidth={1.8} /></span>
             <p role="status" className="text-muted-foreground">{active.length === 0 ? t.categoriesEmpty : t.categoriesNoMatches}</p>
@@ -87,5 +73,6 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         </div>}
       </div>)}
     </section>
+    {creating && <CategoryCreateForm lang={lang} onClose={() => setCreating(false)} onCreated={category => { categoryCreated(category); setCreating(false); setSearch(""); }} />}
   </section>;
 }

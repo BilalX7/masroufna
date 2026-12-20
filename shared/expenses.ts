@@ -30,7 +30,8 @@ export function isMonth(value: unknown): value is string {
   return typeof value === "string" && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value);
 }
 
-export type Category = keyof typeof categories;
+export type StarterExpenseCategory = keyof typeof categories;
+export type Category = string;
 export type Currency = "USD" | "LBP";
 export type Language = "en" | "ar";
 export type Member = { id: string; name: string; nameAr: string };
