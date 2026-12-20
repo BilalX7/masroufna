@@ -4,6 +4,9 @@ Masroufna helps people in Lebanon track their money and expenses on their own or
 
 ## Language
 
+**Archived Category**:
+A restorable **Category** retained in the **Workspace** for existing financial records but unavailable for new assignments.
+
 **Available Money**:
 Money the household can spend today after setting aside existing commitments and its protected reserve.
 
@@ -11,7 +14,10 @@ Money the household can spend today after setting aside existing commitments and
 The months a bill covers, when the bill specifies a period.
 
 **Category**:
-The single group assigned to an **Expense** or **Income**. Expense Categories describe spending, such as Groceries or Health, and Income Categories describe sources of money received, such as Salary or Freelance.
+A group in a **Workspace** that classifies either spending or sources of money received, with one Category assigned to each **Expense** or **Income** entry.
+
+**Category Catalog**:
+The collection of Expense Categories and Income Categories shared by members of a **Workspace** and personalized by its **Owner**.
 
 **Converted Total**:
 A USD total that adds original USD amounts and the USD equivalents of LBP amounts for the relevant **Payments** or **Income** entries, using each entry's confirmed **Payment Rate** or **Income Rate**.
@@ -20,7 +26,7 @@ A USD total that adds original USD amounts and the USD equivalents of LBP amount
 A change to the details of an **Expense** or **Payment** after it has been recorded.
 
 **Delete**:
-Permanently remove an **Expense**, its **Payment**, and its **Correction** history from Masroufna’s live records.
+Permanently remove an **Expense**, **Income** entry, or **Category** with no current or historical references from Masroufna’s live records. Deleting an **Expense** or **Income** entry also removes its **Correction** history, and deleting an **Expense** removes its **Payment**.
 
 **Editor**:
 A **Workspace** role that can view, record, correct, and delete shared financial transactions.
@@ -78,6 +84,9 @@ The household member who first entered a **Payment** in Masroufna.
 
 **Transaction**:
 A recorded movement of money in a **Workspace**, represented in Phase 1 by an incoming **Income** entry or an outgoing **Payment** for an **Expense**. Older Voided Payments remain available for review and are excluded from financial totals.
+
+**Uncategorized Income**:
+An older **Income** entry recorded before Income Categories were available and awaiting classification into an active Income Category.
 
 **Viewer**:
 A **Workspace** role with read-only access to its shared financial records.

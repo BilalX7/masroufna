@@ -38,3 +38,7 @@ Ticket numbers follow the issue tracker within each feature.
 ## Monthly Net Cash Flow
 
 - [01 — Review monthly Net Cash Flow on Home](monthly-net-cash-flow/01-review-monthly-net-cash-flow.md)
+
+## Custom Categories
+
+- [01 — View the Workspace Category Catalog](custom-categories/01-view-workspace-category-catalog.md)
