@@ -29,7 +29,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
   onApply: (suggestion: ExpenseSuggestion) => void;
 }) {
   const t = copy[lang];
-  const { data, refresh } = useWorkspaceCategories();
+  const { data, error, loading, refresh } = useWorkspaceCategories();
   const [text, setText] = useState("");
   const [previewText, setPreviewText] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "starting" | "listening" | "transcribing">("idle");
@@ -134,7 +134,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
     listening: audioTranscription ? t.voiceRecording : t.voiceListening,
     transcribing: t.voiceProcessing,
   }[phase];
-  const suggestion = previewText === null ? null : suggestExpense(previewText, data);
+  const suggestion = previewText === null || loading ? null : suggestExpense(previewText, error == null ? data : null);
   const canApply = Boolean(suggestion?.amount || suggestion?.currency || suggestion?.category);
 
   return <div className="expense-quick-entry grid gap-3 rounded-3xl p-4">
@@ -167,6 +167,7 @@ export function ExpenseQuickEntry({ lang, busy, audioTranscription, onApply }: {
         onClick={() => preview(text)}>{t.voiceUnderstand}</Button>
     </div>
     {speechError && <p role="status" className="text-sm text-muted-foreground">{speechError}</p>}
+    {previewText !== null && loading && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
     {suggestion && <div className="grid gap-2 rounded-2xl border border-border bg-card p-3" aria-live="polite">
       {canApply ? <>
         <p className="text-sm font-semibold text-primary">{t.voiceSuggestion}</p>

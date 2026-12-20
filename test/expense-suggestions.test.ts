@@ -44,6 +44,37 @@ test("significant symbols in a personalized name are kept distinct", () => {
   assert.deepEqual(suggestExpense("$30 for C++ course", catalog), { amount: "30", currency: "USD", category: course.id });
   assert.deepEqual(suggestExpense("$30 for C course", catalog), { amount: "30", currency: "USD" });
   assert.deepEqual(suggestExpense("$30 for pet care and supplies", catalog), { amount: "30", currency: "USD", category: supplies.id });
+  const cpp = { ...petCare, id: "cpp", nameEn: "C++", nameAr: null };
+  const csharp = { ...petCare, id: "csharp", nameEn: "C#", nameAr: null };
+  const cplus = { ...petCare, id: "cplus", nameEn: "C+", nameAr: null };
+  const symbolCatalog = { categories: [cpp, csharp, cplus] };
+  assert.deepEqual(suggestExpense("Paid $25 for C++.", symbolCatalog), { amount: "25", currency: "USD", category: cpp.id });
+  assert.deepEqual(suggestExpense("Paid $25 for C#.", symbolCatalog), { amount: "25", currency: "USD", category: csharp.id });
+});
+
+test("distinct punctuation in current names and punctuation-only names remain recognizable", () => {
+  const slash = { ...petCare, id: "slash", nameEn: "Food/Drink", nameAr: null };
+  const hyphen = { ...petCare, id: "hyphen", nameEn: "Food-Drink", nameAr: null };
+  const punctuation = { ...petCare, id: "punctuation", nameEn: "!!!", nameAr: null };
+  const catalog = { categories: [slash, hyphen, punctuation] };
+  assert.deepEqual(suggestExpense("Paid $25 for Food/Drink.", catalog), { amount: "25", currency: "USD", category: slash.id });
+  assert.deepEqual(suggestExpense("Paid $25 for Food-Drink.", catalog), { amount: "25", currency: "USD", category: hyphen.id });
+  assert.deepEqual(suggestExpense("Paid $25 for !!!", catalog), { amount: "25", currency: "USD", category: punctuation.id });
+  assert.deepEqual(suggestExpense("Paid $25 for food drink", { categories: [hyphen] }), { amount: "25", currency: "USD", category: hyphen.id });
+  assert.deepEqual(suggestExpense("Paid $25 for food drink", catalog), { amount: "25", currency: "USD" });
+});
+
+test("numbers and currency words within a matched multiword Category name do not obscure the monetary expression", () => {
+  const racing = { ...petCare, id: "formula-one", nameEn: "Formula 1", nameAr: "سباق فورمولا ١" };
+  const dollarStore = { ...petCare, id: "dollar-store", nameEn: "Dollar Store", nameAr: null };
+  const monetaryName = { ...petCare, id: "money-name", nameEn: "25 USD", nameAr: null };
+  const catalog = { categories: [racing, dollarStore, monetaryName] };
+  assert.deepEqual(suggestExpense("Formula 1", catalog), { category: racing.id });
+  assert.deepEqual(suggestExpense("Paid $25 for Formula 1.", catalog), { amount: "25", currency: "USD", category: racing.id });
+  assert.deepEqual(suggestExpense("دفعت ٢٥ دولار على سباق فورمولا ١", catalog), { amount: "25", currency: "USD", category: racing.id });
+  assert.deepEqual(suggestExpense("Paid 900000 LBP at the Dollar Store", catalog), { amount: "900000", currency: "LBP", category: dollarStore.id });
+  assert.deepEqual(suggestExpense("50 or 60 dollars for Formula 1", catalog), { currency: "USD", category: racing.id });
+  assert.deepEqual(suggestExpense("Paid 25 USD for fuel", { categories: [...starterCatalog.categories, monetaryName] }), { amount: "25", currency: "USD" });
 });
 
 test("only unchanged starter names retain their preset keyword recognition", () => {

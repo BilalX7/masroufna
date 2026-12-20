@@ -32,6 +32,8 @@ const amountPattern = new RegExp(
   `(?<![\\p{L}\\p{N}])(-?\\d[\\d,.]*|${englishCompound}|${arabicCompound}|${Object.keys(numberWords).join("|")})(?:\\s*(million|thousand|ملايين|مليون|الاف|الف|[km]))?(?:\\s+و\\s*(نصف|نص|ربع))?(?![\\p{L}\\p{N}])`,
   "gu",
 );
+const usdPattern = /\$|\busd\b|\bdollars?\b|دولار/g;
+const lbpPattern = /\blbp\b|\bliras?\b|\bl\.\s*l\b|ليرة|ليرات|ل\.\s*ل/g;
 
 const categoryKeywords: Partial<Record<StarterExpenseCategory, RegExp>> = {
   electricity: /^(?:edl|electric(?:ity)?|generator|كهربا(?:ء)?|مولد)$/,
@@ -60,25 +62,70 @@ function normalizeText(text: string) {
 
 const arabicPrefix = /^(?:وعال|عال|بال|وال|لل|ال)/;
 
-function categoryWordForms(text: string) {
-  return (text.match(/[\p{L}\p{M}\p{N}]+|[\p{S}#&]+/gu) ?? []).map(word => {
-    if (word === "&") return [word, "and", "و"];
-    const withoutPrefix = word.replace(arabicPrefix, "");
-    return withoutPrefix && withoutPrefix !== word ? [word, withoutPrefix] : [word];
-  });
+function wordForms(word: string) {
+  if (word === "&") return [word, "and", "و"];
+  const withoutPrefix = word.replace(arabicPrefix, "");
+  return withoutPrefix && withoutPrefix !== word ? [word, withoutPrefix] : [word];
 }
 
-function matchesCategoryName(words: string[][], name: string | null) {
-  if (!name) return false;
-  const nameForms = categoryWordForms(normalizeText(name));
-  return nameForms.length > 0 && words.some((_, index) => nameForms.every((forms, offset) =>
-    forms.some(form => words[index + offset]?.includes(form))));
+type NameRange = { start: number; end: number; multiword: boolean };
+
+function categoryTokens(text: string) {
+  // Keep symbol runs intact and group repeated punctuation separately from sentence endings.
+  return Array.from(text.matchAll(/[\p{L}\p{M}\p{N}]+|[\p{S}#&]+|([^\s\p{L}\p{M}\p{N}\p{S}#&])\1*/gu), match => ({
+    forms: wordForms(match[0]), start: match.index, end: match.index + match[0].length,
+  }));
+}
+
+function categoryNameRanges(tokens: ReturnType<typeof categoryTokens>, name: string | null): NameRange[] {
+  const nameTokens = name ? categoryTokens(normalizeText(name)) : [];
+  if (!nameTokens.length) return [];
+  // Dictation may transcribe hyphens and slashes as spaces. Typed punctuation remains distinct.
+  const spokenTokens = nameTokens.filter(token => token.forms[0] !== "-" && token.forms[0] !== "/");
+  const alternatives = spokenTokens.length && spokenTokens.length !== nameTokens.length ? [nameTokens, spokenTokens] : [nameTokens];
+  return alternatives.flatMap(sequence => tokens.flatMap((token, index) => {
+    const last = tokens[index + sequence.length - 1];
+    if (!last || !sequence.every(({ forms }, offset) => forms.some(form => tokens[index + offset].forms.includes(form)))) return [];
+    return [{ start: token.start, end: last.end, multiword: sequence.length > 1 }];
+  }));
 }
 
 export function suggestExpense(text: string, catalog: CategoryCatalog | null): ExpenseSuggestion {
   const normalized = normalizeText(text);
   const suggestion: ExpenseSuggestion = {};
-  const amounts = [...normalized.matchAll(amountPattern)];
+
+  const words = normalized.match(/\p{L}+/gu) ?? [];
+  const terms = words.flatMap((word, index) => [
+    ...wordForms(word), `${word} ${words[index + 1] ?? ""}`,
+  ]);
+  const tokens = categoryTokens(normalized);
+  const nameMatches = activeCatalogCategories(catalog, "expense").map(category => ({
+    category,
+    ranges: [...categoryNameRanges(tokens, category.nameEn), ...categoryNameRanges(tokens, category.nameAr)],
+  }));
+  const matches = nameMatches.filter(({ category, ranges }) => {
+    if (ranges.length) return true;
+    if (!Object.hasOwn(categories, category.id)) return false;
+    const starterId = category.id as StarterExpenseCategory;
+    const starter = categories[starterId];
+    const keywords = categoryKeywords[starterId];
+    return category.nameEn === starter.en && category.nameAr === starter.ar && keywords !== undefined && terms.some(term => keywords.test(term));
+  });
+  if (matches.length === 1) suggestion.category = matches[0].category.id;
+
+  // Exclude monetary-looking words inside a matched multiword name, such as Formula 1.
+  // Keep standalone tokens and phrases consisting solely of monetary expressions eligible.
+  const monetaryCharacters = normalized.split("");
+  for (const { ranges } of matches) {
+    for (const { start, end, multiword } of ranges) {
+      const name = normalized.slice(start, end);
+      if (multiword && name.replace(amountPattern, "").replace(usdPattern, "").replace(lbpPattern, "").trim()) {
+        monetaryCharacters.fill(" ", start, end);
+      }
+    }
+  }
+  const monetaryText = monetaryCharacters.join("");
+  const amounts = [...monetaryText.matchAll(amountPattern)];
 
   if (amounts.length === 1) {
     const [, value, scale, fraction] = amounts[0];
@@ -96,24 +143,9 @@ export function suggestExpense(text: string, catalog: CategoryCatalog | null): E
     }
   }
 
-  const usd = /\$|\busd\b|\bdollars?\b|دولار/.test(normalized);
-  const lbp = /\blbp\b|\bliras?\b|\bl\.\s*l\b|ليرة|ليرات|ل\.\s*ل/.test(normalized);
+  const usd = monetaryText.match(usdPattern) !== null;
+  const lbp = monetaryText.match(lbpPattern) !== null;
   if (usd !== lbp) suggestion.currency = usd ? "USD" : "LBP";
-
-  const words = normalized.match(/\p{L}+/gu) ?? [];
-  const terms = words.flatMap((word, index) => [
-    word, word.replace(arabicPrefix, ""), `${word} ${words[index + 1] ?? ""}`,
-  ]);
-  const textForms = categoryWordForms(normalized);
-  const matches = activeCatalogCategories(catalog, "expense").filter(category => {
-    if (matchesCategoryName(textForms, category.nameEn) || matchesCategoryName(textForms, category.nameAr)) return true;
-    if (!Object.hasOwn(categories, category.id)) return false;
-    const starterId = category.id as StarterExpenseCategory;
-    const starter = categories[starterId];
-    const keywords = categoryKeywords[starterId];
-    return category.nameEn === starter.en && category.nameAr === starter.ar && keywords !== undefined && terms.some(term => keywords.test(term));
-  });
-  if (matches.length === 1) suggestion.category = matches[0].id;
 
   return suggestion;
 }
