@@ -21,7 +21,7 @@ export const incomeCategoryLabels = {
   [uncategorizedIncomeCategory]: { en: "Uncategorized", ar: "غير مصنّف" },
 } as const;
 
-export type StarterIncomeCategory = keyof typeof incomeCategoryLabels;
+export type KnownIncomeCategoryLabel = keyof typeof incomeCategoryLabels;
 
 export type Income = {
   id: string;

@@ -1,5 +1,5 @@
 import { categoryColors, categoryIcons, type CatalogCategory, type CategoryCatalog, type CategoryInput } from "../shared/categories.ts";
-import { activeWorkspaceMember, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
+import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
 import { RequestError } from "./request-error.ts";
 import type { TransactionType } from "../shared/transactions.ts";
 
@@ -49,7 +49,7 @@ export async function createWorkspaceCategory(db: D1Database, identity: string |
     .bind(actor.workspaceId, id, type, nameEn, nameAr, icon, color, enKey, arKey, actor.workspaceId, actor.id).first();
   if (!created) {
     const current = await requireWorkspaceOwner(db, identity);
-    if (current.id !== actor.id || current.workspaceId !== actor.workspaceId) throw new RequestError("forbidden", 403);
+    assertSameMembership(actor, current);
     throw new RequestError("category-name-taken", 409);
   }
   return { id, ...category, archived: false, associationCount: 0 };

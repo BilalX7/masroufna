@@ -26,6 +26,10 @@ export async function requireWorkspaceOwner(db: D1Database, identity: string | n
   return member;
 }
 
+export function assertSameMembership(original: Membership, current: Membership) {
+  if (current.id !== original.id || current.workspaceId !== original.workspaceId) throw new RequestError("forbidden", 403);
+}
+
 export async function changeWorkspaceMemberRole(db: D1Database, identity: string | null, memberId: string, input: unknown) {
   const owner = await requireWorkspaceOwner(db, identity);
   const role = input && typeof input === "object" && "role" in input ? input.role : null;

@@ -2,7 +2,7 @@ import { canManageExpenses, expenseNoteMaxLength, isMonth, type Category, type C
 import { compareAmounts, parseAmount, parseExchangeRate, sumPayments } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
-import { activeWorkspaceMember, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
+import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 import { workspaceTransactions } from "./workspace-transactions.ts";
@@ -83,7 +83,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
 
   async function explainRejectedWrite(actor: Membership, payerId?: string, category?: Category): Promise<never> {
     const current = await requireWriter();
-    if (current.id !== actor.id || current.workspaceId !== actor.workspaceId) throw new ExpenseError("forbidden", 403);
+    assertSameMembership(actor, current);
     if (payerId !== undefined) await requirePayer(actor.workspaceId, payerId);
     if (category !== undefined) await requireActiveCategory(db, actor.workspaceId, category, "expense");
     throw new ExpenseError("conflict", 409);

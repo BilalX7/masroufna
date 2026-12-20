@@ -3,20 +3,20 @@ import {
   Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
 import { categories, type StarterExpenseCategory, type Language } from "../../shared/expenses.ts";
-import { incomeCategoryLabels, type StarterIncomeCategory } from "../../shared/income.ts";
+import { incomeCategoryLabels, type KnownIncomeCategoryLabel } from "../../shared/income.ts";
 import { catalogCategoryName, type CatalogCategory, type CategoryIconName } from "../../shared/categories.ts";
 import { cn } from "../lib/utils.ts";
 import { copy } from "../copy.ts";
 import { useWorkspaceCategories } from "../WorkspaceCategories.tsx";
 
-type StarterCategory = StarterExpenseCategory | StarterIncomeCategory;
+type KnownCategoryLabel = StarterExpenseCategory | KnownIncomeCategoryLabel;
 type DisplayCategory = string | CatalogCategory;
 const categoryLabels = { ...categories, ...incomeCategoryLabels };
 export const catalogIcons: Record<CategoryIconName, LucideIcon> = {
   Baby, BookOpen, BriefcaseBusiness, Building2, BusFront, Car, ChartNoAxesCombined, Coffee, Droplets, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, Home, Laptop,
   PawPrint, PiggyBank, Plane, Shapes, Shirt, ShoppingBasket, Sofa, UtensilsCrossed, Wallet, Wifi, Wrench, Zap,
 };
-const categoryAppearance: Record<StarterCategory, { icon: LucideIcon; color: string }> = {
+const categoryAppearance: Record<KnownCategoryLabel, { icon: LucideIcon; color: string }> = {
   electricity: { icon: Zap, color: "var(--cat-3)" },
   water: { icon: Droplets, color: "var(--cat-4)" },
   internet: { icon: Wifi, color: "var(--cat-5)" },
@@ -46,7 +46,7 @@ const categoryAppearance: Record<StarterCategory, { icon: LucideIcon; color: str
 
 export function categoryName(category: DisplayCategory, lang: Language) {
   if (typeof category !== "string") return catalogCategoryName(category, lang);
-  return Object.hasOwn(categoryLabels, category) ? categoryLabels[category as StarterCategory][lang] : copy[lang].categoryUnavailable;
+  return Object.hasOwn(categoryLabels, category) ? categoryLabels[category as KnownCategoryLabel][lang] : copy[lang].categoryUnavailable;
 }
 
 export function useCategoryResolver() {
@@ -56,7 +56,7 @@ export function useCategoryResolver() {
 
 function appearance(category: DisplayCategory) {
   if (typeof category !== "string") return { icon: catalogIcons[category.icon] ?? Shapes, color: `var(--${category.color})` };
-  return Object.hasOwn(categoryAppearance, category) ? categoryAppearance[category as StarterCategory] : { icon: Shapes, color: "var(--cat-14)" };
+  return Object.hasOwn(categoryAppearance, category) ? categoryAppearance[category as KnownCategoryLabel] : { icon: Shapes, color: "var(--cat-14)" };
 }
 
 export function CategoryGlyph({ icon: Icon, color, className, size = "sm" }: { icon: LucideIcon; color: string; className?: string; size?: "sm" | "md" }) {

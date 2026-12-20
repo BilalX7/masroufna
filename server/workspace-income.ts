@@ -4,7 +4,7 @@ import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type Inc
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
-import { requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
+import { assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
 import { activeCategory, requireActiveCategory } from "./workspace-categories.ts";
 
@@ -61,7 +61,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
 
   async function rejectMutation(actor: Membership, category?: string): Promise<never> {
     const current = await requireWriter();
-    if (current.id !== actor.id || current.workspaceId !== actor.workspaceId) throw new RequestError("forbidden", 403);
+    assertSameMembership(actor, current);
     if (category !== undefined) await requireActiveCategory(db, actor.workspaceId, category, "income");
     throw new RequestError("conflict", 409);
   }

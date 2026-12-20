@@ -42,6 +42,9 @@ export function CategoryPicker({ lang, type, value, invalid = false, onChange, h
   }
 
   const selected = choices("").find(choice => choice.id === value);
+  const selectedLabel = selected
+    ? `${selected.label}${type === "all" && selected.type ? ` · ${typeLabel[selected.type]}` : ""}`
+    : data ? t.chooseCategory : t.loading;
   const visible = choices(search);
 
   useEffect(() => {
@@ -91,12 +94,12 @@ export function CategoryPicker({ lang, type, value, invalid = false, onChange, h
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
     {!historical && <label htmlFor={id} className="text-sm font-semibold">{t.category}</label>}
-    <button ref={trigger} type="button" id={id} aria-label={historical ? t.category : undefined} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
+    <button ref={trigger} type="button" id={id} aria-label={`${t.category} · ${selectedLabel}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
       aria-invalid={invalid || undefined} disabled={!data} onClick={() => { if (!open) refresh(); setSearch(""); setHighlighted(0); setOpen(!open); }}
       className={`flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 py-2 text-start text-base aria-invalid:border-destructive ${historical ? "history-filter-control" : "expense-category-trigger"}`}>
       {selected ? <span className="flex min-w-0 items-center gap-2">{selected.category && <CategoryIcon category={selected.category} />}
-        <span dir="auto" className="truncate">{selected.label}{type === "all" && selected.type && ` · ${typeLabel[selected.type]}`}</span></span> :
-        <span className="text-muted-foreground">{data ? t.chooseCategory : t.loading}</span>}
+        <span dir="auto" className="truncate">{selectedLabel}</span></span> :
+        <span className="text-muted-foreground">{selectedLabel}</span>}
       <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </button>
     {open && <div className={`grid gap-2 rounded-xl border border-border bg-card p-2 shadow-md ${historical ? "absolute inset-x-0 top-full z-20 mt-1 min-w-0" : ""}`}>
