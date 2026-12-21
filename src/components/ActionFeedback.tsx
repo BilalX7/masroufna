@@ -1,5 +1,6 @@
-import { AlertCircle, Check, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { AlertCircle, AlertTriangle, Check, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { Language } from "../../shared/expenses.ts";
 import { copy } from "../copy.ts";
 import { useModalDialog } from "./useModalDialog.ts";
@@ -10,6 +11,8 @@ const FeedbackContext = createContext<{ showSuccess: (message: SuccessMessage) =
 
 export function ActionFeedbackProvider({ lang, children }: { lang: Language; children: ReactNode }) {
   const [success, setSuccess] = useState<(SuccessMessage & { sequence: number }) | null>(null);
+  const [modal, setModal] = useState<HTMLDialogElement | null>(null);
+  const region = useRef<HTMLDivElement>(null);
   const showSuccess = useCallback((message: SuccessMessage) => {
     setSuccess(previous => ({ ...message, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
@@ -19,16 +22,23 @@ export function ActionFeedbackProvider({ lang, children }: { lang: Language; chi
     const timeout = window.setTimeout(() => setSuccess(current => current === success ? null : current), 2200);
     return () => window.clearTimeout(timeout);
   }, [success]);
+  useLayoutEffect(() => {
+    setModal(success ? [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1) ?? null : null);
+  }, [success]);
+  useLayoutEffect(() => {
+    if (modal?.open && modal.isConnected && success && !region.current?.matches(":popover-open")) region.current?.showPopover();
+  }, [modal, success]);
 
-  return <FeedbackContext.Provider value={{ showSuccess, dismissSuccess }}>
-    {children}
-    <div className="action-feedback-region" aria-live="polite" aria-atomic="true">
+  const notice = <div ref={region} popover={modal ? "manual" : undefined} className="action-feedback-region" aria-live="polite" aria-atomic="true">
       {success && <div key={success.sequence} role="status" className="action-feedback-success">
         <span className="action-feedback-icon" aria-hidden="true"><Check strokeWidth={2.1} /></span>
         <div className="min-w-0 flex-1"><p className="action-feedback-title">{success.title}</p><div className="action-feedback-detail">{success.detail}</div></div>
         <button type="button" className="action-feedback-close" aria-label={copy[lang].close} onClick={dismissSuccess}><X size={18} aria-hidden="true" /></button>
       </div>}
-    </div>
+    </div>;
+  return <FeedbackContext.Provider value={{ showSuccess, dismissSuccess }}>
+    {children}
+    {modal ? createPortal(notice, modal) : notice}
   </FeedbackContext.Provider>;
 }
 
@@ -38,8 +48,8 @@ export function useActionFeedback() {
   return feedback;
 }
 
-export function ActionErrorDialog({ lang, title, description, children, actions, onDismiss, resolved = false }: {
-  lang: Language; title: string; description: string; children?: ReactNode; actions: ReactNode; onDismiss: () => void; resolved?: boolean;
+export function ActionErrorDialog({ lang, title, description, children, actions, onDismiss, resolved = false, warning = false, pending = false }: {
+  lang: Language; title: string; description: string; children?: ReactNode; actions: ReactNode; onDismiss: () => void; resolved?: boolean; warning?: boolean; pending?: boolean;
 }) {
   const id = useId();
   const { dismissSuccess } = useActionFeedback();
@@ -47,19 +57,20 @@ export function ActionErrorDialog({ lang, title, description, children, actions,
   useEffect(dismissSuccess, [dismissSuccess]);
 
   function close() {
+    if (pending) return;
     dialog.ref.current?.close();
     onDismiss();
   }
 
-  return <dialog {...dialog} className="action-feedback-dialog" data-resolved={resolved} role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onKeyDown={event => {
+  return <dialog {...dialog} className="action-feedback-dialog" data-resolved={resolved} data-warning={warning || undefined} role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onKeyDown={event => {
     if (event.key !== "Escape") return;
     // Prevent the same Escape press from dismissing an underlying native dialog.
     event.preventDefault();
     event.stopPropagation();
     close();
   }}>
-    <button type="button" autoFocus className="action-feedback-close" aria-label={copy[lang].close} onClick={close}><X size={18} aria-hidden="true" /></button>
-    <span className="action-feedback-icon" aria-hidden="true">{resolved ? <Check strokeWidth={2.1} /> : <AlertCircle strokeWidth={2.1} />}</span>
+    {!warning && <button type="button" autoFocus className="action-feedback-close" aria-label={copy[lang].close} onClick={close}><X size={18} aria-hidden="true" /></button>}
+    <span className="action-feedback-icon" aria-hidden="true">{resolved ? <Check strokeWidth={2.1} /> : warning ? <AlertTriangle strokeWidth={2.1} /> : <AlertCircle strokeWidth={2.1} />}</span>
     <h2 id={`${id}-title`} className="action-feedback-title">{title}</h2>
     <p id={`${id}-description`} className="action-feedback-detail">{description}</p>
     {children}

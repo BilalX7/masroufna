@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
 import { categoryColors, categoryIcons, type CatalogCategory, type CategoryColor, type CategoryIconName } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
 import type { TransactionType } from "../shared/transactions.ts";
 import { api, failureCode } from "./api.ts";
-import { catalogIcons, CategoryGlyph } from "./components/CategoryMark.tsx";
+import { catalogIcons, CategoryGlyph, categoryName } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, errorMessage } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { useActionFeedback } from "./components/ActionFeedback.tsx";
+import { CategoryActionError, categoryWriteUncertain, sameCategoryPresentation } from "./CategoryActionFeedback.tsx";
 
 const iconLabels: Record<CategoryIconName, Record<Language, string>> = {
   Baby: { en: "Baby", ar: "طفل" }, BookOpen: { en: "Book", ar: "كتاب" }, BriefcaseBusiness: { en: "Briefcase", ar: "حقيبة عمل" }, Building2: { en: "Building", ar: "مبنى" },
@@ -27,37 +29,70 @@ const colorLabels: Record<Language, string[]> = {
 
 export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang: Language; type: TransactionType; category?: CatalogCategory; onClose: () => void; onSaved: (category: CatalogCategory) => void }) {
   const t = copy[lang];
-  const { refresh } = useWorkspaceCategories();
+  const { refresh, canCreateCategory } = useWorkspaceCategories();
+  const { showSuccess, dismissSuccess } = useActionFeedback();
   const [nameEn, setNameEn] = useState(category?.nameEn ?? "");
   const [nameAr, setNameAr] = useState(category?.nameAr ?? "");
   const [icon, setIcon] = useState<CategoryIconName>(category?.icon ?? "Shapes");
   const [color, setColor] = useState<CategoryColor>(category?.color ?? "cat-14");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const dialog = useModalDialog(() => { if (!busy) onClose(); });
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [unconfirmed, setUnconfirmed] = useState<unknown>(null);
+  const submitting = useRef(false);
+  const active = useRef(true);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const dialog = useModalDialog(() => { if (!submitting.current && actionError === null) onClose(); });
+  useEffect(() => {
+    active.current = true;
+    dismissSuccess();
+    return () => { active.current = false; };
+  }, [dismissSuccess]);
+
+  const presentation = { nameEn, nameAr, icon, color };
+  const namesInvalid = error === "category-name" || error === "category-name-taken";
+  const fieldsDisabled = busy || unconfirmed !== null || !canCreateCategory;
+
+  function finishSave(saved: CatalogCategory) {
+    if (!saved?.id || saved.type !== type || (category ? saved.id !== category.id : saved.archived) || !sameCategoryPresentation(saved, presentation)) {
+      throw new Error("Unconfirmed Category response");
+    }
+    showSuccess({ title: category ? t.categoryUpdated : t.categoryCreated, detail: <bdi>{categoryName(saved, lang)}</bdi> });
+    dialog.ref.current?.close();
+    onSaved(saved);
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (submitting.current || actionError !== null || !canCreateCategory) return;
+    if (unconfirmed !== null) { setActionError(unconfirmed); return; }
     if (!nameEn.trim() && !nameAr.trim()) { setError("category-name"); return; }
     setError(null);
+    submitting.current = true;
     setBusy(true);
     try {
-      const presentation = { nameEn, nameAr, icon, color };
-      onSaved(await (category ? api.updateCategory(category.id, presentation) : api.createCategory({ type, ...presentation })));
+      const saved = await (category ? api.updateCategory(category.id, presentation) : api.createCategory({ type, ...presentation }));
+      if (active.current) finishSave(saved);
     } catch (failure) {
-      setError(failureCode(failure));
-      refresh();
+      if (active.current) {
+        const code = failureCode(failure);
+        setError(code);
+        setActionError(code);
+        if (categoryWriteUncertain(code)) setUnconfirmed(code);
+        refresh();
+      }
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      if (active.current) setBusy(false);
     }
   }
 
-  return <dialog {...dialog} className="expense-dialog" aria-labelledby="category-form-title" onKeyDown={event => {
+  return <><dialog {...dialog} className="expense-dialog" aria-labelledby="category-form-title" onKeyDown={event => {
     if (event.key !== "Escape") return;
     // Dismiss this dialog without triggering close requests on the underlying Transaction.
     event.preventDefault();
-    if (!busy) onClose();
+    event.stopPropagation();
+    if (!submitting.current && actionError === null) onClose();
   }}>
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-start justify-between gap-3">
@@ -65,9 +100,10 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
         <Button variant="ghost" className="expense-dialog-close" aria-label={t.close} onClick={onClose} disabled={busy}><X size={17} aria-hidden="true" /></Button>
       </div>
       <form className="grid gap-4" onSubmit={save} noValidate>
-        <label className="grid gap-1.5 text-sm font-semibold">{t.categoryNameEnglish}<Input dir="ltr" autoFocus value={nameEn} onChange={event => setNameEn(event.target.value)} disabled={busy} /></label>
-        <label className="grid gap-1.5 text-sm font-semibold">{t.categoryNameArabic}<Input dir="rtl" value={nameAr} onChange={event => setNameAr(event.target.value)} disabled={busy} /></label>
-        <fieldset disabled={busy} className="min-w-0">
+        <label className="grid gap-1.5 text-sm font-semibold">{t.categoryNameEnglish}<Input dir="ltr" autoFocus value={nameEn} onChange={event => { setNameEn(event.target.value); setError(null); }} disabled={fieldsDisabled} aria-invalid={namesInvalid || undefined} /></label>
+        <label className="grid gap-1.5 text-sm font-semibold">{t.categoryNameArabic}<Input dir="rtl" value={nameAr} onChange={event => { setNameAr(event.target.value); setError(null); }} disabled={fieldsDisabled} aria-invalid={namesInvalid || undefined} /></label>
+        {namesInvalid && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>}
+        <fieldset disabled={fieldsDisabled} className="min-w-0">
           <legend className="mb-2 text-sm font-semibold">{t.categoryIcon}</legend>
           <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-7">
             {categoryIcons.map(choice => <label key={choice} className="cursor-pointer">
@@ -78,7 +114,7 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
             </label>)}
           </div>
         </fieldset>
-        <fieldset disabled={busy} className="min-w-0">
+        <fieldset disabled={fieldsDisabled} className="min-w-0">
           <legend className="mb-2 text-sm font-semibold">{t.categoryColor}</legend>
           <div className="grid max-w-80 grid-cols-7 justify-items-center gap-2">
             {categoryColors.map((choice, index) => <label key={choice} className="w-full max-w-9 cursor-pointer">
@@ -93,9 +129,18 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
           <CategoryGlyph icon={catalogIcons[icon]} color={`var(--${color})`} size="md" />
           <span dir="auto" className="min-w-0 font-medium [overflow-wrap:anywhere]">{(lang === "ar" ? nameAr.trim() || nameEn.trim() : nameEn.trim() || nameAr.trim()) || t.category}</span>
         </div>
-        {error != null && <p role="alert" className="rounded-xl bg-coral-soft p-3 text-sm text-destructive">{error === "forbidden" ? t.categoryOwnerOnly : errorMessage(error, lang)}</p>}
-        <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button><Button type="submit" className="flex-1 rounded-full" disabled={busy}>{busy ? t.saving : t.saveCategory}</Button></div>
+        {!canCreateCategory && <p role="alert" className="text-sm text-destructive">{t.categoryOwnerOnly}</p>}
+        <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button><Button ref={submitButton} type="submit" className="flex-1 rounded-full" disabled={busy || !canCreateCategory}>{busy ? t.saving : unconfirmed !== null ? t.reviewCatalog : t.saveCategory}</Button></div>
       </form>
     </div>
-  </dialog>;
+  </dialog>{actionError !== null && <CategoryActionError lang={lang} title={category ? t.categoryUpdateFailed : t.categoryCreateFailed} code={actionError}
+    matches={entry => category ? entry.id === category.id : entry.type === type && [entry.nameEn, entry.nameAr].some(name =>
+      name !== null && [nameEn, nameAr].some(input => input.trim().normalize("NFC").toLowerCase() === name.normalize("NFC").toLowerCase()))}
+    usable={entry => canCreateCategory && (category !== undefined || !entry.archived) && sameCategoryPresentation(entry, presentation)}
+    onUse={finishSave} draft onDismiss={reviewed => {
+      if (reviewed) setUnconfirmed(null);
+      setActionError(null);
+      refresh();
+      requestAnimationFrame(() => submitButton.current?.focus());
+    }} />}</>;
 }

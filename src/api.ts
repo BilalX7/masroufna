@@ -62,7 +62,11 @@ export const api = {
   createCategory: (input: CategoryInput) => request<CatalogCategory>(categoriesPath, input),
   updateCategory: (id: string, input: CategoryPresentationInput) => request<CatalogCategory>(`${categoriesPath}/${encodeURIComponent(id)}`, input, "PATCH"),
   setCategoryArchived: (id: string, archived: boolean) => request<CatalogCategory>(`${categoriesPath}/${encodeURIComponent(id)}/archive`, { archived }, "PATCH"),
-  deleteCategory: (id: string) => request<{ deleted: true }>(`${categoriesPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
+  deleteCategory: async (id: string) => {
+    const result = await request<{ deleted: true }>(`${categoriesPath}/${encodeURIComponent(id)}`, {}, "DELETE");
+    if (result?.deleted !== true) throw new ApiError("unavailable");
+    return result;
+  },
   changeMemberRole: (id: string, role: InvitedRole) => request<WorkspaceMember>(`${membersPath}/${encodeURIComponent(id)}`, { role }, "PATCH"),
   removeMember: (id: string) => request<{ removed: true }>(`${membersPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),

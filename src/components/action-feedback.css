@@ -7,6 +7,8 @@
 }
 :root[lang="ar"] :is(.action-feedback-region, .action-feedback-dialog) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
 .action-feedback-region { position: fixed; z-index: 70; inset-block-start: max(1rem, env(safe-area-inset-top)); inset-inline: 1rem; display: flex; justify-content: center; pointer-events: none; }
+.action-feedback-region[popover] { inset-block-end: auto; margin: 0; padding: 0; width: auto; max-width: none; border: 0; background: transparent; overflow: visible; }
+.action-feedback-region[popover]:not(:popover-open) { display: none; }
 .action-feedback-success {
   --status-color: var(--primary);
   --status-surface: var(--sage-soft);
