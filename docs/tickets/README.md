@@ -54,3 +54,5 @@ Ticket numbers follow the issue tracker within each feature.
 
 - [01 — Record an Expense with shared feedback](shared-action-feedback/01-record-expense-with-shared-feedback.md)
 - [02 — Correct, record and delete Transactions with shared feedback](shared-action-feedback/02-correct-record-and-delete-transactions.md)
+- [03 — Manage the Category Catalog with shared feedback](shared-action-feedback/03-manage-category-catalog-with-feedback.md)
+- [04 — Quick-create Categories with feedback inside Transaction forms](shared-action-feedback/04-quick-create-categories-with-feedback.md)
