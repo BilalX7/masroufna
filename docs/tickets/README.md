@@ -48,3 +48,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [05 — Rename and customize Categories](custom-categories/05-rename-and-customize-categories.md)
 - [06 — Archive and restore Categories](custom-categories/06-archive-and-restore-categories.md)
 - [07 — Permanently delete unused Categories](custom-categories/07-permanently-delete-unused-categories.md)
+- [08 — Quick-create Categories from Transaction forms](custom-categories/08-quick-create-categories-from-transaction-forms.md)

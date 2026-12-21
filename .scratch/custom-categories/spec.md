@@ -4,6 +4,8 @@ Status: ready-for-agent
 
 Product scope, domain decisions and testing boundaries approved.
 
+All eight implementation tickets are complete and reviewed. The final local verification passed 97 tests, TypeScript, the production build and bilingual responsive browser checks. [Ticket learning notes](../../docs/tickets/README.md#custom-categories)
+
 ## Problem Statement
 
 Workspace members currently record Expenses and Income using predefined Categories. Each household has different spending patterns and sources of Income, and the starter catalogs cannot express every classification that members need for searching, filtering, monthly reviews and future budgets. Owners need to personalize the shared catalogs while keeping financial records, historical classifications and Correction history understandable to everyone in the Workspace.
