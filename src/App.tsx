@@ -384,7 +384,7 @@ export function App() {
         {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => showSavedTransaction("expense", entry, screen.backTo)}
           onReviewCurrent={() => { invalidateHistory(); openTransaction("expense", screen.id, screen.backTo); }}
-          onBack={() => screen.fromDetail ? openTransaction("expense", screen.id, screen.backTo) : navigate(screen.backTo)} />}
+          onBack={() => { invalidateHistory(); if (screen.fromDetail) openTransaction("expense", screen.id, screen.backTo); else navigate(screen.backTo); }} />}
         {screen.type === "detail" && screen.transaction === "expense" && <ExpenseDetails key={`${screen.id}:${screen.version}`} id={screen.id} lang={lang} writeActions={canManage ? {
           onDeleted: () => { invalidateHistory(); navigate(screen.backTo); },
           onEdit: () => setScreen({ ...screen, type: "edit", fromDetail: true }),

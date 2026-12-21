@@ -64,7 +64,7 @@ function RecordSaveFeedback<T extends Expense | Income>({ lang, kind, failure, o
   const title = confirmed ? (income ? t.incomeFound : t.expenseFound) : failure.type === "uncertain" ? (income ? t.incomeSaveUncertain : t.expenseSaveUncertain) : (income ? t.incomeSaveFailed : t.expenseSaveFailed);
   const description = confirmed ? (income ? t.incomeReviewConfirmed : t.expenseReviewConfirmed) : failure.type === "uncertain" ?
     (failure.used ? (income ? t.incomeSubmissionUsed : t.expenseSubmissionUsed) : (income ? t.incomeSaveUncertainDetail : t.expenseSaveUncertainDetail)) :
-    failure.code === "conflict" ? (income ? t.incomeEntryConflict : t.expenseEntryConflict) : errorMessage(failure.code, lang);
+    failure.code === "conflict" ? (income ? t.incomeEntryConflict : t.expenseEntryConflict) : income && failure.code === "forbidden" ? t.incomeAccessDenied : errorMessage(failure.code, lang);
   const reviewTitle = income ? t.reviewIncomeRecords : t.reviewExpenseRecords;
   return <ActionErrorDialog lang={lang} resolved={confirmed !== null} title={title} description={description} onDismiss={() => onDismiss(false)}
     actions={<>

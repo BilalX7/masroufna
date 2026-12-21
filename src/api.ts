@@ -45,6 +45,12 @@ function historyParams(after: string | null, filters: Record<string, string | un
   return params;
 }
 
+async function deleteTransaction(path: string, revision: number) {
+  const result = await request<{ deleted: true }>(path, { revision }, "DELETE");
+  if (result?.deleted !== true) throw new ApiError("unavailable");
+  return result;
+}
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
@@ -70,12 +76,12 @@ export const api = {
   recordIncome: (input: IncomeInput, submissionId: string = crypto.randomUUID()) => request<Income>(incomePath, input, "POST", undefined, submissionId),
   lookupIncomeSubmission: (id: string, signal?: AbortSignal) => request<Income>(`${incomePath}/submissions/${encodeURIComponent(id)}`, undefined, undefined, signal),
   correctIncome: (id: string, input: IncomeCorrectionInput) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),
-  deleteIncome: (id: string, revision: number) => request<{ deleted: true }>(`${incomePath}/${encodeURIComponent(id)}`, { revision }, "DELETE"),
+  deleteIncome: (id: string, revision: number) => deleteTransaction(`${incomePath}/${encodeURIComponent(id)}`, revision),
   record: (expense: ExpenseInput, submissionId: string = crypto.randomUUID()) => request<Expense>("/api/expenses", expense, "POST", undefined, submissionId),
   lookup: (id: string, signal?: AbortSignal) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`, undefined, undefined, signal),
   lookupExpenseSubmission: (id: string, signal?: AbortSignal) => request<Expense>(`/api/expenses/submissions/${encodeURIComponent(id)}`, undefined, undefined, signal),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
-  deleteExpense: (id: string, revision: number) => request<{ deleted: true }>(`/api/expenses/${encodeURIComponent(id)}`, { revision }, "DELETE"),
+  deleteExpense: (id: string, revision: number) => deleteTransaction(`/api/expenses/${encodeURIComponent(id)}`, revision),
   reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {
     const params = historyParams(after, filters);

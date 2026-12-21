@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { expenseNoteMaxLength, suggestedRate, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
+import { isCalendarDate } from "../shared/calendar.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { Amount, UsdEquivalentPreview } from "./components/Amount.tsx";
@@ -32,7 +33,8 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
 }) {
   const t = copy[lang];
   const { data, refresh } = useWorkspaceCategories();
-  const originalPayment = expense?.payment;
+  const [reviewedExpense, setReviewedExpense] = useState(expense);
+  const originalPayment = reviewedExpense?.payment;
   const [draft, setDraft] = useState({
     amount: originalPayment?.originalAmount ?? "",
     currency: (originalPayment?.currency ?? "USD") as Currency | "",
@@ -95,15 +97,16 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!amount) { setError("amount"); return; }
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
-    if (!draft.category || !assignableCatalogCategories(data, "expense", expense?.category).some(category => category.id === draft.category)) { setError("category"); refresh(); return; }
+    if (!draft.category || !assignableCatalogCategories(data, "expense", reviewedExpense?.category).some(category => category.id === draft.category)) { setError("category"); refresh(); return; }
+    if (!isCalendarDate(draft.paidOn)) { setError("payment-date"); return; }
     if (!payerSelected) { setError("payer"); return; }
     submitting.current = true;
     setBusy(true);
     setError(null);
     try {
       const input = { ...draft, currency: draft.currency, category: draft.category, amount, rate: rate ?? undefined };
-      const saved = expense
-        ? await api.correct(expense.id, { ...input, revision: expense.revision })
+      const saved = reviewedExpense
+        ? await api.correct(reviewedExpense.id, { ...input, revision: reviewedExpense.revision })
         : await api.record(input, submissionId.current ??= crypto.randomUUID());
       if (activeForm.current) {
         finishSave(saved);
@@ -114,7 +117,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
         if (expense) {
           const failure = correctionFailure(code);
           setError(code);
-          setCorrectionError(failure);
+          if (!["amount", "currency", "rate", "category", "payer", "payment-date", "note"].includes(String(code))) setCorrectionError(failure);
           if (failure.type !== "rejected") setBlockedCorrection(failure);
         }
         else if (["amount", "currency", "rate", "category", "payer", "payment-date", "billing-months", "note", "request", "forbidden", "sign-in", "conflict"].includes(String(code))) {
@@ -146,7 +149,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} />{fieldError("rate")}</Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required />{fieldError("payment-date")}</Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
-  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} retainedId={expense?.category} invalid={error === "category"} disabled={busy} onCreate={quickCategory.open}
+  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} retainedId={reviewedExpense?.category} invalid={error === "category"} disabled={busy} onCreate={quickCategory.open}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}
@@ -198,9 +201,16 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   if (expense) return <><section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
     <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.editExpense}</h1>
     {form}
-    <CorrectionHistory corrections={expense.corrections} recorder={expense.recorder} lang={lang} />
-  </section>{quickCategory.dialog}{correctionError && <CorrectionSaveFeedback lang={lang} kind="expense" failure={correctionError} revision={expense.revision}
-    lookup={signal => api.lookup(expense.id, signal)} onReviewCurrent={onReviewCurrent ?? onBack} onDismiss={reviewed => {
+    <CorrectionHistory corrections={reviewedExpense?.corrections ?? expense.corrections} recorder={expense.recorder} lang={lang} />
+  </section>{quickCategory.dialog}{correctionError && <CorrectionSaveFeedback lang={lang} kind="expense" failure={correctionError} revision={reviewedExpense?.revision ?? expense.revision}
+    lookup={signal => api.lookup(expense.id, signal)} onReviewCurrent={onReviewCurrent ?? onBack} onUseRevision={record => {
+      if (!("payment" in record)) return;
+      setReviewedExpense(record);
+      setBlockedCorrection(null);
+      setCorrectionError(null);
+      setError(null);
+      requestAnimationFrame(() => submitButton.current?.focus());
+    }} onDismiss={reviewed => {
       if (reviewed) setBlockedCorrection(null);
       setCorrectionError(null);
       requestAnimationFrame(() => submitButton.current?.focus());

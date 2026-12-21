@@ -25,7 +25,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
 }) {
   const t = copy[lang];
   const { data, refresh } = useWorkspaceCategories();
-  const entry = correction?.entry;
+  const [entry, setReviewedEntry] = useState(correction?.entry);
   const [amount, setAmount] = useState(entry?.originalAmount ?? "");
   const [currency, setCurrency] = useState<Currency>(entry?.currency ?? "USD");
   const [category, setCategory] = useState(entry?.category === uncategorizedIncomeCategory ? "" : entry?.category ?? "");
@@ -47,7 +47,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const today = dateToday();
   const originalAmount = parseAmount(amount);
   const confirmedRate = currency === "LBP" ? parseExchangeRate(rate) : null;
-  const close = blockedCorrection?.type === "stale" && correction ? correction.onRefresh : onClose;
+  const close = correction && (blockedCorrection || entry?.revision !== correction.entry.revision) ? correction.onRefresh : onClose;
   const dialog = useModalDialog(() => { if (!submitting.current && !quickCategory.creating && !saveFailure && !correctionError) close(); });
   const quickCategory = useQuickCategoryCreation(lang, "income", id => { setCategory(id); setError(null); });
 
@@ -97,11 +97,11 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
         if (entry) {
           const failure = correctionFailure(code);
           setError(code);
-          setCorrectionError(failure);
+          if (!["amount", "currency", "rate", "income-category", "income-date", "note"].includes(String(code))) setCorrectionError(failure);
           if (failure.type !== "rejected") setBlockedCorrection(failure);
         } else if (["amount", "currency", "rate", "income-category", "income-date", "note", "request", "forbidden", "sign-in", "conflict"].includes(String(code))) {
           setError(code);
-          setSaveFailure({ type: "rejected", code });
+          if (!["amount", "currency", "rate", "income-category", "income-date", "note"].includes(String(code))) setSaveFailure({ type: "rejected", code });
         } else {
           const failure: Extract<RecordSaveFailure, { type: "uncertain" }> = { type: "uncertain", date: receivedOn, submissionId: submissionId.current!, used: code === "income-submission-used" };
           setUnconfirmed(failure);
@@ -187,8 +187,15 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
     if (reviewed) setUnconfirmed(null);
     setSaveFailure(null);
     restoreFocus();
-  }} />}{correctionError && correction && <CorrectionSaveFeedback lang={lang} failure={correctionError} kind="income" revision={correction.entry.revision}
-    lookup={signal => api.incomeDetails(correction.entry.id, signal)} onReviewCurrent={correction.onRefresh} onDismiss={reviewed => {
+  }} />}{correctionError && correction && entry && <CorrectionSaveFeedback lang={lang} failure={correctionError} kind="income" revision={entry.revision}
+    lookup={signal => api.incomeDetails(entry.id, signal)} onReviewCurrent={correction.onRefresh} onUseRevision={record => {
+      if ("payment" in record) return;
+      setReviewedEntry(record);
+      setBlockedCorrection(null);
+      setCorrectionError(null);
+      setError(null);
+      restoreFocus();
+    }} onDismiss={reviewed => {
       if (reviewed) setBlockedCorrection(null);
       setCorrectionError(null);
       restoreFocus();
