@@ -4,6 +4,14 @@
 > Target: Separate production implementation using Codex  
 > Status: Exact reproduction reference of the current approved implementation.
 
+## Production design requirements
+
+- Use the original Masroufna logo at `assets/brand/masroufna-logo.png` throughout the production app, including the sign-in landing page, invitation screens, and responsive navigation. This asset overrides the prototype's house-shaped logo mark.
+- Use consistent animated feedback for meaningful actions across the app, including recording, correcting, and deleting Transactions, managing Categories and Members, and creating, accepting, copying, and withdrawing invitations. Show a compact, non-blocking, top-center success message with an animated checkmark and automatic dismissal. Show failures requiring action and warnings in centered dialogs with clear explanations and recovery or confirmation controls. The product owner selected this mixed placement (prototype C) after comparing three variants. The source is archived on `prototype/shared-action-feedback` at `e64e277`.
+- Keep field validation beside the relevant inputs and preserve unfinished form data on operation failure. Require confirmation before permanently deleting records, archiving Categories, removing Members, or withdrawing invitations. Normal saves and Category restoration proceed directly. Reuse semantic success, warning, and destructive colors, localize feedback in English and Arabic, and respect reduced-motion preferences.
+- Dismiss success messages automatically after 2.2 seconds and allow immediate manual dismissal while the user continues working. Keep the error dialog open until resolved or dismissed; provide contextual recovery and prevent duplicate financial records during retries. Require an explicit decision in warning dialogs and show success only after the confirmed operation succeeds. Quick Category creation shows success, selects the new Category automatically, and preserves the originating Transaction draft. Future Account Onboarding and Sign-in will use the shared feedback experience.
+- Display one success message at a time. The next success replaces the previous one, and an error or confirmation dialog takes priority. If the result of a write is uncertain, guide the user to check the latest records before retrying. Keep newly created invitation links available to copy after the success message, and offer manual copying if the clipboard action fails.
+
 ---
 
 ## 1. Design System & Tokens

@@ -49,3 +49,7 @@ Ticket numbers follow the issue tracker within each feature.
 - [06 — Archive and restore Categories](custom-categories/06-archive-and-restore-categories.md)
 - [07 — Permanently delete unused Categories](custom-categories/07-permanently-delete-unused-categories.md)
 - [08 — Quick-create Categories from Transaction forms](custom-categories/08-quick-create-categories-from-transaction-forms.md)
+
+## Shared Action Feedback
+
+- [01 — Record an Expense with shared feedback](shared-action-feedback/01-record-expense-with-shared-feedback.md)
