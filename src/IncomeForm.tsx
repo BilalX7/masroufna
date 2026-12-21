@@ -7,7 +7,11 @@ import { assignableCatalogCategories } from "../shared/categories.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
-import { UsdEquivalentPreview } from "./components/Amount.tsx";
+import { Amount, UsdEquivalentPreview } from "./components/Amount.tsx";
+import { categoryName } from "./components/CategoryMark.tsx";
+import { useActionFeedback } from "./components/ActionFeedback.tsx";
+import { IncomeSaveFeedback, type RecordSaveFailure } from "./TransactionSaveFeedback.tsx";
+import { CorrectionSaveFeedback, correctionFailure, type CorrectionFailure } from "./CorrectionSaveFeedback.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
@@ -29,15 +33,22 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const [receivedOn, setReceivedOn] = useState(() => entry?.receivedOn ?? dateToday());
   const [note, setNote] = useState(entry?.note ?? "");
   const [error, setError] = useState<unknown>(null);
+  const [saveFailure, setSaveFailure] = useState<RecordSaveFailure | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<Extract<RecordSaveFailure, { type: "uncertain" }> | null>(null);
+  const [correctionError, setCorrectionError] = useState<CorrectionFailure | null>(null);
+  const [blockedCorrection, setBlockedCorrection] = useState<CorrectionFailure | null>(null);
+  const { showSuccess } = useActionFeedback();
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const submissionId = useRef<string | undefined>(undefined);
+  const submitButton = useRef<HTMLButtonElement>(null);
   const activeForm = useRef(false);
   const amountField = useRef<HTMLInputElement>(null);
   const today = dateToday();
   const originalAmount = parseAmount(amount);
   const confirmedRate = currency === "LBP" ? parseExchangeRate(rate) : null;
-  const stale = correction && (error === "conflict" || error === "not-found");
-  const close = stale ? correction.onRefresh : onClose;
-  const dialog = useModalDialog(() => { if (!busy && !quickCategory.creating) close(); });
+  const close = blockedCorrection?.type === "stale" && correction ? correction.onRefresh : onClose;
+  const dialog = useModalDialog(() => { if (!submitting.current && !quickCategory.creating && !saveFailure && !correctionError) close(); });
   const quickCategory = useQuickCategoryCreation(lang, "income", id => { setCategory(id); setError(null); });
 
   useEffect(() => {
@@ -48,7 +59,9 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || stale) return;
+    if (submitting.current) return;
+    if (blockedCorrection) { setCorrectionError(blockedCorrection); return; }
+    if (unconfirmed) { setSaveFailure(unconfirmed); return; }
     if (originalAmount === null) {
       setError("amount");
       return;
@@ -70,22 +83,48 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
       setError("income-date");
       return;
     }
+    submitting.current = true;
     setBusy(true);
     setError(null);
     try {
       const saved = await (entry
         ? api.correctIncome(entry.id, { ...input, revision: entry.revision })
-        : api.recordIncome(input));
-      if (activeForm.current) onSaved(saved);
+        : api.recordIncome(input, submissionId.current ??= crypto.randomUUID()));
+      if (activeForm.current) finishSave(saved);
     } catch (failure) {
       if (activeForm.current) {
         const code = failureCode(failure);
-        setError(code);
+        if (entry) {
+          const failure = correctionFailure(code);
+          setError(code);
+          setCorrectionError(failure);
+          if (failure.type !== "rejected") setBlockedCorrection(failure);
+        } else if (["amount", "currency", "rate", "income-category", "income-date", "note", "request", "forbidden", "sign-in", "conflict"].includes(String(code))) {
+          setError(code);
+          setSaveFailure({ type: "rejected", code });
+        } else {
+          const failure: Extract<RecordSaveFailure, { type: "uncertain" }> = { type: "uncertain", date: receivedOn, submissionId: submissionId.current!, used: code === "income-submission-used" };
+          setUnconfirmed(failure);
+          setSaveFailure(failure);
+        }
         if (code === "income-category") refresh();
-        setBusy(false);
       }
+    } finally {
+      submitting.current = false;
+      if (activeForm.current) setBusy(false);
     }
   }
+
+  function finishSave(saved: Income) {
+    if (!saved?.id || !saved.originalAmount || !saved.currency) throw new Error("Unconfirmed Income response");
+    const savedCategory = data?.categories.find(choice => choice.id === saved.category) ?? saved.category;
+    showSuccess({ title: entry ? t.incomeCorrected : t.incomeAdded, detail: <><bdi>{categoryName(savedCategory, lang)}</bdi> · <Amount className="money" value={saved.originalAmount} currency={saved.currency} /></> });
+    dialog.ref.current?.close();
+    onSaved(saved);
+  }
+
+  const fieldError = (code: string) => error === code && <span role="alert" className="text-sm text-destructive">{errorMessage(code, lang)}</span>;
+  const restoreFocus = () => requestAnimationFrame(() => submitButton.current?.focus());
 
   function changeCurrency(value: Currency) {
     if (entry) {
@@ -105,49 +144,53 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
         </Button>
       </div>
       <form onSubmit={save} noValidate className="grid gap-4">
-        <fieldset disabled={busy || stale} className="grid min-w-0 gap-4">
+        <fieldset disabled={busy} className="grid min-w-0 gap-4">
           <div className="stack-narrow grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeAmount}
               <Input ref={amountField} dir="ltr" inputMode="decimal" required placeholder="0.00" className="money min-h-12 font-normal"
-                value={amount} aria-invalid={error === "amount"} onChange={event => { setAmount(latinDigits(event.target.value)); setError(null); }} />
+                value={amount} aria-invalid={error === "amount"} onChange={event => { setAmount(latinDigits(event.target.value)); setError(null); }} />{fieldError("amount")}
             </label>
-            <CurrencyPills lang={lang} value={currency} onChange={changeCurrency} />
+            <div><CurrencyPills lang={lang} value={currency} onChange={changeCurrency} invalid={error === "currency"} />{fieldError("currency")}</div>
           </div>
           {currency === "LBP" && originalAmount !== null && confirmedRate !== null && <UsdEquivalentPreview amount={originalAmount} rate={confirmedRate} lang={lang} />}
           <div className={currency === "LBP" ? "field-grid stack-narrow items-end" : "grid min-w-0"}>
             {currency === "LBP" && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeRate}
               <Input dir="ltr" inputMode="decimal" required maxLength={64} className="money font-normal"
-                value={rate} aria-invalid={error === "rate"} onChange={event => { setRate(latinDigits(event.target.value)); setError(null); }} />
+                value={rate} aria-invalid={error === "rate"} onChange={event => { setRate(latinDigits(event.target.value)); setError(null); }} />{fieldError("rate")}
             </label>}
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeDate}
               <Input type="date" dir="ltr" lang={displayLocale(lang)} required min="0001-01-01" max={today}
                 className="date-control money min-w-0 font-normal" value={receivedOn}
-                aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />
+                aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />{fieldError("income-date")}
             </label>
           </div>
-          <CategoryPicker lang={lang} type="income" value={category} retainedId={entry?.category} invalid={error === "income-category"} disabled={busy || Boolean(stale)} onCreate={quickCategory.open}
-            onChange={value => { setCategory(value); setError(null); }} />
+          <div><CategoryPicker lang={lang} type="income" value={category} retainedId={entry?.category} invalid={error === "income-category"} disabled={busy} onCreate={quickCategory.open}
+            onChange={value => { setCategory(value); setError(null); }} />{fieldError("income-category")}</div>
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.optionalNote}
             <Textarea dir="auto" rows={2} maxLength={incomeNoteMaxLength} value={note} className="expense-control resize-y rounded-2xl! font-normal"
-              aria-invalid={error === "note"} onChange={event => { setNote(event.target.value); setError(null); }} />
+              aria-invalid={error === "note"} onChange={event => { setNote(event.target.value); setError(null); }} />{fieldError("note")}
           </label>
         </fieldset>
-        {error != null && <p role="alert" className="text-sm text-destructive">
-          {stale ? (error === "not-found" ? t.incomeNotFound : t.incomeConflict) : errorMessage(error, lang)}
-        </p>}
         <div className="flex flex-wrap justify-end gap-2">
-          {stale ? <Button className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" onClick={close}>{t.refreshIncome}</Button> : <>
             <Button variant="ghost" className="rounded-full" disabled={busy} onClick={close}>{t.cancel}</Button>
-            <Button type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>
-              {busy ? t.saving : entry ? t.saveCorrection : t.saveIncome}
+            <Button ref={submitButton} type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>
+              {busy ? t.saving : unconfirmed || blockedCorrection ? t.reviewRecords : entry ? t.saveCorrection : t.saveIncome}
             </Button>
-          </>}
         </div>
       </form>
     </div>
-  </dialog>{quickCategory.dialog}</>;
+  </dialog>{quickCategory.dialog}{saveFailure && <IncomeSaveFeedback lang={lang} failure={saveFailure} onSaved={finishSave} onDismiss={reviewed => {
+    if (reviewed) setUnconfirmed(null);
+    setSaveFailure(null);
+    restoreFocus();
+  }} />}{correctionError && correction && <CorrectionSaveFeedback lang={lang} failure={correctionError} kind="income" revision={correction.entry.revision}
+    lookup={signal => api.incomeDetails(correction.entry.id, signal)} onReviewCurrent={correction.onRefresh} onDismiss={reviewed => {
+      if (reviewed) setBlockedCorrection(null);
+      setCorrectionError(null);
+      restoreFocus();
+    }} />}</>;
 }

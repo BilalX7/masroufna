@@ -7,6 +7,7 @@ import { isCalendarDate } from "../shared/calendar.ts";
 import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 import { workspaceTransactions } from "./workspace-transactions.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
+import { submissionRecordId } from "./transaction-submissions.ts";
 
 const activeExpenseCategory = activeCategory("expense");
 
@@ -61,15 +62,6 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
 
 const payerStillActive = `EXISTS (${activeWorkspaceMember})`;
 
-async function submissionExpenseId(actor: Membership, submissionId: string): Promise<string> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) throw new ExpenseError("request");
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([actor.workspaceId, actor.id, submissionId.toLowerCase()])));
-  const bytes = new Uint8Array(digest).slice(0, 16);
-  bytes[6] = (bytes[6] & 0x0f) | 0x50;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
   const requireMembership = () => requireActiveMembership(db, verifiedIdentity);
@@ -104,7 +96,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
     async record(input: unknown, submissionId?: string) {
       const actor = await requireWriter();
       // Repeated delivery of the same submission cannot insert another Expense or Payment.
-      const expenseId = submissionId !== undefined ? await submissionExpenseId(actor, submissionId) : crypto.randomUUID();
+      const expenseId = submissionId !== undefined ? await submissionRecordId("expense", actor, submissionId) : crypto.randomUUID();
       const alreadySubmitted = () => db.prepare("SELECT 1 FROM expense_submission_keys WHERE id = ?").bind(expenseId).first();
       if (submissionId && await alreadySubmitted()) throw new ExpenseError("expense-submission-used", 409);
       const expense = validateExpense(input);
@@ -131,7 +123,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
 
     async lookupSubmission(submissionId: string): Promise<Expense> {
       const actor = await requireMembership();
-      return getExpense(actor.workspaceId, await submissionExpenseId(actor, submissionId));
+      return getExpense(actor.workspaceId, await submissionRecordId("expense", actor, submissionId));
     },
     async lookup(id: string): Promise<ExpenseDetails> {
       const actor = await requireMembership();

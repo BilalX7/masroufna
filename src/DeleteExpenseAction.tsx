@@ -20,5 +20,6 @@ export function DeleteExpenseAction({ expense, lang, iconOnly = false, onDeleted
       <Amount value={payment.originalAmount} currency={payment.currency} className="money font-semibold" />
     </>}
     note={expense.note} onConfirm={() => api.deleteExpense(expense.id, expense.revision)}
+    feedback={{ successTitle: t.expenseDeleted, revision: expense.revision, lookup: () => api.lookup(expense.id) }}
     onDeleted={onDeleted} onRefresh={onRefresh} />;
 }

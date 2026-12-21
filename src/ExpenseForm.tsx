@@ -7,7 +7,8 @@ import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy
 import { Amount, UsdEquivalentPreview } from "./components/Amount.tsx";
 import { categoryName } from "./components/CategoryMark.tsx";
 import { useActionFeedback } from "./components/ActionFeedback.tsx";
-import { ExpenseSaveFeedback, type ExpenseSaveFailure } from "./ExpenseSaveFeedback.tsx";
+import { ExpenseSaveFeedback, type RecordSaveFailure } from "./TransactionSaveFeedback.tsx";
+import { CorrectionSaveFeedback, correctionFailure, type CorrectionFailure } from "./CorrectionSaveFeedback.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
@@ -23,10 +24,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
 }
 
-export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack }: {
+export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack, onReviewCurrent }: {
   lang: Language; parent: Parent; parents: Parent[]; expense?: ExpenseDetails;
   audioTranscription?: boolean;
   onSaved: (expense: Expense) => void; onBack: () => void;
+  onReviewCurrent?: () => void;
 }) {
   const t = copy[lang];
   const { data, refresh } = useWorkspaceCategories();
@@ -41,8 +43,10 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     note: expense?.note ?? "",
   });
   const [error, setError] = useState<unknown>(null);
-  const [saveFailure, setSaveFailure] = useState<ExpenseSaveFailure | null>(null);
-  const [unconfirmed, setUnconfirmed] = useState<Extract<ExpenseSaveFailure, { type: "uncertain" }> | null>(null);
+  const [saveFailure, setSaveFailure] = useState<RecordSaveFailure | null>(null);
+  const [correctionError, setCorrectionError] = useState<CorrectionFailure | null>(null);
+  const [blockedCorrection, setBlockedCorrection] = useState<CorrectionFailure | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<Extract<RecordSaveFailure, { type: "uncertain" }> | null>(null);
   const { showSuccess } = useActionFeedback();
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -68,7 +72,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const payerSelected = payerOptions.some(person => person.id === draft.payerId);
 
   function dismiss() {
-    if (submitting.current || quickCategory.creating || saveFailure) return;
+    if (submitting.current || quickCategory.creating || saveFailure || correctionError) return;
     dialog.ref.current?.close();
     onBack();
   }
@@ -86,6 +90,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
+    if (blockedCorrection !== null) { setCorrectionError(blockedCorrection); return; }
     if (unconfirmed !== null) { setSaveFailure(unconfirmed); return; }
     if (!amount) { setError("amount"); return; }
     if (!draft.currency) { setError("currency"); return; }
@@ -106,12 +111,17 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     } catch (failure) {
       if (activeForm.current) {
         const code = failureCode(failure);
-        if (expense) setError(code);
+        if (expense) {
+          const failure = correctionFailure(code);
+          setError(code);
+          setCorrectionError(failure);
+          if (failure.type !== "rejected") setBlockedCorrection(failure);
+        }
         else if (["amount", "currency", "rate", "category", "payer", "payment-date", "billing-months", "note", "request", "forbidden", "sign-in", "conflict"].includes(String(code))) {
           setError(code);
           setSaveFailure({ type: "rejected", code });
         } else {
-          const uncertain: Extract<ExpenseSaveFailure, { type: "uncertain" }> = { type: "uncertain", paidOn: draft.paidOn, submissionId: submissionId.current!, used: code === "expense-submission-used" };
+          const uncertain: Extract<RecordSaveFailure, { type: "uncertain" }> = { type: "uncertain", date: draft.paidOn, submissionId: submissionId.current!, used: code === "expense-submission-used" };
           setUnconfirmed(uncertain);
           setSaveFailure(uncertain);
         }
@@ -124,16 +134,14 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   }
 
   function finishSave(saved: Expense) {
-    if (!expense) {
-      if (!saved?.id || !saved.payment?.originalAmount || !saved.payment.currency) throw new Error("Unconfirmed Expense response");
-      const category = data?.categories.find(entry => entry.id === saved.category) ?? saved.category;
-      showSuccess({ title: t.expenseAdded, detail: <><bdi>{categoryName(category, lang)}</bdi> · <Amount className="money" value={saved.payment.originalAmount} currency={saved.payment.currency} /></> });
-    }
+    if (!saved?.id || !saved.payment?.originalAmount || !saved.payment.currency) throw new Error("Unconfirmed Expense response");
+    const category = data?.categories.find(entry => entry.id === saved.category) ?? saved.category;
+    showSuccess({ title: expense ? t.expenseCorrected : t.expenseAdded, detail: <><bdi>{categoryName(category, lang)}</bdi> · <Amount className="money" value={saved.payment.originalAmount} currency={saved.payment.currency} /></> });
     dialog.ref.current?.close();
     onSaved(saved);
   }
 
-  const fieldError = (code: string) => !expense && error === code && <span role="alert" className="text-sm text-destructive">{errorMessage(code, lang)}</span>;
+  const fieldError = (code: string) => error === code && <span role="alert" className="text-sm text-destructive">{errorMessage(code, lang)}</span>;
   const amountField = <Field label={t.amount}><Input autoComplete="off" dir="ltr" className="numerals text-xl! font-semibold!" inputMode="decimal" placeholder={expense ? undefined : "0"} value={draft.amount} onChange={e => set("amount", latinDigits(e.target.value))} aria-invalid={error === "amount" || undefined} required maxLength={32} />{fieldError("amount")}</Field>;
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} />{fieldError("rate")}</Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required />{fieldError("payment-date")}</Field>;
@@ -144,7 +152,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}
       aria-invalid={error === "note" || undefined} onChange={event => set("note", event.target.value)} />{fieldError("note")}
   </Field>;
-  const saveButton = <Button ref={submitButton} type="submit" disabled={busy} className="flex-1">{busy ? t.saving : unconfirmed ? t.reviewRecords : expense ? t.saveCorrection : t.save}</Button>;
+  const saveButton = <Button ref={submitButton} type="submit" disabled={busy} className="flex-1">{busy ? t.saving : unconfirmed || blockedCorrection ? t.reviewRecords : expense ? t.saveCorrection : t.save}</Button>;
   const cancelButton = <Button variant={expense ? "outline" : "ghost"} disabled={busy} onClick={dismiss}>{t.cancel}</Button>;
 
   const form = <form className={`grid ${expense ? "gap-5" : "gap-4"}`} onSubmit={save} noValidate>
@@ -152,17 +160,17 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       <div className="money-entry grid gap-3">
         <div className="field-grid amount-controls">
           {amountField}
-          <Field label={t.currency}><Select dir="ltr" value={draft.currency} onChange={e => set("currency", e.target.value === "LBP" ? "LBP" : "USD")}><option value="USD">USD</option><option value="LBP">LBP</option></Select></Field>
+          <Field label={t.currency}><Select dir="ltr" value={draft.currency} onChange={e => set("currency", e.target.value === "LBP" ? "LBP" : "USD")}><option value="USD">USD</option><option value="LBP">LBP</option></Select>{fieldError("currency")}</Field>
         </div>
         {lbp && rateField}
         {equivalence}
       </div>
       <div className="field-grid">
-        {categoryField}
+        <div>{categoryField}{fieldError("category")}</div>
         <Field label={t.payer}><Select value={payerSelected ? draft.payerId : ""} onChange={e => set("payerId", e.target.value)} aria-invalid={error === "payer" || undefined} required>
           {!payerSelected && <option value="" disabled>{t.choosePayer}</option>}
           {payerOptions.map(person => <option key={person.id} value={person.id}>{parentName(person, lang)}</option>)}
-        </Select></Field>
+        </Select>{fieldError("payer")}</Field>
       </div>
       {dateField}
       {noteField}
@@ -182,7 +190,6 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       <ChoicePills label={t.payer} name="expense-payer" value={draft.payerId} invalid={error === "payer"}
         onChange={value => set("payerId", value)} choices={payerOptions.map(person => ({ value: person.id, label: parentName(person, lang) }))} />{fieldError("payer")}
     </>}
-      {expense && error !== null && <p role="alert" className="rounded-lg bg-destructive-surface px-3 py-2 text-sm text-destructive">{errorMessage(error, lang)}</p>}
       <div className="flex flex-wrap gap-2">
         {expense ? <>{saveButton}{cancelButton}</> : <>{cancelButton}{saveButton}</>}
       </div>
@@ -192,7 +199,12 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.editExpense}</h1>
     {form}
     <CorrectionHistory corrections={expense.corrections} recorder={expense.recorder} lang={lang} />
-  </section>{quickCategory.dialog}</>;
+  </section>{quickCategory.dialog}{correctionError && <CorrectionSaveFeedback lang={lang} kind="expense" failure={correctionError} revision={expense.revision}
+    lookup={signal => api.lookup(expense.id, signal)} onReviewCurrent={onReviewCurrent ?? onBack} onDismiss={reviewed => {
+      if (reviewed) setBlockedCorrection(null);
+      setCorrectionError(null);
+      requestAnimationFrame(() => submitButton.current?.focus());
+    }} />}</>;
 
   return <><dialog {...dialog} aria-labelledby="expense-title" className="expense-dialog">
     <div className="expense-dialog-body grid gap-4">

@@ -7,6 +7,7 @@ import { requireReviewedRevision } from "./request-revision.ts";
 import { assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
+import { submissionRecordId } from "./transaction-submissions.ts";
 
 const entries = `${incomeDetails} WHERE i.household_id = ?`;
 const activeIncomeCategory = activeCategory("income");
@@ -68,19 +69,29 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
   }
 
   return {
-    async record(input: unknown): Promise<Income> {
+    async record(input: unknown, submissionId?: string): Promise<Income> {
       const actor = await requireWriter();
+      const id = submissionId !== undefined ? await submissionRecordId("income", actor, submissionId) : crypto.randomUUID();
+      const alreadySubmitted = () => db.prepare("SELECT 1 FROM income_submission_keys WHERE id = ?").bind(id).first();
+      if (submissionId && await alreadySubmitted()) throw new RequestError("income-submission-used", 409);
       const now = new Date();
       const entry = validateIncome(input, dateToday(now));
       await requireActiveCategory(db, actor.workspaceId, entry.category, "income");
-      const id = crypto.randomUUID();
-      const result = await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, category)
+      const insert = db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, category)
         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${activeIncomeCategory}`)
-        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category, actor.workspaceId, actor.id, actor.workspaceId, entry.category)
-        .run();
+        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category, actor.workspaceId, actor.id, actor.workspaceId, entry.category);
+      const result = submissionId ? await db.batch([insert, db.prepare("INSERT INTO income_submission_keys (id) SELECT id FROM income WHERE id = ?").bind(id)])
+        .then(([created]) => created, async error => {
+          if (await alreadySubmitted()) throw new RequestError("income-submission-used", 409);
+          throw error;
+        }) : await insert.run();
       if (result.meta.changes === 0) return rejectMutation(actor, entry.category);
       const { workspaceId, role, ...recorder } = actor;
       return withUsdEquivalent({ ...entry, id, recorder });
+    },
+    async lookupSubmission(submissionId: string): Promise<Income> {
+      const actor = await requireMembership();
+      return asIncome(await getIncome(actor.workspaceId, await submissionRecordId("income", actor, submissionId)));
     },
     async list(month: string): Promise<Income[]> {
       const actor = await requireMembership();

@@ -80,6 +80,33 @@ function readWorkspaceViews(request: ReturnType<typeof localRequests>, paths: st
   }));
 }
 
+test("repeated delivery of one Income submission creates only one live Income entry", async t => {
+  const db = await testHousehold(t);
+  const origin = "http://localhost:5173";
+  const submissionId = crypto.randomUUID();
+  const input = { amount: "25", currency: "USD", category: "income-salary", receivedOn: "2026-11-12" };
+  const submit = () => localWorker.fetch(new Request(`${origin}/api/income`, {
+    method: "POST", headers: { Cookie: "masroufna-local=mom", Origin: origin, "Content-Type": "application/json", "Idempotency-Key": submissionId },
+    body: JSON.stringify(input),
+  }), { DB: db, ASSETS: { async fetch() { assert.fail("API expected"); }, connect() { assert.fail("API expected"); } } });
+  const first = await submit();
+  assert.equal(first.status, 201);
+  const saved = await first.json() as Income;
+  assert.equal((await submit()).status, 409);
+  const request = localRequests(db);
+  const recovered = await request(`income/submissions/${submissionId}`, { member: "mom" });
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json() as Income).id, saved.id);
+  assert.equal((await request(`income/submissions/${submissionId}`, { member: "dad" })).status, 404);
+  const list = await request("income?month=2026-11", { member: "mom" });
+  assert.equal((await list.json() as Income[]).length, 1);
+  const details = await request(`income/${saved.id}`, { member: "mom" });
+  const revision = (await details.json() as IncomeDetails).revision;
+  assert.equal((await request(`income/${saved.id}`, { member: "mom", method: "DELETE", body: { revision } })).status, 200);
+  assert.equal((await submit()).status, 409);
+  assert.equal((await (await request("income?month=2026-11", { member: "mom" })).json() as Income[]).length, 0);
+});
+
 test("repeated delivery of one Expense submission creates only one live Expense", async t => {
   const db = await testHousehold(t);
   const origin = "http://localhost:5173";

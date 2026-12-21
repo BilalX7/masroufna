@@ -117,13 +117,13 @@ function useExpenseDetails(id: string) {
   return { entry, error, refresh };
 }
 
-function EditExpense({ id, lang, parent, parents, onSaved, onBack }: {
+function EditExpense({ id, lang, parent, parents, onSaved, onBack, onReviewCurrent }: {
   id: string; lang: Language; parent: Parent; parents: Parent[];
-  onSaved: (expense: Expense) => void; onBack: () => void;
+  onSaved: (expense: Expense) => void; onBack: () => void; onReviewCurrent: () => void;
 }) {
   const t = copy[lang];
   const { entry, error } = useExpenseDetails(id);
-  if (entry && !entry.voided) return <ExpenseForm lang={lang} parent={parent} parents={parents} expense={entry} onSaved={onSaved} onBack={onBack} />;
+  if (entry && !entry.voided) return <ExpenseForm lang={lang} parent={parent} parents={parents} expense={entry} onSaved={onSaved} onBack={onBack} onReviewCurrent={onReviewCurrent} />;
   const failure = entry?.voided ? "voided" : error;
   return <div className="page-card grid gap-3 p-5">
     {failure != null ? <p role="alert">{errorMessage(failure, lang)}</p> : <p role="status">{t.loading}</p>}
@@ -383,6 +383,7 @@ export function App() {
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
         {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
           onSaved={entry => showSavedTransaction("expense", entry, screen.backTo)}
+          onReviewCurrent={() => { invalidateHistory(); openTransaction("expense", screen.id, screen.backTo); }}
           onBack={() => screen.fromDetail ? openTransaction("expense", screen.id, screen.backTo) : navigate(screen.backTo)} />}
         {screen.type === "detail" && screen.transaction === "expense" && <ExpenseDetails key={`${screen.id}:${screen.version}`} id={screen.id} lang={lang} writeActions={canManage ? {
           onDeleted: () => { invalidateHistory(); navigate(screen.backTo); },

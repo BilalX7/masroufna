@@ -30,6 +30,7 @@
 }
 .action-feedback-dialog::backdrop { background: oklch(0.23 0.02 190 / .32); backdrop-filter: blur(2px); }
 .action-feedback-dialog[data-resolved="true"] { --status-color: var(--primary); --status-surface: var(--sage-soft); }
+.action-feedback-dialog[data-warning="true"] { --status-color: color-mix(in oklab, var(--brand-gold) 64%, var(--foreground)); --status-surface: color-mix(in oklab, var(--brand-gold) 18%, var(--card)); }
 .action-feedback-dialog .action-feedback-icon { width: 4.5rem; height: 4.5rem; margin: 0 auto 1.25rem; box-shadow: 0 0 0 .5rem color-mix(in oklab, var(--status-surface) 52%, transparent); }
 .action-feedback-dialog .action-feedback-icon svg { width: 2.35rem; height: 2.35rem; }
 .action-feedback-dialog .action-feedback-title { font-size: 1.29rem; }
