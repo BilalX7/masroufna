@@ -72,6 +72,7 @@ export const api = {
   deleteIncome: (id: string, revision: number) => request<{ deleted: true }>(`${incomePath}/${encodeURIComponent(id)}`, { revision }, "DELETE"),
   record: (expense: ExpenseInput, submissionId: string = crypto.randomUUID()) => request<Expense>("/api/expenses", expense, "POST", undefined, submissionId),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
+  lookupExpenseSubmission: (id: string, signal?: AbortSignal) => request<Expense>(`/api/expenses/submissions/${encodeURIComponent(id)}`, undefined, undefined, signal),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
   deleteExpense: (id: string, revision: number) => request<{ deleted: true }>(`/api/expenses/${encodeURIComponent(id)}`, { revision }, "DELETE"),
   reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),

@@ -38,8 +38,8 @@ export function useActionFeedback() {
   return feedback;
 }
 
-export function ActionErrorDialog({ lang, title, description, children, actions, onDismiss }: {
-  lang: Language; title: string; description: string; children?: ReactNode; actions: ReactNode; onDismiss: () => void;
+export function ActionErrorDialog({ lang, title, description, children, actions, onDismiss, resolved = false }: {
+  lang: Language; title: string; description: string; children?: ReactNode; actions: ReactNode; onDismiss: () => void; resolved?: boolean;
 }) {
   const id = useId();
   const { dismissSuccess } = useActionFeedback();
@@ -51,9 +51,15 @@ export function ActionErrorDialog({ lang, title, description, children, actions,
     onDismiss();
   }
 
-  return <dialog {...dialog} className="action-feedback-dialog" role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}>
+  return <dialog {...dialog} className="action-feedback-dialog" data-resolved={resolved} role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onKeyDown={event => {
+    if (event.key !== "Escape") return;
+    // Prevent the same Escape press from dismissing an underlying native dialog.
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  }}>
     <button type="button" autoFocus className="action-feedback-close" aria-label={copy[lang].close} onClick={close}><X size={18} aria-hidden="true" /></button>
-    <span className="action-feedback-icon" aria-hidden="true"><AlertCircle strokeWidth={2.1} /></span>
+    <span className="action-feedback-icon" aria-hidden="true">{resolved ? <Check strokeWidth={2.1} /> : <AlertCircle strokeWidth={2.1} />}</span>
     <h2 id={`${id}-title`} className="action-feedback-title">{title}</h2>
     <p id={`${id}-description`} className="action-feedback-detail">{description}</p>
     {children}

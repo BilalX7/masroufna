@@ -89,13 +89,24 @@ test("repeated delivery of one Expense submission creates only one live Expense"
     method: "POST", headers: { Cookie: "masroufna-local=mom", Origin: origin, "Content-Type": "application/json", "Idempotency-Key": submissionId },
     body: JSON.stringify(input),
   }), { DB: db, ASSETS: { async fetch() { assert.fail("API expected"); }, connect() { assert.fail("API expected"); } } });
-  assert.equal((await submit()).status, 201);
-  await submit();
+  const first = await submit();
+  assert.equal(first.status, 201);
+  const saved = await first.json() as Expense;
+  assert.equal((await submit()).status, 409);
+  const recovered = await localRequests(db)(`expenses/submissions/${submissionId}`, { member: "mom" });
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json() as Expense).id, saved.id);
+  assert.equal((await localRequests(db)(`expenses/submissions/${submissionId}`, { member: "dad" })).status, 404);
   const history = await localRequests(db)("expenses/history?month=2026-11", { member: "mom" });
   assert.equal(history.status, 200);
   const recorded = await history.json() as ExpenseHistoryPage;
   assert.equal(recorded.summary.matchCount, 1);
   assert.equal(recorded.expenses[0].payment.originalAmount, "24.5");
+  const deleted = await localRequests(db)(`expenses/${saved.id}`, { member: "mom", method: "DELETE", body: { revision: saved.revision } });
+  assert.equal(deleted.status, 200);
+  assert.equal((await submit()).status, 409);
+  const afterDeletion = await localRequests(db)("expenses/history?month=2026-11", { member: "mom" });
+  assert.equal((await afterDeletion.json() as ExpenseHistoryPage).summary.matchCount, 0);
 });
 
 async function duringBatchWrite(db: D1Database, begin: (delayed: ReturnType<typeof localRequests>) => Promise<Response>, change: () => Promise<Response>) {

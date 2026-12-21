@@ -42,7 +42,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   });
   const [error, setError] = useState<unknown>(null);
   const [saveFailure, setSaveFailure] = useState<ExpenseSaveFailure | null>(null);
-  const [unconfirmedDate, setUnconfirmedDate] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<Extract<ExpenseSaveFailure, { type: "uncertain" }> | null>(null);
   const { showSuccess } = useActionFeedback();
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
@@ -68,7 +68,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const payerSelected = payerOptions.some(person => person.id === draft.payerId);
 
   function dismiss() {
-    if (submitting.current || quickCategory.creating) return;
+    if (submitting.current || quickCategory.creating || saveFailure) return;
     dialog.ref.current?.close();
     onBack();
   }
@@ -86,7 +86,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
-    if (unconfirmedDate !== null) { setSaveFailure({ type: "uncertain", paidOn: unconfirmedDate }); return; }
+    if (unconfirmed !== null) { setSaveFailure(unconfirmed); return; }
     if (!amount) { setError("amount"); return; }
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
@@ -101,24 +101,19 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
         ? await api.correct(expense.id, { ...input, revision: expense.revision })
         : await api.record(input, submissionId.current ??= crypto.randomUUID());
       if (activeForm.current) {
-        if (!expense) {
-          if (!saved?.id || !saved.payment?.originalAmount || !saved.payment.currency) throw new Error("Unconfirmed Expense response");
-          const category = data?.categories.find(entry => entry.id === saved.category) ?? saved.category;
-          showSuccess({ title: t.expenseAdded, detail: <><bdi>{categoryName(category, lang)}</bdi> · <Amount value={saved.payment.originalAmount} currency={saved.payment.currency} /></> });
-        }
-        dialog.ref.current?.close();
-        onSaved(saved);
+        finishSave(saved);
       }
     } catch (failure) {
       if (activeForm.current) {
         const code = failureCode(failure);
         if (expense) setError(code);
-        else if (["amount", "currency", "rate", "category", "payer", "payment-date", "billing-months", "note", "request", "forbidden", "sign-in"].includes(String(code))) {
+        else if (["amount", "currency", "rate", "category", "payer", "payment-date", "billing-months", "note", "request", "forbidden", "sign-in", "conflict"].includes(String(code))) {
           setError(code);
           setSaveFailure({ type: "rejected", code });
         } else {
-          setUnconfirmedDate(draft.paidOn);
-          setSaveFailure({ type: "uncertain", paidOn: draft.paidOn });
+          const uncertain: Extract<ExpenseSaveFailure, { type: "uncertain" }> = { type: "uncertain", paidOn: draft.paidOn, submissionId: submissionId.current!, used: code === "expense-submission-used" };
+          setUnconfirmed(uncertain);
+          setSaveFailure(uncertain);
         }
         if (code === "category") refresh();
       }
@@ -126,6 +121,16 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       submitting.current = false;
       if (activeForm.current) setBusy(false);
     }
+  }
+
+  function finishSave(saved: Expense) {
+    if (!expense) {
+      if (!saved?.id || !saved.payment?.originalAmount || !saved.payment.currency) throw new Error("Unconfirmed Expense response");
+      const category = data?.categories.find(entry => entry.id === saved.category) ?? saved.category;
+      showSuccess({ title: t.expenseAdded, detail: <><bdi>{categoryName(category, lang)}</bdi> · <Amount className="money" value={saved.payment.originalAmount} currency={saved.payment.currency} /></> });
+    }
+    dialog.ref.current?.close();
+    onSaved(saved);
   }
 
   const fieldError = (code: string) => !expense && error === code && <span role="alert" className="text-sm text-destructive">{errorMessage(code, lang)}</span>;
@@ -139,7 +144,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}
       aria-invalid={error === "note" || undefined} onChange={event => set("note", event.target.value)} />{fieldError("note")}
   </Field>;
-  const saveButton = <Button ref={submitButton} type="submit" disabled={busy} className="flex-1">{busy ? t.saving : unconfirmedDate ? t.reviewRecords : expense ? t.saveCorrection : t.save}</Button>;
+  const saveButton = <Button ref={submitButton} type="submit" disabled={busy} className="flex-1">{busy ? t.saving : unconfirmed ? t.reviewRecords : expense ? t.saveCorrection : t.save}</Button>;
   const cancelButton = <Button variant={expense ? "outline" : "ghost"} disabled={busy} onClick={dismiss}>{t.cancel}</Button>;
 
   const form = <form className={`grid ${expense ? "gap-5" : "gap-4"}`} onSubmit={save} noValidate>
@@ -199,8 +204,8 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       </div>
       {form}
     </div>
-  </dialog>{quickCategory.dialog}{saveFailure && <ExpenseSaveFeedback lang={lang} failure={saveFailure} onDismiss={reviewed => {
-    if (reviewed) setUnconfirmedDate(null);
+  </dialog>{quickCategory.dialog}{saveFailure && <ExpenseSaveFeedback lang={lang} failure={saveFailure} onSaved={finishSave} onDismiss={reviewed => {
+    if (reviewed) setUnconfirmed(null);
     setSaveFailure(null);
     requestAnimationFrame(() => submitButton.current?.focus());
   }} />}</>;

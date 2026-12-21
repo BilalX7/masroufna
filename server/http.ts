@@ -204,6 +204,8 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       await domain.requireWriter();
       return json(await transcribeExpense(request, env.OPENAI_API_KEY));
     }
+    const submissionRoute = /^\/api\/expenses\/submissions\/([0-9a-f-]{36})$/i.exec(url.pathname);
+    if (submissionRoute && request.method === "GET") return json(await domain.lookupSubmission(submissionRoute[1]));
     const expenseRoute = /^\/api\/expenses\/([0-9a-f-]{36})$/i.exec(url.pathname);
     if (!expenseRoute) return problem("not-found", 404);
     const [, expenseId] = expenseRoute;

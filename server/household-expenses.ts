@@ -61,6 +61,16 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
 
 const payerStillActive = `EXISTS (${activeWorkspaceMember})`;
 
+async function submissionExpenseId(actor: Membership, submissionId: string): Promise<string> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) throw new ExpenseError("request");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([actor.workspaceId, actor.id, submissionId.toLowerCase()])));
+  const bytes = new Uint8Array(digest).slice(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
   const requireMembership = () => requireActiveMembership(db, verifiedIdentity);
 
@@ -93,12 +103,13 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
     requireWriter,
     async record(input: unknown, submissionId?: string) {
       const actor = await requireWriter();
+      // Repeated delivery of the same submission cannot insert another Expense or Payment.
+      const expenseId = submissionId !== undefined ? await submissionExpenseId(actor, submissionId) : crypto.randomUUID();
+      const alreadySubmitted = () => db.prepare("SELECT 1 FROM expense_submission_keys WHERE id = ?").bind(expenseId).first();
+      if (submissionId && await alreadySubmitted()) throw new ExpenseError("expense-submission-used", 409);
       const expense = validateExpense(input);
-      if (submissionId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) throw new ExpenseError("request");
       await requireActiveCategory(db, actor.workspaceId, expense.category, "expense");
       await requirePayer(actor.workspaceId, expense.payerId);
-      // Repeated delivery of the same submission cannot insert another Expense or Payment.
-      const expenseId = submissionId?.toLowerCase() ?? crypto.randomUUID();
       // Check active access in the same batch as the write, including any new Payer.
       const [created] = await db.batch([
         db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, note, created_at)
@@ -108,9 +119,19 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate)
           SELECT ?, id, ?, ?, ?, ?, ? FROM expenses WHERE id = ?`)
           .bind(crypto.randomUUID(), expense.payerId, expense.paidOn, expense.amount, expense.currency, expense.rate, expenseId),
-      ]);
+        // Retain only the opaque submission key after deletion, so an old delivery cannot recreate the Expense.
+        ...(submissionId ? [db.prepare("INSERT INTO expense_submission_keys (id) SELECT id FROM expenses WHERE id = ?").bind(expenseId)] : []),
+      ]).catch(async error => {
+        if (submissionId && await alreadySubmitted()) throw new ExpenseError("expense-submission-used", 409);
+        throw error;
+      });
       if (created.meta.changes === 0) return explainRejectedWrite(actor, expense.payerId, expense.category);
       return getExpense(actor.workspaceId, expenseId);
+    },
+
+    async lookupSubmission(submissionId: string): Promise<Expense> {
+      const actor = await requireMembership();
+      return getExpense(actor.workspaceId, await submissionExpenseId(actor, submissionId));
     },
     async lookup(id: string): Promise<ExpenseDetails> {
       const actor = await requireMembership();
