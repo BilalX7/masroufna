@@ -13,7 +13,7 @@ export function DeleteIncomeAction({ income, revision, lang, iconOnly = false, o
   const t = copy[lang];
   return <DeleteRecordAction lang={lang} iconOnly={iconOnly}
     labels={{ action: t.deleteIncome, title: t.deleteIncomeConfirm, effect: t.deleteIncomeEffect,
-      conflict: t.deleteIncomeConflict, notFound: t.incomeNotFound, refresh: t.refreshIncome }}
+      conflict: t.deleteIncomeConflict, notFound: t.incomeNotFound, refresh: t.refreshIncome, forbidden: t.incomeAccessDenied }}
     summary={<>
       <div>
         <p className="font-semibold"><CategoryLabel category={income.category} lang={lang} /></p>

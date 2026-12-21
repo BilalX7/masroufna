@@ -11,7 +11,7 @@ const actionMotion = "motion-safe:transition-transform motion-safe:active:scale-
 
 export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, triggerLabel, labels, summary, note, onConfirm, onDeleted, onRefresh, feedback }: {
   lang: Language; iconOnly?: boolean; disabled?: boolean; triggerLabel?: string;
-  labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string };
+  labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string; forbidden?: string };
   summary: ReactNode; note: string | null;
   onConfirm: () => Promise<unknown>; onDeleted: () => void; onRefresh: () => void;
   feedback?: { successTitle: string; revision: number; lookup: () => Promise<{ revision: number }> };
@@ -95,7 +95,8 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
   }
 
   const operationError = feedback && error !== null;
-  const issue = uncertain ? t.deleteUncertainDetail : error === "conflict" ? labels.conflict : error === "review-missing" ? t.currentRecordMissing : error === "not-found" ? labels.notFound ?? t.currentRecordMissing : errorMessage(error, lang);
+  const contextualError = (code: unknown) => code === "forbidden" && labels.forbidden ? labels.forbidden : errorMessage(code, lang);
+  const issue = uncertain ? t.deleteUncertainDetail : error === "conflict" ? labels.conflict : error === "review-missing" ? t.currentRecordMissing : error === "not-found" ? labels.notFound ?? t.currentRecordMissing : contextualError(error);
 
   return <>
     <Button variant={iconOnly ? "ghost" : "outline"} className={cn(actionMotion, "text-destructive", iconOnly ? "size-11 p-0" : "rounded-full")}
@@ -128,7 +129,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
         {!feedback && error != null && <p role="alert" className="text-sm text-destructive">
           {error === "conflict" ? labels.conflict : error === "not-found" && labels.notFound ? labels.notFound : errorMessage(error, lang)}
         </p>}
-        {reviewError !== null && <p role="alert" className="text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}
+        {reviewError !== null && <p role="alert" className="text-sm text-destructive">{contextualError(reviewError)}</p>}
         <div className={feedback ? "action-feedback-actions" : "flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end"}>
           <Button ref={cancelButton} autoFocus={sharedFeedback} variant="outline" className={cn("rounded-full", actionMotion)} disabled={busy} onClick={() => dialog.current?.close()}>
             {stale && feedback ? labels.refresh ?? t.viewCurrentRecord : stale && labels.refresh ? labels.refresh : t.cancel}

@@ -60,7 +60,7 @@ export function CorrectionSaveFeedback({ lang, kind, failure, revision, lookup, 
       {retainDraft && record && <Button onClick={() => onUseRevision(record)}>{t.keepReviewedDraft}</Button>}
       {record !== undefined && !canRetry && <Button variant={retainDraft ? "outline" : "default"} onClick={onReviewCurrent}>{t.discardDraftAndView}</Button>}
     </>}>
-    {readError !== null && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage(readError, lang)}</p>}
+    {readError !== null && <p role="alert" className="mt-3 text-sm text-destructive">{kind === "income" && readError === "forbidden" ? t.incomeAccessDenied : errorMessage(readError, lang)}</p>}
     {record !== undefined && <section className="mt-4 space-y-2 rounded-xl border border-border p-3 text-start">
       <h3 ref={heading} tabIndex={-1} className="font-semibold">{t.currentRecord}</h3>
       {record && <TransactionReview record={record} lang={lang} />}

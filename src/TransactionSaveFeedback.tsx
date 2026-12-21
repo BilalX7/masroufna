@@ -72,7 +72,7 @@ function RecordSaveFeedback<T extends Expense | Income>({ lang, kind, failure, o
       {confirmed && <Button onClick={() => onSaved(confirmed)}>{income ? t.viewSavedIncome : t.viewSavedExpense}</Button>}
       {failure.type === "uncertain" && records === null && <Button disabled={loading} onClick={review}>{loading ? t.loading : t.reviewRecords}</Button>}
     </>}>
-    {reviewError !== null && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}
+    {reviewError !== null && <p role="alert" className="mt-3 text-sm text-destructive">{income && reviewError === "forbidden" ? t.incomeAccessDenied : errorMessage(reviewError, lang)}</p>}
     {failure.type === "uncertain" && records !== null && <section className="mt-4 rounded-xl border border-border p-3 text-start" aria-label={reviewTitle}>
       <h3 ref={reviewHeading} tabIndex={-1} className="text-sm font-semibold">{reviewTitle}</h3>
       <p className="mt-1 text-sm"><bdi dir="ltr" className="money">{readableDate(confirmed ? transactionDate(confirmed) : failure.date, lang)}</bdi></p>
