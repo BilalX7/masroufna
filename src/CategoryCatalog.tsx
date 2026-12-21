@@ -9,7 +9,7 @@ import { copy, errorMessage } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { CategoryForm } from "./CategoryForm.tsx";
 import { api, failureCode } from "./api.ts";
-import { ActionErrorDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
+import { ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
 import { CategoryActionError, categoryWriteUncertain } from "./CategoryActionFeedback.tsx";
 
 const tabs: TransactionType[] = ["expense", "income"];
@@ -63,24 +63,22 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
       const { category, kind } = next;
       if (kind === "delete") {
         await api.deleteCategory(category.id);
-        if (activeScreen.current) categoryDeleted(category.id);
+        categoryDeleted(category.id);
       } else {
         const saved = await api.setCategoryArchived(category.id, kind === "archive");
         if (saved?.id !== category.id || saved.archived !== (kind === "archive")) throw new Error("Unconfirmed Category response");
-        if (activeScreen.current) categorySaved(saved);
+        categorySaved(saved);
       }
-      if (activeScreen.current) {
-        setOperation(null);
-        showSuccess({ title: successTitles[kind], detail: <bdi>{categoryName(category, lang)}</bdi> });
-      }
+      if (activeScreen.current) setOperation(null);
+      showSuccess({ title: successTitles[kind], detail: <bdi>{categoryName(category, lang)}</bdi> });
     } catch (failure) {
       if (activeScreen.current) {
         const result = { operation: next, code: failureCode(failure) };
         setOperation(null);
         setActionError(result);
         if (categoryWriteUncertain(result.code)) setUnconfirmed(result);
-        refresh();
       }
+      refresh();
     } finally {
       submitting.current = false;
       if (activeScreen.current) setChanging(false);
@@ -151,7 +149,7 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
       </div>)}
     </section>
     {form && <CategoryForm lang={lang} {...form} onClose={() => setForm(null)} onSaved={category => { categorySaved(category); setForm(null); setSearch(""); }} />}
-    {operation && <ActionErrorDialog lang={lang} warning pending={changing}
+    {operation && <ActionFeedbackDialog lang={lang} warning pending={changing}
       title={operation.kind === "delete" ? t.deleteCategoryConfirm : t.archiveCategoryConfirm}
       description={operation.kind === "delete" ? t.deleteCategoryEffect : t.archiveCategoryEffect}
       onDismiss={() => setOperation(null)} actions={<>
@@ -159,7 +157,7 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         <Button variant="destructive" disabled={changing} onClick={() => void execute(operation)}>{changing ? t.saving : operation.kind === "delete" ? t.deleteCategory : t.archiveCategory}</Button>
       </>}>
       <div className="mt-4 rounded-xl bg-muted p-3 text-start"><CategoryLabel category={operation.category} lang={lang} /></div>
-    </ActionErrorDialog>}
+    </ActionFeedbackDialog>}
     {actionError && <CategoryActionError lang={lang} title={failureTitles[actionError.operation.kind]} code={actionError.code}
       matches={category => category.id === actionError.operation.category.id} onDismiss={reviewed => {
         if (reviewed) setUnconfirmed(null);

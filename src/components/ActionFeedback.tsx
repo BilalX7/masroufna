@@ -23,7 +23,12 @@ export function ActionFeedbackProvider({ lang, children }: { lang: Language; chi
     return () => window.clearTimeout(timeout);
   }, [success]);
   useLayoutEffect(() => {
-    setModal(success ? [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1) ?? null : null);
+    if (!success) { setModal(null); return; }
+    const locateModal = () => setModal([...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1) ?? null);
+    locateModal();
+    const observer = new MutationObserver(locateModal);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+    return () => observer.disconnect();
   }, [success]);
   useLayoutEffect(() => {
     if (modal?.open && modal.isConnected && success && !region.current?.matches(":popover-open")) region.current?.showPopover();
@@ -48,7 +53,7 @@ export function useActionFeedback() {
   return feedback;
 }
 
-export function ActionErrorDialog({ lang, title, description, children, actions, onDismiss, resolved = false, warning = false, pending = false }: {
+export function ActionFeedbackDialog({ lang, title, description, children, actions, onDismiss, resolved = false, warning = false, pending = false }: {
   lang: Language; title: string; description: string; children?: ReactNode; actions: ReactNode; onDismiss: () => void; resolved?: boolean; warning?: boolean; pending?: boolean;
 }) {
   const id = useId();
@@ -62,7 +67,7 @@ export function ActionErrorDialog({ lang, title, description, children, actions,
     onDismiss();
   }
 
-  return <dialog {...dialog} className="action-feedback-dialog" data-resolved={resolved} data-warning={warning || undefined} role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onKeyDown={event => {
+  return <dialog {...dialog} onClick={warning ? undefined : dialog.onClick} className="action-feedback-dialog" data-resolved={resolved} data-warning={warning || undefined} role="alertdialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} onKeyDown={event => {
     if (event.key !== "Escape") return;
     // Prevent the same Escape press from dismissing an underlying native dialog.
     event.preventDefault();
@@ -77,3 +82,5 @@ export function ActionErrorDialog({ lang, title, description, children, actions,
     <div className="action-feedback-actions">{actions}</div>
   </dialog>;
 }
+
+export { ActionFeedbackDialog as ActionErrorDialog };

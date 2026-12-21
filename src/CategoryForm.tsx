@@ -29,7 +29,7 @@ const colorLabels: Record<Language, string[]> = {
 
 export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang: Language; type: TransactionType; category?: CatalogCategory; onClose: () => void; onSaved: (category: CatalogCategory) => void }) {
   const t = copy[lang];
-  const { refresh, canCreateCategory } = useWorkspaceCategories();
+  const { refresh, canCreateCategory, pendingSaveReview, setPendingSaveReview } = useWorkspaceCategories();
   const { showSuccess, dismissSuccess } = useActionFeedback();
   const [nameEn, setNameEn] = useState(category?.nameEn ?? "");
   const [nameAr, setNameAr] = useState(category?.nameAr ?? "");
@@ -42,6 +42,7 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
   const submitting = useRef(false);
   const active = useRef(true);
   const submitButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const dialog = useModalDialog(() => { if (!submitting.current && actionError === null) onClose(); });
   useEffect(() => {
     active.current = true;
@@ -52,12 +53,15 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
   const presentation = { nameEn, nameAr, icon, color };
   const namesInvalid = error === "category-name" || error === "category-name-taken";
   const fieldsDisabled = busy || unconfirmed !== null || !canCreateCategory;
+  const reviewInput = pendingSaveReview?.input ?? { type, ...presentation };
+  const reviewId = pendingSaveReview ? pendingSaveReview.id : category?.id;
 
-  function finishSave(saved: CatalogCategory) {
+  function finishSave(saved: CatalogCategory, reviewed = false) {
     if (!saved?.id || saved.type !== type || (category ? saved.id !== category.id : saved.archived) || !sameCategoryPresentation(saved, presentation)) {
       throw new Error("Unconfirmed Category response");
     }
-    showSuccess({ title: category ? t.categoryUpdated : t.categoryCreated, detail: <bdi>{categoryName(saved, lang)}</bdi> });
+    showSuccess({ title: reviewed ? t.categoryFound : category ? t.categoryUpdated : t.categoryCreated, detail: <bdi>{categoryName(saved, lang)}</bdi> });
+    if (reviewed) setPendingSaveReview(null);
     dialog.ref.current?.close();
     onSaved(saved);
   }
@@ -66,6 +70,7 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
     event.preventDefault();
     if (submitting.current || actionError !== null || !canCreateCategory) return;
     if (unconfirmed !== null) { setActionError(unconfirmed); return; }
+    if (pendingSaveReview !== null) { setActionError(pendingSaveReview.code); return; }
     if (!nameEn.trim() && !nameAr.trim()) { setError("category-name"); return; }
     setError(null);
     submitting.current = true;
@@ -78,7 +83,10 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
         const code = failureCode(failure);
         setError(code);
         setActionError(code);
-        if (categoryWriteUncertain(code)) setUnconfirmed(code);
+        if (categoryWriteUncertain(code)) {
+          setUnconfirmed(code);
+          setPendingSaveReview({ code, input: { type, ...presentation }, id: category?.id });
+        }
         refresh();
       }
     } finally {
@@ -113,6 +121,7 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
               </span>
             </label>)}
           </div>
+          {error === "category-icon" && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>}
         </fieldset>
         <fieldset disabled={fieldsDisabled} className="min-w-0">
           <legend className="mb-2 text-sm font-semibold">{t.categoryColor}</legend>
@@ -124,23 +133,24 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
               </span>
             </label>)}
           </div>
+          {error === "category-color" && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>}
         </fieldset>
         <div className="flex items-center gap-3 rounded-xl border border-border p-3">
           <CategoryGlyph icon={catalogIcons[icon]} color={`var(--${color})`} size="md" />
           <span dir="auto" className="min-w-0 font-medium [overflow-wrap:anywhere]">{(lang === "ar" ? nameAr.trim() || nameEn.trim() : nameEn.trim() || nameAr.trim()) || t.category}</span>
         </div>
         {!canCreateCategory && <p role="alert" className="text-sm text-destructive">{t.categoryOwnerOnly}</p>}
-        <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button><Button ref={submitButton} type="submit" className="flex-1 rounded-full" disabled={busy || !canCreateCategory}>{busy ? t.saving : unconfirmed !== null ? t.reviewCatalog : t.saveCategory}</Button></div>
+        <div className="flex flex-wrap gap-2"><Button ref={cancelButton} variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button><Button ref={submitButton} type="submit" className="flex-1 rounded-full" disabled={busy || !canCreateCategory}>{busy ? t.saving : pendingSaveReview !== null ? t.reviewCatalog : t.saveCategory}</Button></div>
       </form>
     </div>
   </dialog>{actionError !== null && <CategoryActionError lang={lang} title={category ? t.categoryUpdateFailed : t.categoryCreateFailed} code={actionError}
-    matches={entry => category ? entry.id === category.id : entry.type === type && [entry.nameEn, entry.nameAr].some(name =>
-      name !== null && [nameEn, nameAr].some(input => input.trim().normalize("NFC").toLowerCase() === name.normalize("NFC").toLowerCase()))}
-    usable={entry => canCreateCategory && (category !== undefined || !entry.archived) && sameCategoryPresentation(entry, presentation)}
-    onUse={finishSave} draft onDismiss={reviewed => {
-      if (reviewed) setUnconfirmed(null);
+    matches={entry => reviewId ? entry.id === reviewId : entry.type === reviewInput.type && [entry.nameEn, entry.nameAr].some(name =>
+      name !== null && [reviewInput.nameEn, reviewInput.nameAr].some(input => input?.trim().normalize("NFC").toLowerCase() === name.normalize("NFC").toLowerCase()))}
+    usable={entry => canCreateCategory && entry.type === type && (category ? entry.id === category.id : !entry.archived) && sameCategoryPresentation(entry, presentation)}
+    onUse={entry => finishSave(entry, true)} draft onDismiss={reviewed => {
+      if (reviewed) { setUnconfirmed(null); setPendingSaveReview(null); }
       setActionError(null);
       refresh();
-      requestAnimationFrame(() => submitButton.current?.focus());
+      requestAnimationFrame(() => (submitButton.current?.disabled ? cancelButton.current : submitButton.current)?.focus());
     }} />}</>;
 }

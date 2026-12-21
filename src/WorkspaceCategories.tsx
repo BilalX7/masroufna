@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import type { CatalogCategory, CategoryCatalog } from "../shared/categories.ts";
+import type { CatalogCategory, CategoryCatalog, CategoryInput } from "../shared/categories.ts";
 import { api, failureCode } from "./api.ts";
 
 type CatalogState = {
@@ -10,15 +10,18 @@ type CatalogState = {
   refresh: () => void;
   categorySaved: (category: CatalogCategory) => void;
   categoryDeleted: (id: string) => void;
+  pendingSaveReview: { code: unknown; input: CategoryInput; id?: string } | null;
+  setPendingSaveReview: (review: CatalogState["pendingSaveReview"]) => void;
 };
 
-const WorkspaceCategories = createContext<CatalogState>({ canCreateCategory: false, data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {}, categoryDeleted: () => {} });
+const WorkspaceCategories = createContext<CatalogState>({ canCreateCategory: false, data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {}, categoryDeleted: () => {}, pendingSaveReview: null, setPendingSaveReview: () => {} });
 
 export function WorkspaceCategoriesProvider({ children, refreshKey, canCreateCategory }: { children: ReactNode; refreshKey: string; canCreateCategory: boolean }) {
   const [data, setData] = useState<CategoryCatalog | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
+  const [pendingSaveReview, setPendingSaveReview] = useState<CatalogState["pendingSaveReview"]>(null);
   const refresh = useCallback(() => {
     setError(null);
     setLoading(true);
@@ -51,7 +54,7 @@ export function WorkspaceCategoriesProvider({ children, refreshKey, canCreateCat
     refresh();
   }
 
-  return <WorkspaceCategories.Provider value={{ canCreateCategory, data, error, loading, refresh, categorySaved, categoryDeleted }}>{children}</WorkspaceCategories.Provider>;
+  return <WorkspaceCategories.Provider value={{ canCreateCategory, data, error, loading, refresh, categorySaved, categoryDeleted, pendingSaveReview, setPendingSaveReview }}>{children}</WorkspaceCategories.Provider>;
 }
 
 export function useWorkspaceCategories() {
