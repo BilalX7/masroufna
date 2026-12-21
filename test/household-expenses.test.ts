@@ -80,6 +80,24 @@ function readWorkspaceViews(request: ReturnType<typeof localRequests>, paths: st
   }));
 }
 
+test("repeated delivery of one Expense submission creates only one live Expense", async t => {
+  const db = await testHousehold(t);
+  const origin = "http://localhost:5173";
+  const input = { amount: "24.50", currency: "USD", category: "groceries", payerId: "mom", paidOn: "2026-11-12", note: "Response lost" };
+  const submissionId = crypto.randomUUID();
+  const submit = () => localWorker.fetch(new Request(`${origin}/api/expenses`, {
+    method: "POST", headers: { Cookie: "masroufna-local=mom", Origin: origin, "Content-Type": "application/json", "Idempotency-Key": submissionId },
+    body: JSON.stringify(input),
+  }), { DB: db, ASSETS: { async fetch() { assert.fail("API expected"); }, connect() { assert.fail("API expected"); } } });
+  assert.equal((await submit()).status, 201);
+  await submit();
+  const history = await localRequests(db)("expenses/history?month=2026-11", { member: "mom" });
+  assert.equal(history.status, 200);
+  const recorded = await history.json() as ExpenseHistoryPage;
+  assert.equal(recorded.summary.matchCount, 1);
+  assert.equal(recorded.expenses[0].payment.originalAmount, "24.5");
+});
+
 async function duringBatchWrite(db: D1Database, begin: (delayed: ReturnType<typeof localRequests>) => Promise<Response>, change: () => Promise<Response>) {
   let signalWrite!: () => void;
   let resumeWrite!: () => void;

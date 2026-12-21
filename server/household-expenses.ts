@@ -91,12 +91,14 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
 
   return {
     requireWriter,
-    async record(input: unknown) {
+    async record(input: unknown, submissionId?: string) {
       const actor = await requireWriter();
       const expense = validateExpense(input);
+      if (submissionId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) throw new ExpenseError("request");
       await requireActiveCategory(db, actor.workspaceId, expense.category, "expense");
       await requirePayer(actor.workspaceId, expense.payerId);
-      const expenseId = crypto.randomUUID();
+      // Repeated delivery of the same submission cannot insert another Expense or Payment.
+      const expenseId = submissionId?.toLowerCase() ?? crypto.randomUUID();
       // Check active access in the same batch as the write, including any new Payer.
       const [created] = await db.batch([
         db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, note, created_at)

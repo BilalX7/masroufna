@@ -19,6 +19,7 @@ import { Invitation, type InvitationKind } from "./Invitation.tsx";
 import { Members } from "./Members.tsx";
 import { WorkspaceCategoriesProvider, useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { CategoryLabel } from "./components/CategoryMark.tsx";
+import { ActionFeedbackProvider } from "./components/ActionFeedback.tsx";
 
 const CategoryCatalog = lazy(() => import("./CategoryCatalog.tsx").then(module => ({ default: module.CategoryCatalog })));
 
@@ -353,7 +354,7 @@ export function App() {
   const isOwner = session.role === "owner";
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
   const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" ? screen.type : screen.type === "month" ? "home" : null;
-  return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><div className="signed-in-shell min-h-dvh" data-destination={destination}>
+  return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><ActionFeedbackProvider lang={lang}><div className="signed-in-shell min-h-dvh" data-destination={destination}>
     <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} isOwner={isOwner} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
@@ -393,5 +394,5 @@ export function App() {
         onSaved={entry => showSavedTransaction("expense", entry, destination)} onBack={closeAdd} />}
       {adding === "income" && canManage && <IncomeForm lang={lang} onSaved={entry => showSavedTransaction("income", entry, destination)} onClose={closeAdd} />}
     </div>
-  </div></WorkspaceCategoriesProvider>;
+  </div></ActionFeedbackProvider></WorkspaceCategoriesProvider>;
 }

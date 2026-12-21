@@ -13,10 +13,11 @@ export const failureCode = (error: unknown) => error instanceof ApiError ? error
 export const hostedSessionExpired = "masroufna-session-expired";
 export const workspaceAccessNeedsRefresh = "masroufna-access-refresh";
 
-async function request<T>(path: string, body?: object, method: "POST" | "PATCH" | "DELETE" = "POST", signal?: AbortSignal): Promise<T> {
+async function request<T>(path: string, body?: object, method: "POST" | "PATCH" | "DELETE" = "POST", signal?: AbortSignal, submissionId?: string): Promise<T> {
   const binary = body instanceof Blob;
   const headers = new Headers({ Accept: "application/json", "X-Requested-With": "XMLHttpRequest" });
   if (body !== undefined) headers.set("Content-Type", binary ? body.type : "application/json");
+  if (submissionId) headers.set("Idempotency-Key", submissionId);
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path);
@@ -69,7 +70,7 @@ export const api = {
   recordIncome: (input: IncomeInput) => request<Income>(incomePath, input),
   correctIncome: (id: string, input: IncomeCorrectionInput) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),
   deleteIncome: (id: string, revision: number) => request<{ deleted: true }>(`${incomePath}/${encodeURIComponent(id)}`, { revision }, "DELETE"),
-  record: (expense: ExpenseInput) => request<Expense>("/api/expenses", expense),
+  record: (expense: ExpenseInput, submissionId: string = crypto.randomUUID()) => request<Expense>("/api/expenses", expense, "POST", undefined, submissionId),
   lookup: (id: string) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`),
   correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
   deleteExpense: (id: string, revision: number) => request<{ deleted: true }>(`/api/expenses/${encodeURIComponent(id)}`, { revision }, "DELETE"),

@@ -187,7 +187,7 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       if (request.method === "GET") return json(await domain.reviewMonth(url.searchParams.get("month")));
       if (request.method === "POST") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
-        return json(await domain.record(await jsonBody(request)), 201);
+        return json(await domain.record(await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined), 201);
       }
       return problem("request", 405);
     }
