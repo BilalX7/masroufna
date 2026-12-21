@@ -96,7 +96,7 @@ export function CategoryPicker({ lang, type, value, invalid = false, onChange, h
   }}>
     {!historical && <div className="flex flex-wrap items-center justify-between gap-x-2">
       <label htmlFor={id} className="text-sm font-semibold">{t.category}</label>
-      {onCreate && <Button variant="ghost" className="min-h-11 rounded-full px-2 py-1 text-sm text-primary" aria-haspopup="dialog" disabled={disabled || !data}
+      {onCreate && <Button variant="ghost" className="min-h-11 rounded-full px-2 py-1 text-sm text-primary motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog" disabled={disabled || !data}
         onClick={event => { setOpen(false); onCreate(trigger.current ?? event.currentTarget); }}><Plus size={16} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>}
     </div>}
     <button ref={trigger} type="button" id={id} aria-label={`${t.category} · ${selectedLabel}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
