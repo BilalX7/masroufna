@@ -53,3 +53,4 @@ Ticket numbers follow the issue tracker within each feature.
 ## Shared Action Feedback
 
 - [01 — Record an Expense with shared feedback](shared-action-feedback/01-record-expense-with-shared-feedback.md)
+- [02 — Correct, record and delete Transactions with shared feedback](shared-action-feedback/02-correct-record-and-delete-transactions.md)
