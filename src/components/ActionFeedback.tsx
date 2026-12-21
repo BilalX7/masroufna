@@ -24,7 +24,13 @@ export function ActionFeedbackProvider({ lang, children }: { lang: Language; chi
   }, [success]);
   useLayoutEffect(() => {
     if (!success) { setModal(null); return; }
-    const locateModal = () => setModal([...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1) ?? null);
+    const locateModal = () => {
+      const activeModal = [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1) ?? null;
+      if (activeModal?.getAttribute("role") === "alertdialog") {
+        setSuccess(current => current === success ? null : current);
+        setModal(null);
+      } else setModal(activeModal);
+    };
     locateModal();
     const observer = new MutationObserver(locateModal);
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
