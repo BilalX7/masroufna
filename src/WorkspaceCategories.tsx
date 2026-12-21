@@ -3,6 +3,7 @@ import type { CatalogCategory, CategoryCatalog } from "../shared/categories.ts";
 import { api, failureCode } from "./api.ts";
 
 type CatalogState = {
+  canCreateCategory: boolean;
   data: CategoryCatalog | null;
   error: unknown;
   loading: boolean;
@@ -11,9 +12,9 @@ type CatalogState = {
   categoryDeleted: (id: string) => void;
 };
 
-const WorkspaceCategories = createContext<CatalogState>({ data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {}, categoryDeleted: () => {} });
+const WorkspaceCategories = createContext<CatalogState>({ canCreateCategory: false, data: null, error: null, loading: true, refresh: () => {}, categorySaved: () => {}, categoryDeleted: () => {} });
 
-export function WorkspaceCategoriesProvider({ children, refreshKey }: { children: ReactNode; refreshKey: string }) {
+export function WorkspaceCategoriesProvider({ children, refreshKey, canCreateCategory }: { children: ReactNode; refreshKey: string; canCreateCategory: boolean }) {
   const [data, setData] = useState<CategoryCatalog | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -50,7 +51,7 @@ export function WorkspaceCategoriesProvider({ children, refreshKey }: { children
     refresh();
   }
 
-  return <WorkspaceCategories.Provider value={{ data, error, loading, refresh, categorySaved, categoryDeleted }}>{children}</WorkspaceCategories.Provider>;
+  return <WorkspaceCategories.Provider value={{ canCreateCategory, data, error, loading, refresh, categorySaved, categoryDeleted }}>{children}</WorkspaceCategories.Provider>;
 }
 
 export function useWorkspaceCategories() {

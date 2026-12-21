@@ -14,6 +14,7 @@ import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { assignableCatalogCategories } from "../shared/categories.ts";
+import { useQuickCategoryCreation } from "./useQuickCategoryCreation.tsx";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
@@ -48,6 +49,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     setDraft(previous => ({ ...previous, [key]: value }));
     setError(null);
   };
+  const quickCategory = useQuickCategoryCreation(lang, "expense", id => set("category", id));
   const lbp = draft.currency === "LBP";
   const amount = parseAmount(draft.amount);
   const rate = lbp ? parseExchangeRate(draft.rate) : null;
@@ -57,7 +59,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const payerSelected = payerOptions.some(person => person.id === draft.payerId);
 
   function dismiss() {
-    if (busy) return;
+    if (busy || quickCategory.creating) return;
     dialog.ref.current?.close();
     onBack();
   }
@@ -106,7 +108,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} /></Field>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required /></Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
-  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} retainedId={expense?.category} invalid={error === "category"}
+  const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} retainedId={expense?.category} invalid={error === "category"} disabled={busy} onCreate={quickCategory.open}
     onChange={value => set("category", value)} />;
   const noteField = <Field label={t.optionalNote}>
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}
@@ -156,13 +158,13 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       </div>
     </form>
 
-  if (expense) return <section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
+  if (expense) return <><section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
     <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.editExpense}</h1>
     {form}
     <CorrectionHistory corrections={expense.corrections} recorder={expense.recorder} lang={lang} />
-  </section>;
+  </section>{quickCategory.dialog}</>;
 
-  return <dialog {...dialog} aria-labelledby="expense-title" className="expense-dialog">
+  return <><dialog {...dialog} aria-labelledby="expense-title" className="expense-dialog">
     <div className="expense-dialog-body grid gap-4">
       <div dir="ltr" className="flex items-start justify-between gap-3">
         <h2 id="expense-title" dir="auto" className="text-xl font-semibold">{t.addExpense}</h2>
@@ -172,5 +174,5 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       </div>
       {form}
     </div>
-  </dialog>;
+  </dialog>{quickCategory.dialog}</>;
 }

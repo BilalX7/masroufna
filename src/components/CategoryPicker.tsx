@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Plus } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Language } from "../../shared/expenses.ts";
 import { assignableCatalogCategories, searchCatalogCategories, type CatalogCategory } from "../../shared/categories.ts";
@@ -11,8 +11,8 @@ import { Button, Input } from "./ui.tsx";
 
 type Choice = { id: string; label: string; type: TransactionType | null; category: CatalogCategory | string | null };
 
-export function CategoryPicker({ lang, type, value, invalid = false, onChange, historical = false, retainedId }: {
-  lang: Language; type: TransactionType | "all"; value: string; invalid?: boolean; onChange: (value: string) => void; historical?: boolean; retainedId?: string;
+export function CategoryPicker({ lang, type, value, invalid = false, onChange, historical = false, retainedId, disabled = false, onCreate }: {
+  lang: Language; type: TransactionType | "all"; value: string; invalid?: boolean; onChange: (value: string) => void; historical?: boolean; retainedId?: string; disabled?: boolean; onCreate?: (trigger: HTMLButtonElement) => void;
 }) {
   const t = copy[lang];
   const { data, error, refresh } = useWorkspaceCategories();
@@ -66,6 +66,7 @@ export function CategoryPicker({ lang, type, value, invalid = false, onChange, h
     close();
   }
 
+
   function keys(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       event.preventDefault(); event.stopPropagation(); close();
@@ -93,9 +94,13 @@ export function CategoryPicker({ lang, type, value, invalid = false, onChange, h
   return <div ref={container} className="relative grid min-w-0 gap-1.5" onBlur={event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
-    {!historical && <label htmlFor={id} className="text-sm font-semibold">{t.category}</label>}
+    {!historical && <div className="flex flex-wrap items-center justify-between gap-x-2">
+      <label htmlFor={id} className="text-sm font-semibold">{t.category}</label>
+      {onCreate && <Button variant="ghost" className="min-h-11 rounded-full px-2 py-1 text-sm text-primary" aria-haspopup="dialog" disabled={disabled || !data}
+        onClick={event => { setOpen(false); onCreate(trigger.current ?? event.currentTarget); }}><Plus size={16} strokeWidth={1.8} aria-hidden="true" />{t.addCategory}</Button>}
+    </div>}
     <button ref={trigger} type="button" id={id} aria-label={`${t.category} · ${selectedLabel}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
-      aria-invalid={invalid || undefined} disabled={!data} onClick={() => { if (!open) refresh(); setSearch(""); setHighlighted(0); setOpen(!open); }}
+      aria-invalid={invalid || undefined} disabled={!data || disabled} onClick={() => { if (!open) refresh(); setSearch(""); setHighlighted(0); setOpen(!open); }}
       className={`flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 py-2 text-start text-base aria-invalid:border-destructive ${historical ? "history-filter-control" : "expense-category-trigger"}`}>
       {selected ? <span className="flex min-w-0 items-center gap-2">{selected.category && <CategoryIcon category={selected.category} />}
         <span dir="auto" className="truncate">{selectedLabel}</span></span> :

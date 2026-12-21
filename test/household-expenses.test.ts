@@ -575,6 +575,60 @@ test("Category updates enforce Owner access, immutable identity and atomic name 
   assert.deepEqual((await read("pilot")).find(category => category.id === foreignCategory.id), foreignCategory);
 });
 
+test("new Categories can be selected immediately for record and Correction requests without duplicate retries", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const create = async (type: "expense" | "income", nameEn: string) => {
+    const body = { type, nameEn, nameAr: null, icon: "Wallet", color: "cat-3" };
+    const response = await request("categories", { member: "mom", method: "POST", body });
+    assert.equal(response.status, 201);
+    const category = await response.json() as CatalogCategory;
+    // Retrying a creation whose response was lost cannot produce a second Category.
+    const retry = await request("categories", { member: "mom", method: "POST", body });
+    assert.equal(retry.status, 409);
+    assert.deepEqual(await retry.json(), { error: "category-name-taken" });
+    return category;
+  };
+  const expenseCategory = await create("expense", "Personal projects");
+  const incomeCategory = await create("income", "Personal projects");
+  const expenseInput = { category: expenseCategory.id, payerId: "dad", paidOn: "2026-11-18", currency: "LBP", amount: "900000", rate: "90000", note: "Expense draft", billingFrom: "2026-10", billingThrough: "2026-11" };
+  const incomeInput = { category: incomeCategory.id, currency: "USD", amount: "50.25", receivedOn: "2026-11-18", note: "Income draft" };
+  const expenseResponse = await request("expenses", { member: "mom", method: "POST", body: expenseInput });
+  const incomeResponse = await request("income", { member: "mom", method: "POST", body: incomeInput });
+  assert.equal(expenseResponse.status, 201);
+  assert.equal(incomeResponse.status, 201);
+  const expense = await expenseResponse.json() as Expense;
+  const income = await incomeResponse.json() as Income;
+  const expenseCorrectionCategory = await create("expense", "Corrected projects");
+  const incomeCorrectionCategory = await create("income", "Corrected projects");
+  assert.equal((await request(`expenses/${expense.id}`, { member: "mom", method: "PATCH", body: { ...expenseInput, category: expenseCorrectionCategory.id, revision: 0 } })).status, 200);
+  assert.equal((await request(`income/${income.id}`, { member: "mom", method: "PATCH", body: { ...incomeInput, category: incomeCorrectionCategory.id, revision: 0 } })).status, 200);
+  const expenseDetail = await (await request(`expenses/${expense.id}`, { member: "viewer" })).json() as ExpenseDetails;
+  const incomeDetail = await (await request(`income/${income.id}`, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(expenseDetail.category, expenseCorrectionCategory.id);
+  assert.deepEqual(expenseDetail.payment, expense.payment);
+  assert.deepEqual(expenseDetail.billingMonths, expense.billingMonths);
+  assert.equal(expenseDetail.note, expenseInput.note);
+  assert.deepEqual(expenseDetail.corrections[0].previousValues, { category: expenseCategory.id });
+  assert.equal(incomeDetail.category, incomeCorrectionCategory.id);
+  assert.equal(incomeDetail.originalAmount, income.originalAmount);
+  assert.equal(incomeDetail.currency, income.currency);
+  assert.equal(incomeDetail.receivedOn, income.receivedOn);
+  assert.equal(incomeDetail.note, incomeInput.note);
+  assert.deepEqual(incomeDetail.corrections[0].previousValues, { category: incomeCategory.id });
+  const summary = await (await request("transactions?month=2026-11", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(summary.summary.netCashFlow, "40.25");
+  // Simulate a role change after an Owner opened a creation form, through the test fixture.
+  await db.prepare("UPDATE household_members SET workspace_role = 'editor' WHERE id = 'mom'").run();
+  const blocked = await request("categories", { member: "mom", method: "POST", body: { type: "expense", nameEn: "Disallowed", icon: "Shapes", color: "cat-1" } });
+  assert.equal(blocked.status, 403);
+  const catalog = await (await request("categories", { member: "dad" })).json() as CategoryCatalog;
+  assert.equal(catalog.categories.filter(category => category.nameEn === "Personal projects").length, 2);
+  assert.equal(catalog.categories.some(category => category.nameEn === "Disallowed"), false);
+  assert.equal((await request("expenses", { member: "dad", method: "POST", body: { ...expenseInput, category: expenseCorrectionCategory.id } })).status, 201);
+  assert.equal((await request("income", { member: "dad", method: "POST", body: { ...incomeInput, category: incomeCorrectionCategory.id } })).status, 201);
+});
+
 test("Category creation validates effective names atomically and isolates each Workspace", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);

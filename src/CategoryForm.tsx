@@ -8,6 +8,7 @@ import { catalogIcons, CategoryGlyph } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, errorMessage } from "./copy.ts";
+import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 
 const iconLabels: Record<CategoryIconName, Record<Language, string>> = {
   Baby: { en: "Baby", ar: "طفل" }, BookOpen: { en: "Book", ar: "كتاب" }, BriefcaseBusiness: { en: "Briefcase", ar: "حقيبة عمل" }, Building2: { en: "Building", ar: "مبنى" },
@@ -26,6 +27,7 @@ const colorLabels: Record<Language, string[]> = {
 
 export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang: Language; type: TransactionType; category?: CatalogCategory; onClose: () => void; onSaved: (category: CatalogCategory) => void }) {
   const t = copy[lang];
+  const { refresh } = useWorkspaceCategories();
   const [nameEn, setNameEn] = useState(category?.nameEn ?? "");
   const [nameAr, setNameAr] = useState(category?.nameAr ?? "");
   const [icon, setIcon] = useState<CategoryIconName>(category?.icon ?? "Shapes");
@@ -45,12 +47,18 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
       onSaved(await (category ? api.updateCategory(category.id, presentation) : api.createCategory({ type, ...presentation })));
     } catch (failure) {
       setError(failureCode(failure));
+      refresh();
     } finally {
       setBusy(false);
     }
   }
 
-  return <dialog {...dialog} className="expense-dialog" aria-labelledby="category-form-title">
+  return <dialog {...dialog} className="expense-dialog" aria-labelledby="category-form-title" onKeyDown={event => {
+    if (event.key !== "Escape") return;
+    // Dismiss this dialog without triggering close requests on the underlying Transaction.
+    event.preventDefault();
+    if (!busy) onClose();
+  }}>
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-start justify-between gap-3">
         <div><h2 id="category-form-title" className="text-xl font-semibold">{category ? t.editCategory : t.addCategory}</h2><p className="text-sm text-muted-foreground">{type === "expense" ? t.expenses : t.income}</p></div>
@@ -85,7 +93,7 @@ export function CategoryForm({ lang, type, category, onClose, onSaved }: { lang:
           <CategoryGlyph icon={catalogIcons[icon]} color={`var(--${color})`} size="md" />
           <span dir="auto" className="min-w-0 font-medium [overflow-wrap:anywhere]">{(lang === "ar" ? nameAr.trim() || nameEn.trim() : nameEn.trim() || nameAr.trim()) || t.category}</span>
         </div>
-        {error != null && <p role="alert" className="rounded-xl bg-coral-soft p-3 text-sm text-destructive">{errorMessage(error, lang)}</p>}
+        {error != null && <p role="alert" className="rounded-xl bg-coral-soft p-3 text-sm text-destructive">{error === "forbidden" ? t.categoryOwnerOnly : errorMessage(error, lang)}</p>}
         <div className="flex flex-wrap gap-2"><Button variant="ghost" onClick={onClose} disabled={busy}>{t.cancel}</Button><Button type="submit" className="flex-1 rounded-full" disabled={busy}>{busy ? t.saving : t.saveCategory}</Button></div>
       </form>
     </div>

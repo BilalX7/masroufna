@@ -13,6 +13,7 @@ import { Button, Input, Textarea } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { useQuickCategoryCreation } from "./useQuickCategoryCreation.tsx";
 
 export function IncomeForm({ lang, correction, onClose, onSaved }: {
   lang: Language; onClose: () => void; onSaved: (entry: Income) => void;
@@ -36,7 +37,8 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const confirmedRate = currency === "LBP" ? parseExchangeRate(rate) : null;
   const stale = correction && (error === "conflict" || error === "not-found");
   const close = stale ? correction.onRefresh : onClose;
-  const dialog = useModalDialog(() => { if (!busy) close(); });
+  const dialog = useModalDialog(() => { if (!busy && !quickCategory.creating) close(); });
+  const quickCategory = useQuickCategoryCreation(lang, "income", id => { setCategory(id); setError(null); });
 
   useEffect(() => {
     activeForm.current = true;
@@ -94,7 +96,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
     setError(null);
   }
 
-  return <dialog {...dialog} className="expense-dialog" aria-labelledby="income-form-title">
+  return <><dialog {...dialog} className="expense-dialog" aria-labelledby="income-form-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 id="income-form-title" className="text-xl font-semibold">{entry ? t.correctIncome : t.addIncome}</h2>
@@ -126,7 +128,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
                 aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />
             </label>
           </div>
-          <CategoryPicker lang={lang} type="income" value={category} retainedId={entry?.category} invalid={error === "income-category"}
+          <CategoryPicker lang={lang} type="income" value={category} retainedId={entry?.category} invalid={error === "income-category"} disabled={busy || Boolean(stale)} onCreate={quickCategory.open}
             onChange={value => { setCategory(value); setError(null); }} />
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.optionalNote}
@@ -147,5 +149,5 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
         </div>
       </form>
     </div>
-  </dialog>;
+  </dialog>{quickCategory.dialog}</>;
 }
