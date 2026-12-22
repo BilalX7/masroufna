@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Home, Plus, Settings, Users, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Home, Plus, Settings, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
 import { copy } from "../copy.ts";
@@ -6,7 +6,7 @@ import { Button } from "./ui.tsx";
 
 export const transactionTabs = ["transactions", "history", "income"] as const;
 export type TransactionTab = typeof transactionTabs[number];
-export type Destination = "month" | TransactionTab | "members" | "settings";
+export type Destination = "month" | TransactionTab | "members" | "settings" | "wallets";
 export type AddTarget = TransactionType | "choose";
 
 export function isTransactionTab(destination: Destination): destination is TransactionTab {
@@ -51,6 +51,7 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
     <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
     {isOwner && transactions}
     {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] motion-safe:transition-transform motion-safe:active:scale-95 lg:hidden"
+    <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => onNavigate("wallets")} />
       aria-label={addLabel} aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
       <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}

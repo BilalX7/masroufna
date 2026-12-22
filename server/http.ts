@@ -1,4 +1,6 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
+import { createWallet, listWallets, readWallet } from "./workspace-wallets.ts";
+import { walletsPath } from "../shared/wallets.ts";
 import { dateToday } from "../shared/calendar.ts";
 import { incomePath } from "../shared/income.ts";
 import { workspaceIncome } from "./workspace-income.ts";
@@ -152,6 +154,30 @@ export async function transactionsResponse(request: Request, url: URL, db: D1Dat
       ...historyFilters(params),
       type: params.get("type") ?? undefined,
     }));
+  } catch (error) {
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
+}
+
+export function isWalletsPath(path: string) {
+  return path === walletsPath || path.startsWith(`${walletsPath}/`);
+}
+
+export async function walletsResponse(request: Request, db: D1Database, identity: string | null) {
+  const url = new URL(request.url);
+  try {
+    if (url.pathname === walletsPath) {
+      if (request.method === "GET") return json(await listWallets(db, identity));
+      if (request.method === "POST") {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await createWallet(db, identity, await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
+      }
+    } else if (request.method === "GET") {
+      const id = url.pathname.slice(walletsPath.length + 1);
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return problem("wallet-not-found", 404);
+      return json(await readWallet(db, identity, id));
+    }
+    return problem("request", 405);
   } catch (error) {
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }

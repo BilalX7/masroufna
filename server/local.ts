@@ -5,7 +5,7 @@ import { transactionsPath } from "../shared/transactions.ts";
 import { workspaceExchangeRatePath } from "../shared/workspace-exchange-rate.ts";
 import { isCategoriesPath } from "../shared/categories.ts";
 import { householdExpenses } from "./household-expenses.ts";
-import { categoriesResponse, expenseResponse, type Env, incomeResponse, isIncomePath, isWorkspaceMembersPath, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, transactionsResponse, workspaceMembersResponse, workspaceExchangeRateResponse, workspaceSession } from "./http.ts";
+import { categoriesResponse, expenseResponse, type Env, incomeResponse, isIncomePath, isWorkspaceMembersPath, json, jsonBody, pilotInvitationResponse, problem, sameOrigin, transactionsResponse, workspaceMembersResponse, workspaceExchangeRateResponse, workspaceSession, isWalletsPath, walletsResponse } from "./http.ts";
 import { RequestError } from "./request-error.ts";
 import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity } from "./workspace-memberships.ts";
 
@@ -69,6 +69,7 @@ export default {
       }
       if (isIncomePath(url.pathname)) return incomeResponse(request, url, env.DB, identity);
       if (url.pathname === transactionsPath) return transactionsResponse(request, url, env.DB, identity);
+      if (isWalletsPath(url.pathname)) return walletsResponse(request, env.DB, identity);
       if (url.pathname === workspaceExchangeRatePath) return workspaceExchangeRateResponse(request, env.DB, identity);
       if (isCategoriesPath(url.pathname)) return categoriesResponse(request, env.DB, identity);
       return expenseResponse(request, householdExpenses(env.DB, identity), env);

@@ -6,6 +6,8 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
+import { walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
+import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
 export class ApiError extends Error {
@@ -23,7 +25,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (submissionId) headers.set("Idempotency-Key", submissionId);
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
-    path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath;
+    path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath || path === walletsPath || path.startsWith(`${walletsPath}/`);
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
     (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
   if (response.status === 401) {
@@ -91,6 +93,13 @@ async function reviewInvitation(path: string, token: string, signal: AbortSignal
   throw new ApiError("unavailable");
 }
 
+function isWallet(wallet: Wallet): boolean {
+  if (!wallet || typeof wallet.id !== "string" || !isCalendarDate(wallet.openingDate)
+    || typeof wallet.archived !== "boolean" || typeof wallet.balance !== "string" || !/^-?\d+(?:\.\d{1,2})?$/.test(wallet.balance)) return false;
+  const { name, currency, type, openingBalance, isDefault } = wallet;
+  return "wallet" in validateWalletInput({ name, currency, type, openingBalance, isDefault });
+}
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
@@ -104,6 +113,25 @@ export const api = {
     if (!Array.isArray(roster?.members) || !roster.members.every(isWorkspaceMember)
       || !Array.isArray(roster.invitations) || !roster.invitations.every(isPendingInvitation)) throw new ApiError("unavailable");
     return roster;
+  },
+  wallets: async (signal?: AbortSignal) => {
+    const overview = await request<WalletOverview>(walletsPath, undefined, undefined, signal);
+    if (!overview || typeof overview.trackingActive !== "boolean" || !Array.isArray(overview.wallets) || !overview.wallets.every(isWallet)
+      || typeof overview.rate !== "string" || parseExchangeRate(overview.rate) !== overview.rate
+      || typeof overview.originalTotals?.USD !== "string" || typeof overview.originalTotals?.LBP !== "string"
+      || typeof overview.estimatedValue !== "string") throw new ApiError("unavailable");
+    return overview;
+  },
+  wallet: async (id: string, signal?: AbortSignal) => {
+    const wallet = await request<Wallet>(`${walletsPath}/${encodeURIComponent(id)}`, undefined, undefined, signal);
+    if (!isWallet(wallet) || wallet.id !== id) throw new ApiError("unavailable");
+    return wallet;
+  },
+  createWallet: async (input: WalletInput, submissionId: string) => {
+    const wallet = await request<Wallet>(walletsPath, input, "POST", undefined, submissionId);
+    if (!isWallet(wallet) || wallet.name !== input.name || wallet.currency !== input.currency || wallet.type !== input.type ||
+      wallet.openingBalance !== input.openingBalance || wallet.isDefault !== input.isDefault) throw new ApiError("unavailable");
+    return wallet;
   },
   workspaceExchangeRate: async (signal: AbortSignal) => {
     const setting = await request<WorkspaceExchangeRate>(workspaceExchangeRatePath, undefined, undefined, signal);

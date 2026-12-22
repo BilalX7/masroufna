@@ -3026,3 +3026,70 @@ test("Workspace Exchange Rate migration and changes preserve confirmed transacti
   assert.deepEqual((after[5] as ExpenseHistoryPage).summary, (before[5] as ExpenseHistoryPage).summary);
   assert.deepEqual((after[5] as ExpenseHistoryPage).expenses, (before[5] as ExpenseHistoryPage).expenses);
 });
+
+test("Wallet setup migration keeps tracking inactive and existing reporting intact", async t => {
+  const migration = "db/migrations/0020-wallets.sql";
+  const db = await testHousehold(t, { migrateBefore: migration });
+  const request = localRequests(db);
+  const response = await request("expenses", { member: "mom", method: "POST", body: { amount: "20", currency: "USD", category: "groceries", payerId: "mom", paidOn: "2026-11-23" } });
+  assert.equal(response.status, 201);
+  const before = await readWorkspaceViews(request, ["expenses?month=2026-11", "transactions?month=2026-11"]);
+  await applySqlFile(db, migration);
+  const overview = await request("wallets", { member: "mom" });
+  assert.equal(overview.status, 200);
+  assert.deepEqual(await overview.json(), { trackingActive: false, wallets: [], rate: "90000", originalTotals: { USD: "0.00", LBP: "0" }, estimatedValue: "0.00" });
+  const create = await request("wallets", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true } });
+  assert.equal(create.status, 409);
+  assert.deepEqual(await readWorkspaceViews(request, ["expenses?month=2026-11", "transactions?month=2026-11"]), before);
+  const income = await request("income", { member: "dad", method: "POST", body: { amount: "5", currency: "USD", category: "income-salary", receivedOn: "2026-11-23" } });
+  assert.equal(income.status, 201);
+});
+
+test("Wallet creation enforces active Owner, names, default constraints, isolation, replay and exact opening totals", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  await db.prepare("UPDATE workspaces SET wallet_tracking_active = 1 WHERE id = 'demo-household'").run();
+  const create = (body: unknown, member = "mom", submissionId = crypto.randomUUID()) => request("wallets", { member, method: "POST", body, submissionId });
+  const cash = { name: " Cash USD ", currency: "USD", type: "cash", openingBalance: "100", isDefault: true };
+  assert.equal((await create(cash, "dad")).status, 403);
+  assert.equal((await create(cash, "viewer")).status, 403);
+  const key = crypto.randomUUID();
+  const [first, replay] = await Promise.all([create(cash, "mom", key), create(cash, "mom", key)]);
+  assert.equal(first.status, 201);
+  assert.equal(replay.status, 201);
+  const saved = await first.json() as { id: string; name: string; openingDate: string };
+  assert.deepEqual(await replay.json(), saved);
+  assert.equal(saved.name, "Cash USD");
+  assert.equal(saved.openingDate, new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Beirut"}).format(new Date()));
+  assert.equal((await create({ ...cash, name: "different" }, "mom", key)).status, 409);
+  assert.equal((await create({ ...cash, name: "cash usd", isDefault: false })).status, 409);
+  assert.deepEqual(await (await create({ ...cash, name: "Checking" })).json(), { error: "wallet-default-taken" });
+  for (const invalid of [{ name: " " }, { currency: "EUR" }, { type: "crypto" }, { openingBalance: "-1" }, { openingBalance: "1.001" }, { isDefault: "true" }, { workspaceId: "another" }]) {
+    assert.equal((await create({ ...cash, name: "Invalid", isDefault: false, ...invalid })).status, 400);
+  }
+  assert.equal((await create({ ...cash, name: "Savings", type: "bank", openingBalance: "0", isDefault: false })).status, 201);
+  for (const name of ["LBP cash", "LBP bank"]) {
+    assert.equal((await create({ name, currency: "LBP", type: "bank", openingBalance: "225", isDefault: name === "LBP cash" })).status, 201);
+  }
+  const overview = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal(overview.wallets.length, 4);
+  assert.deepEqual(overview.originalTotals, { USD: "100.00", LBP: "450" });
+  assert.equal(overview.estimatedValue, "100.01");
+  assert.deepEqual(await (await request(`wallets/${saved.id}`, { member: "dad" })).json(), saved);
+  assert.equal((await request("workspace-exchange-rate", { member: "mom", method: "PATCH", body: { rate: "100000" } })).status, 200);
+  const changed = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal(changed.estimatedValue, "100.00");
+  assert.deepEqual(changed.originalTotals, overview.originalTotals);
+  assert.deepEqual((await (await request("transactions?month=2026-11", { member: "viewer" })).json() as TransactionHistoryPage).summary.netCashFlow, "0.00");
+  const token = "75".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  const other = await (await request("wallets", { member: "pilot-other" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal(other.trackingActive, false);
+  assert.deepEqual(other.wallets, []);
+  assert.equal((await request(`wallets/${saved.id}`, { member: "pilot-other" })).status, 404);
+  await db.prepare("UPDATE wallets SET archived = 1, is_default = 0 WHERE id = ?").bind(saved.id).run();
+  assert.deepEqual(await (await create({ ...cash, name: "Cash USD" })).json(), { error: "wallet-name-taken" });
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'mom'").run();
+  assert.equal((await create({ ...cash, name: "Inactive" })).status, 403);
+});

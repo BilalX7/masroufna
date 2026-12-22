@@ -22,6 +22,7 @@ import { WorkspaceCategoriesProvider, useWorkspaceCategories } from "./Workspace
 import { CategoryLabel } from "./components/CategoryMark.tsx";
 import { ActionFeedbackProvider } from "./components/ActionFeedback.tsx";
 
+const WalletsScreen = lazy(() => import("./WalletsScreen.tsx").then(module => ({ default: module.WalletsScreen })));
 const CategoryCatalog = lazy(() => import("./CategoryCatalog.tsx").then(module => ({ default: module.CategoryCatalog })));
 
 function CatalogLoadError({ lang }: { lang: Language }) {
@@ -358,7 +359,7 @@ export function App() {
   const isOwner = session.role === "owner";
   const membershipScope = `${session.workspaceId}:${session.parent.id}`;
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
-  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" ? screen.type : screen.type === "month" ? "home" : null;
+  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" || screen.type === "wallets" ? screen.type : screen.type === "month" ? "home" : null;
   return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><div className="signed-in-shell min-h-dvh" data-destination={destination}><ActionFeedbackProvider lang={lang}
     initialSuccess={acceptedInvitation ? { title: acceptedInvitation === "pilot" ? t.pilotAccepted : t.workspaceInvitationAccepted, detail: <><bdi>{parentName(session.parent, lang)}</bdi> · {t.workspaceRoles[session.role]}</> } : undefined}>
     <WorkspaceInvitationProvider scope={membershipScope} lang={lang}>
@@ -384,6 +385,7 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
+        {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} /></Suspense>}
         {screen.type === "settings" && <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
           <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
           <WorkspaceExchangeRateSettings key={membershipScope} lang={lang} isOwner={isOwner} />

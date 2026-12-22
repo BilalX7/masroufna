@@ -101,15 +101,15 @@ button, input, select { font: inherit; }
   inset-block-end: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: end;
   gap: .25rem;
   padding: .5rem .75rem max(.5rem, env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--navigation-border);
   background: var(--navigation-surface);
 }
-.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.35fr) minmax(0, 1fr); }
-.app-navigation[data-owner="true"] { grid-template-columns: minmax(0, .8fr) minmax(0, 1.35fr) auto minmax(0, .85fr) minmax(0, .85fr); gap: .125rem; padding-inline: .35rem; }
+.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, .9fr) auto minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
+.app-navigation[data-owner="true"] { grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr) auto minmax(0, .9fr) minmax(0, .9fr) minmax(0, .9fr); gap: .125rem; padding-inline: .35rem; }
 .app-navigation-item {
   display: flex;
   flex-direction: column;
@@ -131,9 +131,9 @@ button, input, select { font: inherit; }
 .app-navigation-add { background-color: var(--navigation-primary); }
 .app-navigation-add:hover { background-color: color-mix(in oklab, var(--navigation-primary) 90%, black); }
 .app-surface { padding-block-end: calc(5.5rem + env(safe-area-inset-bottom)); }
-.signed-in-shell:is([data-destination="month"], [data-destination="history"], [data-destination="members"], [data-destination="income"], [data-destination="transactions"], [data-destination="settings"]) { background: var(--shell-background); }
-.signed-in-shell:is([data-destination="month"], [data-destination="history"], [data-destination="members"], [data-destination="income"], [data-destination="transactions"], [data-destination="settings"]) .app-header { background: var(--shell-background); border-color: var(--navigation-border); }
-:is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .expense-dialog, .invitation) {
+.signed-in-shell:is([data-destination="month"], [data-destination="history"], [data-destination="members"], [data-destination="income"], [data-destination="transactions"], [data-destination="settings"], [data-destination="wallets"]) { background: var(--shell-background); }
+.signed-in-shell:is([data-destination="month"], [data-destination="history"], [data-destination="members"], [data-destination="income"], [data-destination="transactions"], [data-destination="settings"], [data-destination="wallets"]) .app-header { background: var(--shell-background); border-color: var(--navigation-border); }
+:is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .wallets-page, .expense-dialog, .invitation) {
   --background: var(--shell-background);
   --foreground: oklch(0.27 0.02 250);
   --card: oklch(0.995 0.004 80);
@@ -143,10 +143,10 @@ button, input, select { font: inherit; }
   color: var(--foreground);
   font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif;
 }
-:root[lang="ar"] :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
-:is(.history-page, .expense-dialog) .numerals, :is(.home-page, .income-page, .transactions-page, .members-page, .settings-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
-:is(.home-page, .members-page, .settings-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: -0.015em; }
-:root[lang="ar"] :is(.home-page, .members-page, .settings-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: 0; }
+:root[lang="ar"] :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .wallets-page, .expense-dialog, .invitation) { font-family: "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif; }
+:is(.history-page, .expense-dialog) .numerals, :is(.home-page, .income-page, .transactions-page, .members-page, .settings-page, .wallets-page, .expense-dialog) .money { font-family: "Inter", "IBM Plex Sans Arabic", system-ui, sans-serif; }
+:is(.home-page, .members-page, .settings-page, .wallets-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: -0.015em; }
+:root[lang="ar"] :is(.home-page, .members-page, .settings-page, .wallets-page, .invitation-page, .transactions-page) :is(h1, h2) { letter-spacing: 0; }
 :is(.history-page, .income-page, .transactions-page) {
   --history-paid: oklch(0.42 0.07 150);
   --history-paid-surface: oklch(0.94 0.03 150);
@@ -168,9 +168,9 @@ button, input, select { font: inherit; }
 }
 .history-table :is(th, td) { padding-inline: .75rem; text-align: start; vertical-align: middle; }
 :is(.history-empty-icon, .invitation-icon) { background: var(--navigation-selected); color: var(--navigation-primary); box-shadow: 0 2px 20px color-mix(in oklab, var(--brand-gold) 26%, transparent); }
-.home-page, .members-page, .settings-page, .income-page, .transactions-page, .invitation { --primary: var(--navigation-primary); }
+.home-page, .members-page, .settings-page, .wallets-page, .income-page, .transactions-page, .invitation { --primary: var(--navigation-primary); }
 .income-page, .transactions-page { --primary-soft: var(--navigation-selected); }
-:is(.members-page, .settings-page) { --input: var(--navigation-border); }
+:is(.members-page, .settings-page, .wallets-page) { --input: var(--navigation-border); }
 .members-role { background: var(--muted); color: var(--muted-foreground); }
 .members-role[data-role="owner"] { background: var(--navigation-selected); color: var(--navigation-primary); }
 .history-error { background: var(--history-error-surface); color: var(--destructive); }
@@ -186,9 +186,9 @@ button, input, select { font: inherit; }
 .history-entry[data-voided="true"] :is(.history-label, .history-amount) { text-decoration: line-through; }
 
 @media (prefers-reduced-motion: no-preference) {
-  :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .invitation-page) { animation: page-appear 300ms ease-out; }
-  :is(.members-page, .settings-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
-  :is(.members-page, .settings-page, .invitation) [data-slot="button"]:active { scale: .95; }
+  :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .wallets-page, .invitation-page) { animation: page-appear 300ms ease-out; }
+  :is(.members-page, .settings-page, .wallets-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
+  :is(.members-page, .settings-page, .wallets-page, .invitation) [data-slot="button"]:active { scale: .95; }
 }
 @keyframes page-appear {
   from { opacity: 0; translate: 0 .6rem; }
