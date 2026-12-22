@@ -98,7 +98,7 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
       const { token, ...invitation } = await api.createWorkspaceInvitation(email, role);
       setCreated({ id: invitation.id, token });
       setCopyStatus(null);
-      setData(current => current && { ...current, invitations: [invitation, ...current.invitations] });
+      setData(current => current && { ...current, invitations: [invitation, ...current.invitations.filter(existing => existing.id !== invitation.id)] });
       setEmail("");
     } catch (failure) {
       setCreateError(failureCode(failure));
