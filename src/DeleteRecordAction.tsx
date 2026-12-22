@@ -1,7 +1,9 @@
 import { AlertCircle, AlertTriangle, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Language } from "../shared/expenses.ts";
-import { failureCode } from "./api.ts";
+import { balanceWarning, failureCode } from "./api.ts";
+import type { ProjectedWalletBalance } from "../shared/wallets.ts";
+import { WalletBalanceReview } from "./WalletBalanceReview.tsx";
 import { Button } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
 import { cn } from "./lib/utils.ts";
@@ -13,7 +15,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
   lang: Language; iconOnly?: boolean; disabled?: boolean; triggerLabel?: string;
   labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string; forbidden?: string };
   summary: ReactNode; note: string | null;
-  onConfirm: () => Promise<unknown>; onDeleted: () => void; onRefresh: () => void;
+  onConfirm: (confirmedBalances?: ProjectedWalletBalance[]) => Promise<unknown>; onDeleted: () => void; onRefresh: () => void;
   feedback?: { successTitle: string; revision: number; lookup: () => Promise<{ revision: number }> };
 }) {
   const t = copy[lang];
@@ -29,7 +31,8 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
   const [error, setError] = useState<unknown>(null);
   const [uncertain, setUncertain] = useState(false);
   const [reviewError, setReviewError] = useState<unknown>(null);
-  const [reviewed, setReviewed] = useState<{ summary: ReactNode; note: string | null; confirm: () => Promise<unknown>; feedback: typeof feedback } | null>(null);
+  const [warning, setWarning] = useState<ProjectedWalletBalance[] | null>(null);
+  const [reviewed, setReviewed] = useState<{ summary: ReactNode; note: string | null; confirm: typeof onConfirm; feedback: typeof feedback } | null>(null);
   const stale = error === "conflict" || error === "not-found" || error === "review-missing";
   const sharedFeedback = Boolean(feedback);
   useEffect(() => {
@@ -41,6 +44,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
 
   function open() {
     setError(null);
+    setWarning(null);
     setUncertain(false);
     setReviewError(null);
     setReviewed({ summary, note, confirm: onConfirm, feedback });
@@ -50,18 +54,30 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await perform();
+  }
+
+  async function perform(confirmedBalances?: ProjectedWalletBalance[]) {
     if (submitting.current || stale || disabled || !reviewed || (feedback && error !== null)) return;
     submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      await reviewed.confirm();
+      const result = await reviewed.confirm(confirmedBalances);
       if (!active.current) return;
+      setWarning(null);
       dialog.current?.close();
-      if (reviewed.feedback) showSuccess({ title: reviewed.feedback.successTitle, detail: reviewed.summary });
+      if (reviewed.feedback) {
+        const restored = result && typeof result === "object" && "restoredWallets" in result && Array.isArray(result.restoredWallets) ? result.restoredWallets : [];
+        showSuccess({ title: reviewed.feedback.successTitle, detail: <>{reviewed.summary}
+          {restored.length > 0 && <p>{t.walletRestored} · <bdi>{restored.join(", ")}</bdi></p>}</> });
+      }
       onDeleted();
     } catch (failure) {
       if (active.current) {
+        const balances = balanceWarning(failure);
+        if (balances) { setWarning(balances); return; }
+        setWarning(null);
         const code = failureCode(failure);
         setError(code);
         setUncertain(!["conflict", "not-found", "forbidden", "sign-in", "request"].includes(String(code)));
@@ -141,5 +157,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
         </div>
       </form>
     </dialog>
+    {warning && <WalletBalanceReview lang={lang} balances={warning} busy={busy}
+      onCancel={() => setWarning(null)} onConfirm={() => void perform(warning)} />}
   </>;
 }

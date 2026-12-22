@@ -3,19 +3,17 @@ import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, type
 import { RequestError } from "./request-error.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
+import { walletProjection, walletFromRow, type WalletRow } from "./wallet-balances.ts";
+import { asIncome, incomeDetails, type IncomeRow } from "./transaction-sources.ts";
 
 const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
 const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived";
-type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived"> & { isDefault: number; archived: number };
-
-function walletFromRow(row: WalletRow): Wallet {
-  return { ...row, balance: row.openingBalance, isDefault: row.isDefault === 1, archived: row.archived === 1 };
-}
+type CreatedWalletRow = Omit<WalletRow, "applicableIncome">;
+const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]" });
 
 export async function listWallets(db: D1Database, identity: string | null): Promise<WalletOverview> {
   const member = await requireActiveMembership(db, identity);
-  const { results } = await db.prepare(`SELECT w.id, w.name, w.currency, w.type, w.opening_balance AS openingBalance, w.opening_date AS openingDate,
-    w.is_default AS isDefault, w.archived, ws.wallet_tracking_active AS trackingActive, ws.exchange_rate AS rate
+  const { results } = await db.prepare(`SELECT ${walletProjection}, ws.wallet_tracking_active AS trackingActive, ws.exchange_rate AS rate
     FROM workspaces ws LEFT JOIN wallets w ON w.workspace_id = ws.id AND w.archived = 0
     WHERE ws.id = ? AND EXISTS (${activeWorkspaceMember}) ORDER BY w.name_key, w.id`)
     .bind(member.workspaceId, member.workspaceId, member.id).all<WalletRow & { trackingActive: number; rate: string }>();
@@ -27,10 +25,16 @@ export async function listWallets(db: D1Database, identity: string | null): Prom
 
 export async function readWallet(db: D1Database, identity: string | null, id: string): Promise<Wallet> {
   const member = await requireActiveMembership(db, identity);
-  const row = await db.prepare(`SELECT ${projection} FROM wallets WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
-    .bind(member.workspaceId, id, member.workspaceId, member.id).first<WalletRow>();
+  const [walletResult, entries] = await db.batch([
+    db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
+      .bind(member.workspaceId, id, member.workspaceId, member.id),
+    db.prepare(`${incomeDetails} WHERE i.household_id = ? AND i.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
+      ORDER BY i.received_on DESC, i.created_at DESC, i.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
+  ]);
+  const row = walletResult.results[0] as WalletRow | undefined;
   if (!row) throw new RequestError("wallet-not-found", 404);
-  return walletFromRow(row);
+  const income = (entries.results as IncomeRow[]).map(asIncome);
+  return { ...walletFromRow(row), ...(income.length && { income }) };
 }
 
 
@@ -46,11 +50,11 @@ export async function createWallet(db: D1Database, identity: string | null, inpu
       AND EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND wallet_tracking_active = 1)
     ON CONFLICT DO NOTHING RETURNING ${projection}`)
     .bind(id, owner.workspaceId, wallet.name, walletNameKey(wallet.name), wallet.currency, wallet.type, wallet.openingBalance, dateToday(), Number(wallet.isDefault),
-      owner.workspaceId, owner.id, owner.workspaceId).first<WalletRow>();
-  if (row) return walletFromRow(row);
+      owner.workspaceId, owner.id, owner.workspaceId).first<CreatedWalletRow>();
+  if (row) return createdWallet(row);
   const current = await requireWorkspaceOwner(db, identity);
   assertSameMembership(owner, current);
-  const existing = await db.prepare(`SELECT ${projection} FROM wallets WHERE workspace_id = ? AND id = ? AND ${ownerStillActive}`)
+  const existing = await db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND ${ownerStillActive}`)
     .bind(owner.workspaceId, id, owner.workspaceId, owner.id).first<WalletRow>();
   if (existing) {
     const saved = walletFromRow(existing);

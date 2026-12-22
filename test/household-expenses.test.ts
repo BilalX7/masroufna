@@ -29,6 +29,23 @@ async function applySqlFile(db: D1Database, path: string) {
   await db.batch(sql.split(";").map(statement => statement.trim()).filter(Boolean).map(statement => db.prepare(statement)));
 }
 
+async function applyMigrationsFrom(db: D1Database, first: string) {
+  const migrations = (await readdir(new URL("../db/migrations/", import.meta.url))).filter(file => file.endsWith(".sql")).sort();
+  for (const path of migrations.map(file => `db/migrations/${file}`).filter(path => path >= first)) await applySqlFile(db, path);
+}
+
+// Compare source values across schema upgrades before running the current Worker against the fully migrated database.
+async function financialSourceSnapshot(db: D1Database) {
+  return Promise.all([
+    "SELECT id, household_id, category, recorder_id, billing_from, billing_through, created_at, revision, note FROM expenses ORDER BY id",
+    "SELECT * FROM payments ORDER BY id",
+    "SELECT * FROM expense_corrections ORDER BY id",
+    "SELECT * FROM expense_voids ORDER BY expense_id",
+    "SELECT id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, revision, category FROM income ORDER BY id",
+    "SELECT * FROM income_corrections ORDER BY id",
+  ].map(async sql => (await db.prepare(sql).all()).results));
+}
+
 async function testHousehold(t: TestContext, { legacy = false, migrateBefore }: { legacy?: boolean; migrateBefore?: string } = {}) {
   const worker = new Miniflare(convertV4MiniflareOptions({
     modules: true,
@@ -199,7 +216,8 @@ test("repeated delivery of one Expense submission creates only one live Expense"
   assert.equal((await afterDeletion.json() as ExpenseHistoryPage).summary.matchCount, 0);
 });
 
-async function duringBatchWrite(db: D1Database, begin: (delayed: ReturnType<typeof localRequests>) => Promise<Response>, change: () => Promise<Response>) {
+async function duringBatchWrite(db: D1Database, begin: (delayed: ReturnType<typeof localRequests>) => Promise<Response>, change: () => Promise<Response>,
+  { readBatches = 0, changeStatus = 200 } = {}) {
   let signalWrite!: () => void;
   let resumeWrite!: () => void;
   const atWrite = new Promise<void>(resolve => { signalWrite = resolve; });
@@ -207,6 +225,7 @@ async function duringBatchWrite(db: D1Database, begin: (delayed: ReturnType<type
   const delayedDb = new Proxy(db, {
     get(target, key) {
       if (key === "batch") return async (statements: D1PreparedStatement[]) => {
+        if (readBatches > 0) { readBatches--; return target.batch(statements); }
         signalWrite();
         await paused;
         return target.batch(statements);
@@ -218,7 +237,7 @@ async function duringBatchWrite(db: D1Database, begin: (delayed: ReturnType<type
   const response = begin(localRequests(delayedDb));
   await Promise.race([atWrite, response.then(() => assert.fail("Request ended before its batch write"))]);
   try {
-    assert.equal((await change()).status, 200);
+    assert.equal((await change()).status, changeStatus);
   } finally {
     resumeWrite();
   }
@@ -498,13 +517,13 @@ test("archive reaching D1 first blocks new assignments but allows a retained Cat
   const newExpense = await duringBatchWrite(db, delayed => delayed("expenses", { member: "dad", method: "POST", body: { ...expense, category: "fuel" } }), () => archive("fuel"));
   assert.equal(newExpense.status, 400);
   for (const [path, input, other, code] of [[expensePath, expense, "health", "category"], [incomePath, income, "income-freelance", "income-category"]] as const) {
-    const rejected = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, category: other, revision: 0 } }), () => archive(other));
+    const rejected = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, category: other, revision: 0 } }), () => archive(other), { readBatches: path.startsWith("income/") ? 1 : 0 });
     assert.equal(rejected.status, 400);
     assert.deepEqual(await rejected.json(), { error: code });
     const before = await (await request(path, { member: "viewer" })).json() as ExpenseDetails | IncomeDetails;
     assert.equal(before.revision, 0);
     assert.deepEqual(before.corrections, []);
-    const retained = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, note: "Retain", revision: 0 } }), () => archive(input.category));
+    const retained = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, note: "Retain", revision: 0 } }), () => archive(input.category), { readBatches: path.startsWith("income/") ? 1 : 0 });
     assert.equal(retained.status, 200);
     const after = await (await request(path, { member: "viewer" })).json() as ExpenseDetails | IncomeDetails;
     assert.equal(after.category, input.category);
@@ -635,7 +654,7 @@ test("Category deletion reaching D1 first prevents dangling new assignments and 
   assert.equal(rejectedExpense.status, 400);
   for (const [path, input, other, code] of [[expensePath, expense, "health", "category"], [incomePath, income, "income-freelance", "income-category"]] as const) {
     const before = await (await request(path, { member: "viewer" })).json();
-    const rejected = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, category: other, revision: 0 } }), () => remove(other));
+    const rejected = await duringBatchWrite(db, delayed => delayed(path, { member: "dad", method: "PATCH", body: { ...input, category: other, revision: 0 } }), () => remove(other), { readBatches: path.startsWith("income/") ? 1 : 0 });
     assert.equal(rejected.status, 400);
     assert.deepEqual(await rejected.json(), { error: code });
     assert.deepEqual(await (await request(path, { member: "viewer" })).json(), before);
@@ -814,23 +833,24 @@ test("custom Income migration preserves records, previous Category references an
   const db = await testHousehold(t, { migrateBefore: customIncomeMigration });
   const request = localRequests(db);
   const input = { category: "income-salary", currency: "USD", amount: "25.75", receivedOn: "2026-11-18", note: "Work" };
-  const recorded = await request("income", { member: "dad", method: "POST", body: input });
-  assert.equal(recorded.status, 201);
-  const income = await recorded.json() as Income;
-  const correction = { ...input, category: "income-freelance", currency: "LBP", amount: "900000", rate: "90000", revision: 0 };
-  assert.equal((await request(`income/${income.id}`, { member: "mom", method: "PATCH", body: correction })).status, 200);
+  const incomeId = crypto.randomUUID();
+  await db.batch([
+    db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, revision, category)
+      VALUES (?, 'demo-household', 'dad', '900000', 'LBP', '2026-11-18', 'Work', '2026-11-18T12:00:00Z', '90000', 1, 'income-freelance')`).bind(incomeId),
+    db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
+      VALUES (?, ?, 1, 'mom', '2026-11-18T14:00:00Z', ?)`).bind(crypto.randomUUID(), incomeId,
+        JSON.stringify({ category: input.category, original: { originalAmount: input.amount, currency: input.currency }, rate: null })),
+  ]);
   const legacyId = crypto.randomUUID();
   await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at)
     VALUES (?, 'demo-household', 'mom', '50', 'USD', '2026-11-15', '2026-11-15T12:00:00Z')`).bind(legacyId).run();
-  const paths = [`income/${income.id}`, `income/${legacyId}`, "transactions?month=2026-11", "income?month=2026-11", "categories"];
-  const read = () => Promise.all(paths.map(async path => {
-    const response = await request(path, { member: "viewer" });
-    assert.equal(response.status, 200);
-    return response.json();
-  }));
-  const before = await read();
-  await applySqlFile(db, customIncomeMigration);
-  assert.deepEqual(await read(), before);
+  const before = await financialSourceSnapshot(db);
+  await applyMigrationsFrom(db, customIncomeMigration);
+  assert.deepEqual(await financialSourceSnapshot(db), before);
+  const [income, legacy, history] = await readWorkspaceViews(request, [`income/${incomeId}`, `income/${legacyId}`, "transactions?month=2026-11"]);
+  assert.equal((income as IncomeDetails).corrections[0].previousValues.category, "income-salary");
+  assert.equal((legacy as Income).category, "income-uncategorized");
+  assert.equal((history as TransactionHistoryPage).summary.received.convertedTotal, "60.00");
   const created = await request("categories", { member: "mom", method: "POST", body: { type: "income", nameEn: "Consulting", icon: "Laptop", color: "cat-8" } });
   assert.equal(created.status, 201);
   const category = await created.json() as import("../shared/categories.ts").CatalogCategory;
@@ -967,21 +987,16 @@ test("Category Catalog migration preserves existing financial records, Correctio
   const legacyIncomeId = crypto.randomUUID();
   await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at)
     VALUES (?, 'demo-household', 'mom', '50', 'USD', '2026-11-15', '2026-11-15T12:00:00Z')`).bind(legacyIncomeId).run();
-  const paths = [`expenses/${expenseId}`, `expenses/${voidedId}`, `income/${incomeId}`, `income/${legacyIncomeId}`, "expenses?month=2026-11", "transactions?month=2026-11"];
-  async function readFinancialRecords() {
-    return Promise.all(paths.map(async path => {
-      const response = await request(path, { member: "viewer" });
-      assert.equal(response.status, 200);
-      return response.json();
-    }));
-  }
-  const before = await readFinancialRecords();
-  await applySqlFile(db, "db/migrations/0012-category-catalog.sql");
-  await applySqlFile(db, "db/migrations/0013-seed-new-workspace-catalog.sql");
-  await applySqlFile(db, "db/migrations/0014-recover-unseeded-workspace-catalogs.sql");
-  await applySqlFile(db, "db/migrations/0015-category-name-uniqueness.sql");
-  await applySqlFile(db, customIncomeMigration);
-  assert.deepEqual(await readFinancialRecords(), before);
+  const before = await financialSourceSnapshot(db);
+  await applyMigrationsFrom(db, "db/migrations/0012-category-catalog.sql");
+  assert.deepEqual(await financialSourceSnapshot(db), before);
+  const [expense, voided, income, legacyIncome, , history] = await readWorkspaceViews(request,
+    [`expenses/${expenseId}`, `expenses/${voidedId}`, `income/${incomeId}`, `income/${legacyIncomeId}`, "expenses?month=2026-11", "transactions?month=2026-11"]);
+  assert.equal((expense as ExpenseDetails).corrections[0].previousValues.category, "electricity");
+  assert.equal((voided as Expense).voided?.reason, "Duplicate");
+  assert.equal((income as IncomeDetails).corrections[0].previousValues.category, "income-salary");
+  assert.equal((legacyIncome as Income).originalAmount, "50");
+  assert.equal((history as TransactionHistoryPage).summary.netCashFlow, "50.00");
   const response = await request("categories", { member: "mom" });
   assert.equal(response.status, 200);
   const { categories } = await response.json() as { categories: Array<{ id: string; associationCount: number }> };
@@ -2507,7 +2522,7 @@ test("Income Category migration preserves legacy records and Correction history"
     db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
       VALUES (?, ?, 1, 'dad', ?, ?)`).bind(historyId, lbpId, recordedAt, JSON.stringify(previousValues)),
   ]);
-  await applySqlFile(db, incomeCategoriesMigration);
+  await applyMigrationsFrom(db, incomeCategoriesMigration);
   const request = localRequests(db);
   const list = await (await request("income?month=2026-11", { member: "viewer" })).json() as Income[];
   assert.deepEqual(list.map(({ id, category, originalAmount, currency, rate, usdEquivalent }) => ({ id, category, originalAmount, currency, rate, usdEquivalent })), [
@@ -2523,12 +2538,6 @@ test("Income Category migration preserves legacy records and Correction history"
   assert.equal(before.recorder.id, "mom");
   assert.equal(before.note, "After");
   assert.deepEqual(before.corrections, [{ id: historyId, correctedBy: { id: "dad", name: "Dad", nameAr: "بابا" }, correctedAt: recordedAt, previousValues }]);
-  // Apply the remaining migrations before exercising the current assignment boundary.
-  await applySqlFile(db, "db/migrations/0012-category-catalog.sql");
-  await applySqlFile(db, "db/migrations/0013-seed-new-workspace-catalog.sql");
-  await applySqlFile(db, "db/migrations/0014-recover-unseeded-workspace-catalogs.sql");
-  await applySqlFile(db, "db/migrations/0015-category-name-uniqueness.sql");
-  await applySqlFile(db, customIncomeMigration);
   const correction = { amount: "900000", currency: "LBP", receivedOn: "2026-11-29", note: "After", category: "income-freelance", revision: 1 };
   assert.equal((await request(path, { member: "dad", method: "PATCH", body: { ...correction, category: "income-uncategorized" } })).status, 400);
   assert.equal((await request(path, { member: "viewer", method: "PATCH", body: correction })).status, 403);
@@ -2642,9 +2651,7 @@ test("changing the Income schema preserves already recorded USD Income", async t
   const id = crypto.randomUUID();
   await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at)
     VALUES (?, 'demo-household', 'dad', '25.75', 'USD', '2026-11-30', 'Existing salary', '2026-12-01T10:00:00Z')`).bind(id).run();
-  await applySqlFile(db, incomeRateMigration);
-  await applySqlFile(db, incomeCorrectionsMigration);
-  await applySqlFile(db, incomeCategoriesMigration);
+  await applyMigrationsFrom(db, incomeRateMigration);
 
   const request = localRequests(db);
   const detail = await request(`income/${id}`, { member: "viewer" });
@@ -3001,16 +3008,17 @@ test("Workspace Exchange Rate migration and changes preserve confirmed transacti
   const payment = { category: "groceries", payerId: "dad", paidOn: "2026-11-23", currency: "LBP", amount: "900000", rate: "90000" };
   const income = { category: "income-salary", receivedOn: "2026-11-23", currency: "LBP", amount: "1800000", rate: "90000" };
   const expenseResponse = await request("expenses", { member: "mom", method: "POST", body: payment });
-  const incomeResponse = await request("income", { member: "dad", method: "POST", body: income });
   assert.equal(expenseResponse.status, 201);
-  assert.equal(incomeResponse.status, 201);
   const expense = await expenseResponse.json() as Expense;
-  const received = await incomeResponse.json() as Income;
-  const paths = [`expenses/${expense.id}`, `income/${received.id}`, "expenses?month=2026-11", "income?month=2026-11", "transactions?month=2026-11", "expenses/history?month=2026-11"];
+  const incomeId = crypto.randomUUID();
+  await db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, created_at, rate, category)
+    VALUES (?, 'demo-household', 'dad', '1800000', 'LBP', '2026-11-23', '2026-11-23T12:00:00Z', '90000', 'income-salary')`).bind(incomeId).run();
+  const sourcesBefore = await financialSourceSnapshot(db);
+  await applyMigrationsFrom(db, migration);
+  assert.deepEqual(await financialSourceSnapshot(db), sourcesBefore);
+  const paths = [`expenses/${expense.id}`, `income/${incomeId}`, "expenses?month=2026-11", "income?month=2026-11", "transactions?month=2026-11", "expenses/history?month=2026-11"];
   const before = await readWorkspaceViews(request, paths);
   assert.equal((before[4] as TransactionHistoryPage).summary.netCashFlow, "10.00");
-  await applySqlFile(db, migration);
-  assert.deepEqual(await readWorkspaceViews(request, paths), before);
   assert.equal((await request("workspace-exchange-rate", { member: "mom", method: "PATCH", body: { rate: "100000" } })).status, 200);
   assert.deepEqual(await readWorkspaceViews(request, paths), before);
   const nextExpense = await request("expenses", { member: "dad", method: "POST", body: { ...payment, paidOn: "2026-12-01", rate: "100000" } });
@@ -3037,23 +3045,31 @@ test("Wallet setup migration keeps tracking inactive and existing reporting inta
   const expense = await response.json() as Expense;
   const correction = await request(`expenses/${expense.id}`, { member: "dad", method: "PATCH", body: { ...payment, rate: "89500", note: "Confirmed rate", revision: expense.revision } });
   assert.equal(correction.status, 200);
-  const incomeInput = { amount: "1800000", currency: "LBP", rate: "90000", receivedOn: "2026-11-23", category: "income-salary" };
-  const incomeResponse = await request("income", { member: "dad", method: "POST", body: incomeInput });
-  assert.equal(incomeResponse.status, 201);
-  const historicalIncome = await incomeResponse.json() as Income;
-  assert.equal((await request(`income/${historicalIncome.id}`, { member: "mom", method: "PATCH", body: { ...incomeInput, note: "Corrected", rate: "89500", revision: 0 } })).status, 200);
+  const incomeId = crypto.randomUUID();
+  await db.batch([
+    db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, revision, category)
+      VALUES (?, 'demo-household', 'dad', '1800000', 'LBP', '2026-11-23', 'Corrected', '2026-11-23T12:00:00Z', '89500', 1, 'income-salary')`).bind(incomeId),
+    db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
+      VALUES (?, ?, 1, 'mom', '2026-11-23T13:00:00Z', ?)`).bind(crypto.randomUUID(), incomeId, JSON.stringify({ note: null, rate: "90000" })),
+  ]);
   const voidResponse = await request("expenses", { member: "mom", method: "POST", body: { ...payment, amount: "450000" } });
   const voided = await voidResponse.json() as Expense;
   await seedLegacyVoid(db, voided.id, "Legacy duplicate");
-  const views = [`expenses/${expense.id}`, `expenses/${voided.id}`, `income/${historicalIncome.id}`, "expenses?month=2026-11", "income?month=2026-11", "expenses/history?month=2026-11", "transactions?month=2026-11"];
-  const before = await readWorkspaceViews(request, views);
-  await applySqlFile(db, migration);
+  const views = [`expenses/${expense.id}`, `expenses/${voided.id}`, `income/${incomeId}`, "expenses?month=2026-11", "income?month=2026-11", "expenses/history?month=2026-11", "transactions?month=2026-11"];
+  const before = await financialSourceSnapshot(db);
+  await applyMigrationsFrom(db, migration);
+  assert.deepEqual(await financialSourceSnapshot(db), before);
+  const reports = await readWorkspaceViews(request, views);
+  const historical = reports[2] as IncomeDetails;
+  assert.equal(historical.wallet, undefined);
+  assert.equal(historical.corrections[0].previousValues.rate, "90000");
+  assert.equal((reports[6] as TransactionHistoryPage).summary.netCashFlow, "10.06");
   const overview = await request("wallets", { member: "mom" });
   assert.equal(overview.status, 200);
   assert.deepEqual(await overview.json(), { trackingActive: false, wallets: [], rate: "90000", originalTotals: { USD: "0.00", LBP: "0" }, estimatedValue: "0.00" });
   const create = await request("wallets", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true } });
   assert.equal(create.status, 409);
-  assert.deepEqual(await readWorkspaceViews(request, views), before);
+  assert.deepEqual(await readWorkspaceViews(request, views), reports);
   const income = await request("income", { member: "dad", method: "POST", body: { amount: "5", currency: "USD", category: "income-salary", receivedOn: "2026-11-23" } });
   assert.equal(income.status, 201);
 });
@@ -3112,4 +3128,159 @@ test("Wallet creation enforces active Owner, names, default constraints, isolati
   assert.deepEqual(await (await create({ ...cash, name: "Cash USD" })).json(), { error: "wallet-name-taken" });
   await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'mom'").run();
   assert.equal((await create({ ...cash, name: "Inactive" })).status, 403);
+});
+
+test("tracking-active Income increases the selected Wallet in its original currency", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  await db.prepare("UPDATE workspaces SET wallet_tracking_active = 1 WHERE id = 'demo-household'").run();
+  const create = async (name: string, currency: "USD" | "LBP", openingBalance: string) => {
+    const response = await request("wallets", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: { name, currency, type: "cash", openingBalance, isDefault: true } });
+    assert.equal(response.status, 201);
+    return response.json() as Promise<import("../shared/wallets.ts").Wallet>;
+  };
+  const usd = await create("Cash USD", "USD", "100");
+  const lbp = await create("Cash LBP", "LBP", "200000");
+  const receive = (wallet: typeof usd, amount: string, member = "dad") => request("income", { member, method: "POST", body: {
+    amount, currency: wallet.currency, category: "income-salary", receivedOn: wallet.openingDate, walletId: wallet.id,
+    includedInOpeningBalance: false, ...(wallet.currency === "LBP" && { rate: "89500" }),
+  } });
+  assert.equal((await receive(usd, "25", "viewer")).status, 403);
+  assert.equal((await receive(usd, "25.25")).status, 201);
+  const received = await receive(lbp, "89500");
+  assert.equal(received.status, 201);
+  const entry = await received.json() as Income;
+  const overview = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.deepEqual(overview.originalTotals, { USD: "125.25", LBP: "289500" });
+  const history = await (await request("transactions?type=income", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(history.summary.received.convertedTotal, "26.25");
+  assert.equal(history.transactions.find(transaction => transaction.source.id === entry.id)?.source.id, entry.id);
+});
+
+test("linked Historical Income preserves cash flow and Corrections move the applicable Wallet impact", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-15T12:00:00Z") });
+  const input = { amount: "75.25", currency: "USD", category: "income-salary", receivedOn: "2026-12-15" };
+  const record = (body: unknown) => request("income", { member: "dad", method: "POST", body });
+  const legacy = await (await record(input)).json() as Income;
+  await db.prepare("UPDATE workspaces SET wallet_tracking_active = 1 WHERE id = 'demo-household'").run();
+  assert.deepEqual(await (await record(input)).json(), { error: "wallet-required" });
+  const create = async (name: string, currency: "USD" | "LBP") => (await (await request("wallets", {
+    member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: { name, currency, type: "bank", openingBalance: "100", isDefault: true },
+  })).json()) as import("../shared/wallets.ts").Wallet;
+  const usd = await create("USD Bank", "USD");
+  const lbp = await create("LBP Bank", "LBP");
+  assert.deepEqual(await (await record({ ...input, walletId: lbp.id, includedInOpeningBalance: false })).json(), { error: "wallet-unavailable" });
+  assert.deepEqual(await (await record({ ...input, walletId: usd.id })).json(), { error: "wallet-opening-inclusion" });
+  const earlier = await (await record({ ...input, receivedOn: "2026-12-14", walletId: usd.id })).json() as Income;
+  const sameDay = await (await record({ ...input, walletId: usd.id, includedInOpeningBalance: true })).json() as Income;
+  assert.equal(earlier.wallet?.includedInOpeningBalance, true);
+  assert.equal(sameDay.wallet?.includedInOpeningBalance, true);
+  const balance = async (id: string) => (await (await request(`wallets/${id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet).balance;
+  const correct = (id: string, body: unknown, member = "mom") => request(`income/${id}`, { member, method: "PATCH", body });
+  assert.equal(await balance(usd.id), "100");
+  assert.equal((await correct(legacy.id, { ...input, note: "Legacy correction", revision: 0 })).status, 200);
+  const legacyDetails = await (await request(`income/${legacy.id}`, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(legacyDetails.wallet, undefined);
+  t.mock.timers.setTime(new Date("2026-12-16T12:00:00Z").getTime());
+  assert.equal((await correct(earlier.id, { ...input, receivedOn: "2026-12-16", walletId: usd.id, revision: 0 })).status, 200);
+  assert.equal(await balance(usd.id), "175.25");
+  const change = { ...input, amount: "89500", currency: "LBP", rate: "89500", receivedOn: "2026-12-16", walletId: lbp.id, revision: 1 };
+  assert.equal((await correct(earlier.id, change, "viewer")).status, 403);
+  assert.equal((await correct(earlier.id, change)).status, 200);
+  assert.equal(await balance(usd.id), "100");
+  assert.equal(await balance(lbp.id), "89600");
+  const detail = await (await request(`income/${earlier.id}`, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(detail.recorder.id, "dad");
+  assert.equal(detail.corrections[0].previousValues.wallet?.id, usd.id);
+  assert.equal(detail.corrections[1].previousValues.wallet?.includedInOpeningBalance, true);
+  const overview = await (await request(`wallets/${lbp.id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  assert.equal(overview.income?.[0].id, earlier.id);
+  const report = await (await request("transactions?month=2026-12", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(report.summary.netCashFlow, "151.50");
+  assert.equal((await request(`income/${earlier.id}`, { member: "dad", method: "DELETE", body: { revision: 1 } })).status, 409);
+  assert.equal((await request(`income/${earlier.id}`, { member: "dad", method: "DELETE", body: { revision: 2 } })).status, 200);
+  assert.equal(await balance(lbp.id), "100");
+  assert.equal((await request(`income/${earlier.id}`, { member: "viewer" })).status, 404);
+});
+
+test("negative balance confirmation is reviewed again after intervening Income and mutation races", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  await db.prepare("UPDATE workspaces SET wallet_tracking_active = 1 WHERE id = 'demo-household'").run();
+  const created = await request("wallets", { member: "mom", method: "POST", submissionId: crypto.randomUUID(),
+    body: { name: "Cash", currency: "USD", openingBalance: "0", type: "cash", isDefault: true } });
+  assert.equal(created.status, 201);
+  const wallet = await created.json() as import("../shared/wallets.ts").Wallet;
+  const input = { amount: "100", currency: "USD", receivedOn: wallet.openingDate, category: "income-salary", walletId: wallet.id, includedInOpeningBalance: false };
+  const record = (amount: string, submissionId = crypto.randomUUID()) => request("income", { member: "dad", method: "POST", submissionId, body: { ...input, amount } });
+  const key = crypto.randomUUID();
+  const responses = await Promise.all([record("100", key), record("100", key)]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+  const entry = await responses.find(response => response.status === 201)!.json() as Income;
+  const path = `income/${entry.id}`;
+  const readWallet = async () => (await (await request(`wallets/${wallet.id}`, { member: "viewer" })).json()) as import("../shared/wallets.ts").Wallet;
+  assert.equal((await readWallet()).balance, "100");
+  // Model an existing outgoing impact in the fixture. Actual Payment linkage arrives in Ticket 04.
+  await db.prepare("UPDATE wallets SET opening_balance = '-80' WHERE id = ?").bind(wallet.id).run();
+  const deletion = (body: unknown) => request(path, { member: "mom", method: "DELETE", body });
+  const warning = await deletion({ revision: 0 });
+  assert.equal(warning.status, 409);
+  const first = await warning.json() as { error: string; balances: import("../shared/wallets.ts").ProjectedWalletBalance[] };
+  assert.equal(first.error, "wallet-negative-balance");
+  assert.equal(first.balances[0].balance, "-80");
+  assert.equal((await readWallet()).balance, "20");
+  assert.equal((await request(path, { member: "viewer" })).status, 200);
+  assert.equal((await record("10")).status, 201);
+  const revised = await deletion({ revision: 0, confirmedBalances: first.balances });
+  assert.equal(revised.status, 409);
+  const second = await revised.json() as typeof first;
+  assert.equal(second.balances[0].balance, "-70");
+  const race = await duringBatchWrite(db, delayed => delayed(path, { member: "mom", method: "DELETE", body: { revision: 0, confirmedBalances: second.balances } }), () => record("5"), { readBatches: 1, changeStatus: 201 });
+  assert.equal(race.status, 409);
+  assert.equal((await readWallet()).balance, "35");
+  const correction = await request(path, { member: "dad", method: "PATCH", body: { ...input, amount: "20", revision: 0 } });
+  assert.equal(correction.status, 409);
+  const review = await correction.json() as typeof first;
+  assert.equal(review.balances[0].balance, "-45");
+  assert.equal((await request(path, { member: "dad", method: "PATCH", body: { ...input, amount: "20", revision: 0, confirmedBalances: review.balances } })).status, 200);
+  assert.equal((await readWallet()).balance, "-45");
+  const negative = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal(negative.estimatedValue, "-45.00");
+  const finalReview = await deletion({ revision: 1 });
+  const final = await finalReview.json() as typeof first;
+  assert.equal(final.balances[0].balance, "-65");
+  assert.equal((await deletion({ revision: 1, confirmedBalances: final.balances })).status, 200);
+  assert.equal((await readWallet()).balance, "-65");
+});
+
+test("Wallet assignment revalidates status and Workspace and retains an archived historical reference", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  await db.prepare("UPDATE workspaces SET wallet_tracking_active = 1 WHERE id = 'demo-household'").run();
+  const create = async (name: string, member = "mom") => (await (await request("wallets", { member, method: "POST", submissionId: crypto.randomUUID(),
+    body: { name, currency: "USD", openingBalance: "0", type: "cash", isDefault: false } })).json()) as import("../shared/wallets.ts").Wallet;
+  const wallet = await create("Local cash");
+  const token = "79".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  const other = await (await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).json() as import("../shared/expenses.ts").SignedInSession;
+  await db.prepare("UPDATE workspaces SET wallet_tracking_active = 1 WHERE id = ?").bind(other.workspaceId).run();
+  const foreign = await create("Other cash", "pilot-other");
+  const base = { amount: "25", currency: "USD", category: "income-salary", receivedOn: wallet.openingDate, includedInOpeningBalance: true };
+  const record = (walletId: string) => request("income", { member: "dad", method: "POST", body: { ...base, walletId } });
+  assert.deepEqual(await (await record(foreign.id)).json(), { error: "wallet-unavailable" });
+  const saved = await record(wallet.id);
+  assert.equal(saved.status, 201);
+  const entry = await saved.json() as Income;
+  await db.prepare("UPDATE wallets SET archived = 1 WHERE id = ?").bind(wallet.id).run();
+  assert.deepEqual(await (await record(wallet.id)).json(), { error: "wallet-unavailable" });
+  const correction = await request(`income/${entry.id}`, { member: "dad", method: "PATCH", body: { ...base, walletId: wallet.id, note: "Retained history", revision: 0 } });
+  assert.equal(correction.status, 200);
+  const restored = await request(`income/${entry.id}`, { member: "dad", method: "PATCH", body: { ...base, walletId: wallet.id, includedInOpeningBalance: false, revision: 1 } });
+  assert.equal(restored.status, 200);
+  assert.deepEqual((await restored.json() as import("../shared/income.ts").IncomeMutation).restoredWallets, ["Local cash"]);
+  const read = await (await request(`wallets/${wallet.id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  assert.equal(read.balance, "25");
+  assert.equal(read.archived, false);
 });

@@ -7,7 +7,7 @@ import { HistoryResults, HistoryRows, type HistoryRow } from "./HistoryLedger.ts
 import { useHistory, type HistoryPage } from "./useHistory.ts";
 
 const emptyFilters: ExpenseHistoryFilters = { note: "", category: "", month: "", recorder: "", status: "" };
-type ExpenseHistoryRow = HistoryRow & { source: Expense };
+type ExpenseHistoryRow = Extract<HistoryRow, { type: "expense" }> & { source: Expense };
 
 async function loadExpenseHistory(after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal): Promise<HistoryPage<ExpenseHistoryRow>> {
   const { expenses, paymentMonths, recorders, summary, nextCursor } = await api.expenseHistory(after, filters, signal);

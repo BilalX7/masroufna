@@ -1,5 +1,6 @@
 import type { Currency } from "./expenses.ts";
 import { parseOpeningBalance, sumPayments } from "./money.ts";
+import type { Income } from "./income.ts";
 
 export const walletsPath = "/api/wallets";
 export const walletTypes = ["cash", "bank", "electronic", "other"] as const;
@@ -14,7 +15,11 @@ export type WalletInput = {
   isDefault: boolean;
 };
 
-export type Wallet = WalletInput & { id: string; openingDate: string; balance: string; archived: boolean };
+export type Wallet = WalletInput & { id: string; openingDate: string; balance: string; archived: boolean; income?: Income[] };
+
+export type WalletLink = { id: string; name: string; includedInOpeningBalance: boolean };
+export type WalletAssignment = { walletId?: string; includedInOpeningBalance?: boolean };
+export type ProjectedWalletBalance = { id: string; name: string; currency: Currency; balance: string };
 
 export type WalletOverview = {
   trackingActive: boolean;

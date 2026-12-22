@@ -1,6 +1,7 @@
 import { AlertCircle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, HandCoins, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Language } from "../shared/expenses.ts";
+import type { Expense, Language } from "../shared/expenses.ts";
+import type { Income } from "../shared/income.ts";
 import type { Transaction, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
 import { Amount } from "./components/Amount.tsx";
 import { CategoryChip, CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
@@ -8,7 +9,8 @@ import { Button } from "./components/ui.tsx";
 import { copy, errorMessage, historyResultLabel, numberText, parentName, readableDate } from "./copy.ts";
 import type { HistoryResultsState, HistorySummary as HistorySummaryData, HistoryView } from "./useHistory.ts";
 
-export type HistoryRow = Pick<Transaction, "id" | "type" | "effectiveDate" | "note" | "category" | "recorder" | "originalAmount" | "currency" | "usdEquivalent" | "voided">;
+export type HistoryRow = Pick<Transaction, "id" | "effectiveDate" | "note" | "category" | "recorder" | "originalAmount" | "currency" | "usdEquivalent" | "voided"> &
+  ({ type: "income"; source: Income } | { type: "expense"; source: Expense });
 
 function historyPresentation(lang: Language, type: HistoryView) {
   const t = copy[lang];
@@ -143,6 +145,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
                 {note ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
                   aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{note}</bdi></button> : "—"}
                 {voided && !combined && <span className="sr-only">{t.voidedStatus}</span>}
+                {row.type === "income" && <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]"><bdi>{row.source.wallet?.name ?? t.walletUnlinked}</bdi>{row.source.wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}</p>}
               </td>
               <td className="py-4">{note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
                 <button type="button" className="rounded-full hover:underline" aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>
@@ -172,6 +175,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
               <span className="text-xs text-muted-foreground">
                 <HistoryDate value={effectiveDate} lang={lang} /> · {parentName(recorder, lang)}
               </span>
+              {row.type === "income" && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><bdi>{row.source.wallet?.name ?? t.walletUnlinked}</bdi>{row.source.wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}</span>}
             </div>
           </div>
           <div className="ms-auto grid min-w-0 max-w-full justify-items-end gap-1 text-sm">

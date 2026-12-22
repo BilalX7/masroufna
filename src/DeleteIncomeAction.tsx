@@ -21,7 +21,7 @@ export function DeleteIncomeAction({ income, revision, lang, iconOnly = false, o
       </div>
       <Amount value={income.originalAmount} currency={income.currency} minimumFractionDigits={income.currency === "USD" ? 2 : 0} className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />
     </>}
-    note={income.note} onConfirm={() => api.deleteIncome(income.id, revision)}
+    note={income.note} onConfirm={confirmedBalances => api.deleteIncome(income.id, revision, confirmedBalances)}
     feedback={{ successTitle: t.incomeDeleted, revision, lookup: () => api.incomeDetails(income.id, new AbortController().signal) }}
     onDeleted={onDeleted} onRefresh={onRefresh} />;
 }

@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import type { Language } from "../shared/expenses.ts";
 import { validateWalletInput, walletNameKey, walletTotals, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
 import { api, ApiError, failureCode } from "./api.ts";
-import { copy, errorMessage } from "./copy.ts";
+import { copy, errorMessage, parentName } from "./copy.ts";
+import { CategoryLabel } from "./components/CategoryMark.tsx";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Button } from "./components/ui.tsx";
@@ -33,7 +34,7 @@ function WalletTotals({ lang, rate, originalTotals, estimatedValue, preparing }:
   </section>;
 }
 
-function WalletDetails({ id, lang, onClose }: { id: string; lang: Language; onClose: () => void }) {
+function WalletDetails({ id, lang, onClose, onOpenIncome }: { id: string; lang: Language; onClose: () => void; onOpenIncome: (id: string) => void }) {
   const t = copy[lang];
   const dialog = useModalDialog(onClose);
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -58,13 +59,29 @@ function WalletDetails({ id, lang, onClose }: { id: string; lang: Language; onCl
         <h3 dir="auto" className="text-lg font-semibold [overflow-wrap:anywhere]">{wallet.name}</h3>
         <span className="text-sm text-muted-foreground">{t.walletTypes[wallet.type]}</span>
         <span className="text-sm">{t.walletBalance}</span>
-        <Amount value={wallet.balance} currency={wallet.currency} className="money text-2xl font-bold whitespace-normal [overflow-wrap:anywhere]" />
+        <Amount value={wallet.balance} currency={wallet.currency} className={`money text-2xl font-bold whitespace-normal [overflow-wrap:anywhere] ${wallet.balance.startsWith("-") ? "text-destructive" : ""}`} />
+        {wallet.balance.startsWith("-") && <p className="text-sm text-destructive">{t.walletNegative}</p>}
         {wallet.isDefault && <span className="w-fit rounded-full bg-sage-soft px-3 py-1 text-sm font-semibold text-primary">{t.defaultWallet}</span>}
       </div>
       <dl className="grid divide-y divide-border">
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money font-semibold" /></dd></div>
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingDate}</dt><dd className="font-semibold"><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
-      </dl></>}
+      </dl>
+      <section className="grid gap-2">
+        <h3 className="font-semibold">{t.walletHistory}</h3>
+        {!wallet.income?.length ? <p className="text-sm text-muted-foreground">{t.walletHistoryEmpty}</p> :
+          <ul className="divide-y divide-border rounded-xl border border-border">
+            {wallet.income.map(entry => <li key={entry.id} className="grid gap-1 p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <button type="button" onClick={() => onOpenIncome(entry.id)} className="text-start font-semibold hover:underline"><CategoryLabel category={entry.category} lang={lang} /></button>
+                <Amount value={entry.originalAmount} currency={entry.currency} signDisplay="always" className="money font-semibold" />
+              </div>
+              <p className="text-xs text-muted-foreground"><HistoryDate value={entry.receivedOn} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
+              {entry.note && <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.note}</p>}
+              {entry.wallet?.includedInOpeningBalance && <p className="text-sm text-muted-foreground">{t.walletHistorical} · <Amount value="0" currency={entry.currency} /></p>}
+            </li>)}
+          </ul>}
+      </section></>}
     </div>
   </dialog>;
 }
@@ -80,7 +97,9 @@ function loadPrepared(scope: string): WalletInput[] {
   } catch { return []; }
 }
 
-export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwner: boolean; scope: string }) {
+export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpenIncome }: {
+  lang: Language; isOwner: boolean; scope: string; details: string | null; onDetails: (id: string | null) => void; onOpenIncome: (id: string) => void;
+}) {
   const t = copy[lang];
   const storageKey = `masroufna-wallet-setup:${scope}`;
   const [data, setData] = useState<WalletOverview | null>(null);
@@ -88,7 +107,6 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
   const [attempt, setAttempt] = useState(0);
   const [prepared, setPrepared] = useState(() => loadPrepared(storageKey));
   const [form, setForm] = useState<{ index?: number } | null>(null);
-  const [details, setDetails] = useState<string | null>(null);
   const { showSuccess } = useActionFeedback();
   const active = data?.trackingActive === true;
 
@@ -144,7 +162,8 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
       </div>
       <div className="grid gap-1">
         <span className="text-sm text-muted-foreground">{active ? t.walletBalance : t.openingBalance}</span>
-        <Amount value={balance} currency={wallet.currency} className="money text-2xl font-semibold whitespace-normal [overflow-wrap:anywhere]" />
+        <Amount value={balance} currency={wallet.currency} className={`money text-2xl font-semibold whitespace-normal [overflow-wrap:anywhere] ${balance.startsWith("-") ? "text-destructive" : ""}`} />
+        {balance.startsWith("-") && <p className="text-sm text-destructive">{t.walletNegative}</p>}
       </div>
       {actions}
     </article>;
@@ -165,7 +184,7 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
             <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingDate}</dt><dd><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
             <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money" /></dd></div>
           </dl>
-          <Button variant="outline" className="rounded-full justify-between" onClick={() => setDetails(wallet.id)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
+          <Button variant="outline" className="rounded-full justify-between" onClick={() => onDetails(wallet.id)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
         </>, wallet.id))}</div>}
     </> : isOwner ? <>
       <div className="history-card grid gap-2 p-5">
@@ -185,6 +204,6 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
       <p>{t.walletInactive}</p>
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
-    {details && <WalletDetails id={details} lang={lang} onClose={() => setDetails(null)} />}
+    {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} />}
   </section>;
 }

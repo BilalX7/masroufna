@@ -61,22 +61,28 @@ export function asExpense(row: ExpenseRow): Expense {
   };
 }
 
-export type IncomeRow = Omit<Income, "recorder" | "usdEquivalent"> & {
+export type IncomeRow = Omit<Income, "recorder" | "usdEquivalent" | "wallet"> & {
   createdAt: string;
   revision: number;
   recorderId: string;
   recorderName: string;
   recorderNameAr: string;
+  walletId: string | null;
+  walletName: string | null;
+  includedInOpeningBalance: number;
 };
 
 export const incomeDetails = `SELECT i.id, i.created_at AS createdAt, i.category, i.original_amount AS originalAmount, i.currency, i.received_on AS receivedOn, i.note, i.rate, i.revision,
-  m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
-  FROM income i JOIN household_members m ON m.id = i.recorder_id`;
+  m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr,
+  i.wallet_id AS walletId, w.name AS walletName, i.included_in_opening_balance AS includedInOpeningBalance
+  FROM income i JOIN household_members m ON m.id = i.recorder_id
+  LEFT JOIN wallets w ON w.id = i.wallet_id AND w.workspace_id = i.household_id`;
 
 export function withUsdEquivalent(entry: Omit<Income, "usdEquivalent">): Income {
   return { ...entry, usdEquivalent: usdEquivalent(entry.originalAmount, entry.rate) };
 }
 
-export function asIncome({ recorderId, recorderName, recorderNameAr, createdAt, revision, ...entry }: IncomeRow): Income {
-  return withUsdEquivalent({ ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr } });
+export function asIncome({ recorderId, recorderName, recorderNameAr, createdAt, revision, walletId, walletName, includedInOpeningBalance, ...entry }: IncomeRow): Income {
+  return withUsdEquivalent({ ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr },
+    ...(walletId && walletName !== null && { wallet: { id: walletId, name: walletName, includedInOpeningBalance: includedInOpeningBalance === 1 } }) });
 }

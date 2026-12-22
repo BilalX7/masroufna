@@ -13,6 +13,7 @@ import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
+import { NegativeWalletBalance } from "./wallet-balances.ts";
 import { reviewInvitationAcceptance } from "./invitation-links.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, reviewWorkspaceInvitationSubmission, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
 import { changeWorkspaceMemberRole, removeWorkspaceMember } from "./workspace-memberships.ts";
@@ -137,11 +138,11 @@ export async function incomeResponse(request: Request, url: URL, db: D1Database,
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
       const input = await jsonBody(request);
       if (request.method === "PATCH") return json(await income.correct(id, input));
-      await income.delete(id, input);
-      return json({ deleted: true });
+      return json(await income.delete(id, input));
     }
     return problem("request", 405);
   } catch (error) {
+    if (error instanceof NegativeWalletBalance) return json({ error: error.code, balances: error.balances }, error.status);
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

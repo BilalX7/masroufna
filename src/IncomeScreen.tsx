@@ -47,8 +47,8 @@ function IncomeAmount({ entry, className }: { entry: Income; className?: string 
   return <Amount value={entry.originalAmount} currency={entry.currency} minimumFractionDigits={entry.currency === "USD" ? 2 : 0} className={cn("money whitespace-normal [overflow-wrap:anywhere]", className)} />;
 }
 
-export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, onSaved, onDeleted, onRefreshHistory, onReviewCurrent }: {
-  id: string; lang: Language; canManage: boolean; startEditing: boolean;
+export function IncomeDetailScreen({ id, lang, canManage, isOwner, startEditing, onBack, onSaved, onDeleted, onRefreshHistory, onReviewCurrent }: {
+  id: string; lang: Language; canManage: boolean; isOwner: boolean; startEditing: boolean;
   onBack: () => void; onSaved: (entry: Income) => void; onDeleted: () => void; onRefreshHistory: () => void; onReviewCurrent: () => void;
 }) {
   const t = copy[lang];
@@ -105,6 +105,12 @@ export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, 
             <dt className="text-sm text-muted-foreground">{t.incomeDate}</dt>
             <dd className="text-end font-semibold"><HistoryDate value={entry.receivedOn} lang={lang} /></dd>
           </div>
+          <div className="flex justify-between gap-3 border-b border-border py-3">
+            <dt className="text-sm text-muted-foreground">{t.wallet}</dt>
+            <dd className="text-end font-semibold"><bdi>{entry.wallet?.name ?? t.walletUnlinked}</bdi>
+              {entry.wallet?.includedInOpeningBalance && <p className="text-sm font-normal text-muted-foreground">{t.walletHistorical}</p>}
+            </dd>
+          </div>
           {entry.rate !== null && <div className="flex justify-between gap-3 border-b border-border py-3">
             <dt className="text-sm text-muted-foreground">{t.incomeRate}</dt>
             <dd className="text-end font-semibold">
@@ -121,7 +127,7 @@ export function IncomeDetailScreen({ id, lang, canManage, startEditing, onBack, 
           </div>}
         </dl>
         <IncomeCorrectionHistory corrections={entry.corrections} lang={lang} />
-        {canManage && mode !== "view" && <IncomeForm lang={lang} correction={{ entry, onRefresh: refresh }} onClose={cancelEdit} onSaved={onSaved} />}
+        {canManage && mode !== "view" && <IncomeForm lang={lang} isOwner={isOwner} correction={{ entry, onRefresh: refresh }} onClose={cancelEdit} onSaved={onSaved} />}
       </section>
     ) : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
   </div>;

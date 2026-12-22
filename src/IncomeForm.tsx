@@ -2,10 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import type { Currency, Language } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type IncomeDetails, type IncomeInput, type IncomeMutation } from "../shared/income.ts";
 import { assignableCatalogCategories } from "../shared/categories.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
-import { api, failureCode } from "./api.ts";
+import { api, balanceWarning, failureCode } from "./api.ts";
+import type { ProjectedWalletBalance } from "../shared/wallets.ts";
+import { useWalletAssignment } from "./WalletSelection.tsx";
+import { WalletBalanceReview } from "./WalletBalanceReview.tsx";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
 import { Amount, UsdEquivalentPreview } from "./components/Amount.tsx";
 import { categoryName } from "./components/CategoryMark.tsx";
@@ -21,8 +24,8 @@ import { useTransactionRate } from "./useWorkspaceExchangeRate.ts";
 import { ReferenceRateStatus } from "./ReferenceRateStatus.tsx";
 import { useQuickCategoryCreation } from "./useQuickCategoryCreation.tsx";
 
-export function IncomeForm({ lang, correction, onClose, onSaved }: {
-  lang: Language; onClose: () => void; onSaved: (entry: Income) => void;
+export function IncomeForm({ lang, correction, isOwner, onClose, onSaved }: {
+  lang: Language; isOwner: boolean; onClose: () => void; onSaved: (entry: Income) => void;
   correction?: { entry: IncomeDetails; onRefresh: () => void };
 }) {
   const t = copy[lang];
@@ -35,6 +38,9 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const [receivedOn, setReceivedOn] = useState(() => entry?.receivedOn ?? dateToday());
   const [note, setNote] = useState(entry?.note ?? "");
   const [error, setError] = useState<unknown>(null);
+  const [warning, setWarning] = useState<{ input: IncomeInput; balances: ProjectedWalletBalance[] } | null>(null);
+  const wallet = useWalletAssignment({ lang, currency, effectiveDate: receivedOn, isOwner, error, clearError: () => setError(null),
+    current: entry && { currency: entry.currency, effectiveDate: entry.receivedOn, wallet: entry.wallet } });
   const [saveFailure, setSaveFailure] = useState<RecordSaveFailure | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<Extract<RecordSaveFailure, { type: "uncertain" }> | null>(null);
   const [correctionError, setCorrectionError] = useState<CorrectionFailure | null>(null);
@@ -50,7 +56,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const originalAmount = parseAmount(amount);
   const confirmedRate = currency === "LBP" ? parseExchangeRate(entryRate.value) : null;
   const close = correction && (blockedCorrection || entry?.revision !== correction.entry.revision) ? correction.onRefresh : onClose;
-  const dialog = useModalDialog(() => { if (!submitting.current && !quickCategory.creating && !saveFailure && !correctionError) close(); });
+  const dialog = useModalDialog(() => { if (!submitting.current && !quickCategory.creating && !wallet.creating && !warning && !saveFailure && !correctionError) close(); });
   const quickCategory = useQuickCategoryCreation(lang, "income", id => { setCategory(id); setError(null); });
 
   useEffect(() => {
@@ -85,17 +91,31 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
       setError("income-date");
       return;
     }
+    if (wallet.validationError) { setError(wallet.validationError); return; }
+    await submit({ ...input, ...wallet.assignment });
+  }
+
+  async function submit(input: IncomeInput, confirmedBalances?: ProjectedWalletBalance[]) {
+    if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError(null);
     try {
       const saved = await (entry
-        ? api.correctIncome(entry.id, { ...input, revision: entry.revision })
+        ? api.correctIncome(entry.id, { ...input, revision: entry.revision, confirmedBalances })
         : api.recordIncome(input, submissionId.current ??= crypto.randomUUID()));
       if (activeForm.current) finishSave(saved);
     } catch (failure) {
       if (activeForm.current) {
         const code = failureCode(failure);
+        const balances = balanceWarning(failure);
+        if (balances) { setWarning({ input, balances }); return; }
+        setWarning(null);
+        if (["wallet-required", "wallet-unavailable", "wallet-opening-inclusion", "wallet-tracking-inactive"].includes(String(code))) {
+          setError(code);
+          wallet.refresh();
+          return;
+        }
         if (entry) {
           const failure = correctionFailure(code);
           setError(code);
@@ -117,10 +137,11 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
     }
   }
 
-  function finishSave(saved: Income) {
+  function finishSave(saved: IncomeMutation) {
     if (!saved?.id || !saved.originalAmount || !saved.currency) throw new Error("Unconfirmed Income response");
     const savedCategory = data?.categories.find(choice => choice.id === saved.category) ?? saved.category;
-    showSuccess({ title: entry ? t.incomeCorrected : t.incomeAdded, detail: <><bdi>{categoryName(savedCategory, lang)}</bdi> · <Amount className="money" value={saved.originalAmount} currency={saved.currency} /></> });
+    showSuccess({ title: entry ? t.incomeCorrected : t.incomeAdded, detail: <><bdi>{categoryName(savedCategory, lang)}</bdi> · <Amount className="money" value={saved.originalAmount} currency={saved.currency} />
+      {saved.restoredWallets?.length && <p>{t.walletRestored} · <bdi>{saved.restoredWallets.join(", ")}</bdi></p>}</> });
     dialog.ref.current?.close();
     onSaved(saved);
   }
@@ -169,6 +190,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
                 aria-invalid={error === "income-date"} onChange={event => { setReceivedOn(event.target.value); setError(null); }} />{fieldError("income-date")}
             </label>
           </div>
+          {wallet.control}
           <div><CategoryPicker lang={lang} type="income" value={category} retainedId={entry?.category} invalid={error === "income-category"} disabled={busy} onCreate={quickCategory.open}
             onChange={value => { setCategory(value); setError(null); }} />{fieldError("income-category")}</div>
           <label className="grid gap-1.5 text-sm font-semibold">
@@ -185,7 +207,8 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
         </div>
       </form>
     </div>
-  </dialog>{quickCategory.dialog}{saveFailure && <IncomeSaveFeedback lang={lang} failure={saveFailure} onSaved={finishSave} onDismiss={reviewed => {
+  </dialog>{quickCategory.dialog}{wallet.managementDialog}{warning && <WalletBalanceReview lang={lang} balances={warning.balances} busy={busy}
+    onCancel={() => { setWarning(null); restoreFocus(); }} onConfirm={() => void submit(warning.input, warning.balances)} />}{saveFailure && <IncomeSaveFeedback lang={lang} failure={saveFailure} onSaved={finishSave} onDismiss={reviewed => {
     if (reviewed) setUnconfirmed(null);
     setSaveFailure(null);
     restoreFocus();

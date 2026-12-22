@@ -1,6 +1,6 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import { canManageExpenses, isMonth, type Member } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type IncomeCorrection, type IncomeDetails } from "../shared/income.ts";
+import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type IncomeCorrection, type IncomeDetails, type IncomeMutation, type IncomeDeletion } from "../shared/income.ts";
 import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
@@ -8,6 +8,7 @@ import { assertSameMembership, requireActiveMembership, writerStillActive, type 
 import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
+import { reviewIncomeWallets } from "./wallet-balances.ts";
 
 const entries = `${incomeDetails} WHERE i.household_id = ?`;
 const activeIncomeCategory = activeCategory("income");
@@ -44,6 +45,7 @@ function previousValuesOfCorrection(current: Income, next: ReturnType<typeof val
   if (current.category !== next.category) previous.category = current.category;
   if (current.receivedOn !== next.receivedOn) previous.receivedOn = current.receivedOn;
   if (current.note !== next.note) previous.note = current.note;
+  if (current.wallet?.id !== next.wallet?.id || current.wallet?.includedInOpeningBalance !== next.wallet?.includedInOpeningBalance) previous.wallet = current.wallet ?? null;
   return previous;
 }
 
@@ -77,9 +79,11 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const now = new Date();
       const entry = validateIncome(input, dateToday(now));
       await requireActiveCategory(db, actor.workspaceId, entry.category, "income");
-      const insert = db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, category)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${activeIncomeCategory}`)
-        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category, actor.workspaceId, actor.id, actor.workspaceId, entry.category);
+      const wallet = await reviewIncomeWallets(db, actor.workspaceId, input, undefined, entry);
+      const insert = db.prepare(`INSERT INTO income (id, household_id, recorder_id, original_amount, currency, received_on, note, created_at, rate, category, wallet_id, included_in_opening_balance)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${activeIncomeCategory} AND ${wallet.guard}`)
+        .bind(id, actor.workspaceId, actor.id, entry.originalAmount, entry.currency, entry.receivedOn, entry.note, now.toISOString(), entry.rate, entry.category,
+          wallet.link?.id ?? null, Number(wallet.link?.includedInOpeningBalance ?? false), actor.workspaceId, actor.id, actor.workspaceId, entry.category, ...wallet.values);
       const result = submissionId ? await db.batch([insert, db.prepare("INSERT INTO income_submission_keys (id) SELECT id FROM income WHERE id = ?").bind(id)])
         .then(([created]) => created, async error => {
           if (await alreadySubmitted()) throw new RequestError("income-submission-used", 409);
@@ -87,7 +91,7 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
         }) : await insert.run();
       if (result.meta.changes === 0) return rejectMutation(actor, entry.category);
       const { workspaceId, role, ...recorder } = actor;
-      return withUsdEquivalent({ ...entry, id, recorder });
+      return withUsdEquivalent({ ...entry, id, recorder, ...(wallet.link && { wallet: wallet.link }) });
     },
     async lookupSubmission(submissionId: string): Promise<Income> {
       const actor = await requireMembership();
@@ -116,27 +120,32 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
         id: correctionId, correctedAt, correctedBy, previousValues: JSON.parse(previousValues) as IncomeCorrection["previousValues"],
       })) };
     },
-    async delete(id: string, input: unknown): Promise<void> {
+    async delete(id: string, input: unknown): Promise<IncomeDeletion> {
       const actor = await requireWriter();
       const row = await getIncome(actor.workspaceId, id);
       const revision = requireReviewedRevision(input, row.revision);
-      const result = await db.prepare(`DELETE FROM income WHERE ${reviewedIncomeTarget}`)
-        .bind(...reviewedIncomeValues(id, actor, revision)).run();
+      const wallet = await reviewIncomeWallets(db, actor.workspaceId, input, asIncome(row));
+      const deletion = db.prepare(`DELETE FROM income WHERE ${reviewedIncomeTarget} AND ${wallet.guard}`)
+        .bind(...reviewedIncomeValues(id, actor, revision), ...wallet.values);
+      const [result] = await db.batch([deletion, ...(wallet.restore ? [wallet.restore] : [])]);
       if (result.meta.changes === 0) await rejectMutation(actor);
+      return { deleted: true, ...(wallet.restoredWallets.length && { restoredWallets: wallet.restoredWallets }) };
     },
-    async correct(id: string, input: unknown): Promise<Income> {
+    async correct(id: string, input: unknown): Promise<IncomeMutation> {
       const actor = await requireWriter();
       const row = await getIncome(actor.workspaceId, id);
       const revision = requireReviewedRevision(input, row.revision);
       const current = asIncome(row);
       const now = new Date();
       const next = validateIncome(input, dateToday(now), current.rate);
+      const wallet = await reviewIncomeWallets(db, actor.workspaceId, input, current, next);
+      next.wallet = wallet.link;
       const categoryChanged = current.category !== next.category;
       if (categoryChanged) await requireActiveCategory(db, actor.workspaceId, next.category, "income");
       const previous = previousValuesOfCorrection(current, next);
-      const targetValues = [...reviewedIncomeValues(id, actor, revision), next.category, actor.workspaceId, next.category];
+      const targetValues = [...reviewedIncomeValues(id, actor, revision), next.category, actor.workspaceId, next.category, ...wallet.values];
       if (Object.keys(previous).length === 0) {
-        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND ${correctionIncomeCategory}`).bind(...targetValues).first();
+        const unchanged = await db.prepare(`SELECT 1 FROM income WHERE ${reviewedIncomeTarget} AND ${correctionIncomeCategory} AND ${wallet.guard}`).bind(...targetValues).first();
         return unchanged ? current : rejectMutation(actor, categoryChanged ? next.category : undefined);
       }
 
@@ -144,14 +153,15 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const correctionId = crypto.randomUUID();
       const [history] = await db.batch([
         db.prepare(`INSERT INTO income_corrections (id, income_id, revision, corrected_by, corrected_at, previous_values)
-          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND ${correctionIncomeCategory}`)
+          SELECT ?, id, revision + 1, ?, ?, ? FROM income WHERE ${reviewedIncomeTarget} AND ${correctionIncomeCategory} AND ${wallet.guard}`)
           .bind(correctionId, actor.id, now.toISOString(), JSON.stringify(previous), ...targetValues),
-        db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, category = ?, revision = revision + 1
+        db.prepare(`UPDATE income SET original_amount = ?, currency = ?, received_on = ?, note = ?, rate = ?, category = ?, wallet_id = ?, included_in_opening_balance = ?, revision = revision + 1
           WHERE id = (SELECT income_id FROM income_corrections WHERE id = ?)`)
-          .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, next.category, correctionId),
+          .bind(next.originalAmount, next.currency, next.receivedOn, next.note, next.rate, next.category, wallet.link?.id ?? null, Number(wallet.link?.includedInOpeningBalance ?? false), correctionId),
+        ...(wallet.restore ? [wallet.restore] : []),
       ]);
       if (history.meta.changes === 0) return rejectMutation(actor, categoryChanged ? next.category : undefined);
-      return withUsdEquivalent({ ...current, ...next });
+      return { ...withUsdEquivalent({ ...current, ...next }), ...(wallet.restoredWallets.length && { restoredWallets: wallet.restoredWallets }) };
     },
   };
 }

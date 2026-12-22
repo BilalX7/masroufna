@@ -193,6 +193,7 @@ export function App() {
   const [acceptedInvitation, setAcceptedInvitation] = useState<InvitationKind | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ type: "month" });
+  const [walletDetail, setWalletDetail] = useState<string | null>(null);
   const [adding, setAdding] = useState<AddTarget | null>(null);
   const addTrigger = useRef<HTMLElement | null>(null);
   const [month, setMonth] = useState(() => dateToday().slice(0, 7));
@@ -286,6 +287,7 @@ export function App() {
   const toggle = () => setLang(lang === "en" ? "ar" : "en");
   const navigate = (type: Destination) => {
     setAdding(null);
+    if (type !== "wallets") setWalletDetail(null);
     setScreen({ type });
   };
   const invalidateHistory = () => setHistoryVersion(version => version + 1);
@@ -385,13 +387,14 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
-        {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} /></Suspense>}
+        {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner}
+          details={walletDetail} onDetails={setWalletDetail} onOpenIncome={id => openTransaction("income", id, "wallets")} /></Suspense>}
         {screen.type === "settings" && <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
           <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
           <WorkspaceExchangeRateSettings key={membershipScope} lang={lang} isOwner={isOwner} />
           {isOwner && <Suspense fallback={<p role="status">{t.loading}</p>}><CategoryCatalog key={session.workspaceId} lang={lang} /></Suspense>}
         </section>}
-        {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
+        {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage} isOwner={isOwner}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
         {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
@@ -406,7 +409,7 @@ export function App() {
       {adding === "choose" && canManage && <TransactionChooser lang={lang} onChoose={setAdding} onClose={closeAdd} />}
       {adding === "expense" && canManage && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} audioTranscription={session.audioTranscription}
         onSaved={entry => showSavedTransaction("expense", entry, destination)} onBack={closeAdd} />}
-      {adding === "income" && canManage && <IncomeForm lang={lang} onSaved={entry => showSavedTransaction("income", entry, destination)} onClose={closeAdd} />}
+      {adding === "income" && canManage && <IncomeForm lang={lang} isOwner={isOwner} onSaved={entry => showSavedTransaction("income", entry, destination)} onClose={closeAdd} />}
     </div>
     </WorkspaceInvitationProvider>
   </ActionFeedbackProvider></div></WorkspaceCategoriesProvider>;

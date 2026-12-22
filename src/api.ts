@@ -1,17 +1,24 @@
 import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, Member, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
-import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput, type IncomeMutation, type IncomeDeletion } from "../shared/income.ts";
 import { transactionsPath, type TransactionHistoryFilters, type TransactionHistoryPage } from "../shared/transactions.ts";
 import { categoriesPath, isCategoriesPath, type CatalogCategory, type CategoryCatalog, type CategoryInput, type CategoryPresentationInput } from "../shared/categories.ts";
 import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptanceReview } from "../shared/pilot-invitations.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { walletsPath, validateWalletInput, sameWalletInput, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
+import { walletsPath, validateWalletInput, sameWalletInput, type Wallet, type WalletInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
 export class ApiError extends Error {
-  constructor(readonly code: unknown) { super("The request did not succeed."); }
+  constructor(readonly code: unknown, readonly balances?: ProjectedWalletBalance[]) { super("The request did not succeed."); }
+}
+
+export function balanceWarning(error: unknown) {
+  if (error instanceof ApiError && error.code === "wallet-negative-balance" && Array.isArray(error.balances) &&
+    error.balances.length > 0 && error.balances.every(balance => balance && typeof balance.id === "string" && typeof balance.name === "string" &&
+      (balance.currency === "USD" || balance.currency === "LBP") && /^-?\d+(?:\.\d{1,2})?$/.test(balance.balance))) return error.balances;
+  return null;
 }
 
 export const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
@@ -40,7 +47,8 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   }
   if (!signal?.aborted && membershipRequest && response.status === 403) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   if (!response.ok) {
-    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"));
+    const balances = data && typeof data === "object" && "balances" in data && Array.isArray(data.balances) ? data.balances : undefined;
+    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances);
   }
   if (data === null) throw new ApiError("unavailable");
   return data as T;
@@ -53,8 +61,8 @@ function historyParams(after: string | null, filters: Record<string, string | un
   return params;
 }
 
-async function deleteTransaction(path: string, revision: number) {
-  const result = await request<{ deleted: true }>(path, { revision }, "DELETE");
+async function deleteTransaction(path: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) {
+  const result = await request<IncomeDeletion>(path, { revision, confirmedBalances }, "DELETE");
   if (result?.deleted !== true) throw new ApiError("unavailable");
   return result;
 }
@@ -186,8 +194,8 @@ export const api = {
   incomeDetails: (id: string, signal: AbortSignal) => request<IncomeDetails>(`${incomePath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
   recordIncome: (input: IncomeInput, submissionId: string = crypto.randomUUID()) => request<Income>(incomePath, input, "POST", undefined, submissionId),
   lookupIncomeSubmission: (id: string, signal?: AbortSignal) => request<Income>(`${incomePath}/submissions/${encodeURIComponent(id)}`, undefined, undefined, signal),
-  correctIncome: (id: string, input: IncomeCorrectionInput) => request<Income>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),
-  deleteIncome: (id: string, revision: number) => deleteTransaction(`${incomePath}/${encodeURIComponent(id)}`, revision),
+  correctIncome: (id: string, input: IncomeCorrectionInput) => request<IncomeMutation>(`${incomePath}/${encodeURIComponent(id)}`, input, "PATCH"),
+  deleteIncome: (id: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) => deleteTransaction(`${incomePath}/${encodeURIComponent(id)}`, revision, confirmedBalances),
   record: (expense: ExpenseInput, submissionId: string = crypto.randomUUID()) => request<Expense>("/api/expenses", expense, "POST", undefined, submissionId),
   lookup: (id: string, signal?: AbortSignal) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`, undefined, undefined, signal),
   lookupExpenseSubmission: (id: string, signal?: AbortSignal) => request<Expense>(`/api/expenses/submissions/${encodeURIComponent(id)}`, undefined, undefined, signal),

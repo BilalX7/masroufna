@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import type { Language } from "../shared/expenses.ts";
+import type { Currency, Language } from "../shared/expenses.ts";
 import { latinDigits } from "../shared/money.ts";
 import { validateWalletInput, walletNameMaxLength, walletTypes, type Wallet, type WalletInput } from "../shared/wallets.ts";
 import { failureCode } from "./api.ts";
@@ -11,14 +11,14 @@ import { CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 
-export function WalletForm({ lang, initial, preparing, onSave, onReview, onClose }: {
-  lang: Language; initial?: WalletInput; preparing: boolean;
+export function WalletForm({ lang, initial, initialCurrency = "USD", preparing, onSave, onReview, onClose }: {
+  lang: Language; initial?: WalletInput; initialCurrency?: Currency; preparing: boolean;
   onSave: (input: WalletInput, submissionId: string) => Promise<void>;
   onReview: (name: string) => Promise<Wallet | null>;
   onClose: () => void;
 }) {
   const t = copy[lang];
-  const [draft, setDraft] = useState<WalletInput>(initial ?? { name: "", currency: "USD", type: "cash", openingBalance: "0", isDefault: false });
+  const [draft, setDraft] = useState<WalletInput>(initial ?? { name: "", currency: initialCurrency, type: "cash", openingBalance: "0", isDefault: false });
   const [error, setError] = useState<unknown>(null);
   const [failure, setFailure] = useState<{ code: unknown; uncertain: boolean } | null>(null);
   const [reviewed, setReviewed] = useState<Wallet | null | undefined>(undefined);

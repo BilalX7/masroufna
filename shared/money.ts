@@ -43,7 +43,11 @@ function formatMinorUnits(value: bigint): string {
 
 function greatestCommonDivisor(left: bigint, right: bigint): bigint {
   while (right !== 0n) [left, right] = [right, left % right];
-  return left;
+  return left < 0n ? -left : left;
+}
+
+export function sumNativeAmounts(amounts: string[]): string {
+  return formatMinorUnits(amounts.reduce((total, amount) => total + scaledInteger(amount, amountDecimals), 0n)).replace(/\.0+$|(?<=\.\d)0$/, "");
 }
 
 type OriginalMoney = Pick<Expense["payment"], "originalAmount" | "currency" | "rate">;

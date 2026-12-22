@@ -1,4 +1,5 @@
 import type { Currency, Member } from "./expenses.ts";
+import type { WalletLink, WalletAssignment, ProjectedWalletBalance } from "./wallets.ts";
 
 export const incomePath = "/api/income";
 export const incomeNoteMaxLength = 300;
@@ -32,6 +33,7 @@ export type Income = {
   recorder: Member;
   rate: string | null;
   usdEquivalent: string;
+  wallet?: WalletLink;
 };
 
 export type IncomeInput = {
@@ -39,7 +41,7 @@ export type IncomeInput = {
   category: string;
   receivedOn: string;
   note?: string;
-} & ({ currency: "USD"; rate?: never } | { currency: "LBP"; rate: string });
+} & WalletAssignment & ({ currency: "USD"; rate?: never } | { currency: "LBP"; rate: string });
 
 export type IncomeCorrection = {
   id: string;
@@ -47,8 +49,11 @@ export type IncomeCorrection = {
   correctedAt: string;
   previousValues: Partial<Pick<Income, "category" | "rate" | "receivedOn" | "note"> & {
     original: Pick<Income, "originalAmount" | "currency">;
+    wallet: WalletLink | null;
   }>;
 };
 
 export type IncomeDetails = Income & { revision: number; corrections: IncomeCorrection[] };
-export type IncomeCorrectionInput = IncomeInput & { revision: number };
+export type IncomeCorrectionInput = IncomeInput & { revision: number; confirmedBalances?: ProjectedWalletBalance[] };
+export type IncomeMutation = Income & { restoredWallets?: string[] };
+export type IncomeDeletion = { deleted: true; restoredWallets?: string[] };
