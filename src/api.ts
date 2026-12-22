@@ -3,7 +3,7 @@ import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails
 import { transactionsPath, type TransactionHistoryFilters, type TransactionHistoryPage } from "../shared/transactions.ts";
 import { categoriesPath, isCategoriesPath, type CatalogCategory, type CategoryCatalog, type CategoryInput, type CategoryPresentationInput } from "../shared/categories.ts";
 import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
-import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
+import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -58,6 +58,12 @@ function isWorkspaceMember(member: WorkspaceMember): boolean {
     && (member.role === "owner" || member.role === "editor" || member.role === "viewer");
 }
 
+function isPendingInvitation(invitation: PendingWorkspaceInvitation): boolean {
+  return typeof invitation?.id === "string" && typeof invitation.email === "string"
+    && (invitation.role === "editor" || invitation.role === "viewer")
+    && typeof invitation.expiresAt === "number" && Number.isFinite(new Date(invitation.expiresAt).getTime());
+}
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
@@ -66,7 +72,8 @@ export const api = {
   acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
   members: async (signal: AbortSignal) => {
     const roster = await request<WorkspaceMembers>(membersPath, undefined, undefined, signal);
-    if (!Array.isArray(roster?.members) || !roster.members.every(isWorkspaceMember) || !Array.isArray(roster.invitations)) throw new ApiError("unavailable");
+    if (!Array.isArray(roster?.members) || !roster.members.every(isWorkspaceMember)
+      || !Array.isArray(roster.invitations) || !roster.invitations.every(isPendingInvitation)) throw new ApiError("unavailable");
     return roster;
   },
   categories: (signal: AbortSignal) => request<CategoryCatalog>(categoriesPath, undefined, undefined, signal),

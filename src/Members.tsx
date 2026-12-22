@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Mail, UserPlus, Users } from "lucide-react";
 import type { Language, WorkspaceRole } from "../shared/expenses.ts";
 import { workspaceFragment, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
-import { api, failureCode } from "./api.ts";
+import { api, failureCode, workspaceAccessNeedsRefresh } from "./api.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { copy, errorMessage, parentName, readableDateTime } from "./copy.ts";
 import { MemberAccessAction } from "./MemberAccessAction.tsx";
@@ -68,11 +68,11 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
   }
 
   function membersReviewed(id: string, roster: WorkspaceMembers) {
-    for (const member of data?.members ?? []) {
-      if (!roster.members.some(current => current.id === member.id)) onMemberRemoved(member.id);
-    }
+    const removed = (data?.members ?? []).filter(member => !roster.members.some(current => current.id === member.id));
+    for (const member of removed) onMemberRemoved(member.id);
+    if (removed.length === 0) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
     if (!roster.members.some(member => member.id === id && member.role !== "owner")) focusMembersAfterChange.current = true;
-    setData(roster);
+    setData(current => current && { ...current, members: roster.members });
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
