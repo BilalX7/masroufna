@@ -62,3 +62,4 @@ Ticket numbers follow the issue tracker within each feature.
 ## Wallets and Balances
 
 - [01 — Manage the Workspace Exchange Rate](wallets-and-balances/01-manage-workspace-exchange-rate.md)
+- [02 — Set up Wallets and view Opening Balances](wallets-and-balances/02-set-up-wallets-and-view-opening-balances.md)
