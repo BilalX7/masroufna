@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Language } from "../shared/expenses.ts";
-import type { CreatedWorkspaceInvitation, InvitationSubmissionReview, InvitedRole, PendingWorkspaceInvitation, WorkspaceMembers } from "../shared/workspace-invitations.ts";
+import type { InvitationSubmissionReview, InvitedRole, PendingWorkspaceInvitation, WorkspaceMembers } from "../shared/workspace-invitations.ts";
 import { api, failureCode } from "./api.ts";
 import { ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Button } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
+import { useWorkspaceInvitationState } from "./WorkspaceInvitationState.tsx";
 
-export type InvitationCreationAttempt = { submissionId: string; email: string; role: InvitedRole };
 type InvitationFailure =
   { kind: "create"; code: unknown } |
   { kind: "withdraw"; code: unknown; invitation: PendingWorkspaceInvitation } |
@@ -16,18 +16,16 @@ function uncertainWrite(code: unknown) {
   return !["request", "forbidden", "sign-in", "invite-email", "invite-role", "invite-not-pending"].includes(String(code));
 }
 
-export function useInvitationManagement({ lang, invitations, pendingCreation, onCreationAttempt, changeInvitations, reconcileRoster }: {
-  lang: Language; invitations: PendingWorkspaceInvitation[];
-  pendingCreation: InvitationCreationAttempt | null;
-  onCreationAttempt: (attempt: InvitationCreationAttempt | null) => void;
+export function useInvitationManagement({ lang, invitations, linkAvailable, changeInvitations, reconcileRoster }: {
+  lang: Language; invitations: PendingWorkspaceInvitation[]; linkAvailable: boolean;
   changeInvitations: (update: (current: PendingWorkspaceInvitation[]) => PendingWorkspaceInvitation[]) => void;
   reconcileRoster: (roster: WorkspaceMembers, before: PendingWorkspaceInvitation[]) => void;
 }) {
   const t = copy[lang];
   const { showSuccess } = useActionFeedback();
+  const { pendingCreation, created, startAttempt, discardAttempt, isCurrentAttempt, confirmCreation, clearLink } = useWorkspaceInvitationState();
   const [email, setEmail] = useState(pendingCreation?.email ?? "");
   const [role, setRole] = useState<InvitedRole>(pendingCreation?.role ?? "viewer");
-  const [created, setCreated] = useState<CreatedWorkspaceInvitation | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<InvitationFailure | null>(null);
   const [fieldError, setFieldError] = useState<unknown>(null);
@@ -46,12 +44,34 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
   const pendingTitle = useRef<HTMLHeadingElement>(null);
   const withdrawalTrigger = useRef<HTMLButtonElement | null>(null);
   const focusPending = useRef(false);
+  const observedCreated = useRef(created?.id);
+  const focusedLink = useRef<string | null>(null);
+  const reviewReturn = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     active.current = true;
     return () => { active.current = false; reviewRequest.current?.abort(); };
   }, []);
-  useEffect(() => { if (created) linkInput.current?.focus(); }, [created]);
+  useEffect(() => {
+    if (created && created.id !== observedCreated.current) {
+      const { token: _token, ...pending } = created;
+      putInvitation(pending);
+      setEmail("");
+      setNeedsCreationReview(false);
+      setCreationReview(null);
+      setFailure(current => current?.kind === "create" ? null : current);
+    }
+    observedCreated.current = created?.id;
+  }, [created]);
+  useEffect(() => {
+    if (!created || !linkAvailable || focusedLink.current === created.id) return;
+    focusedLink.current = created.id;
+    const frame = requestAnimationFrame(() => linkInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [created, linkAvailable]);
+  useEffect(() => {
+    if (busy === null && ((failure?.kind === "create" && creationReview) || (failure?.kind === "withdraw" && withdrawalReviewed !== null))) reviewReturn.current?.focus();
+  }, [failure, creationReview, withdrawalReviewed, busy]);
   useEffect(() => {
     if (!focusPending.current) return;
     focusPending.current = false;
@@ -76,14 +96,14 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
   }
 
   function clearAttempt() {
-    onCreationAttempt(null);
+    if (pendingCreation) discardAttempt(pendingCreation.submissionId);
     setNeedsCreationReview(false);
     setCreationReview(null);
   }
 
   function removeInvitation(id: string, resolveAttempt = true) {
     changeInvitations(current => current.filter(invitation => invitation.id !== id));
-    setCreated(current => current?.id === id ? null : current);
+    clearLink(id);
     if (resolveAttempt && creationReview?.status === "pending" && creationReview.invitation.id === id) clearAttempt();
   }
 
@@ -99,24 +119,20 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
     if (!start("create")) return;
     setFieldError(null);
     const attempt = pendingCreation ?? { submissionId: crypto.randomUUID(), email, role };
-    onCreationAttempt(attempt);
+    startAttempt(attempt);
     try {
       const invitation = await api.createWorkspaceInvitation(attempt.email, attempt.role, attempt.submissionId);
-      if (!active.current) return;
-      setCreated(invitation);
-      const { token: _token, ...pending } = invitation;
-      putInvitation(pending);
-      setEmail("");
-      clearAttempt();
-      showSuccess({ title: t.invitationCreated, detail: <><bdi>{invitation.email}</bdi> · {t.workspaceRoles[invitation.role]}</> });
+      confirmCreation(attempt.submissionId, invitation);
     } catch (error) {
-      if (!active.current) return;
       const code = failureCode(error);
+      if (!isCurrentAttempt(attempt.submissionId)) return;
+      const needsReview = uncertainWrite(code) || pendingCreation !== null;
+      if (!needsReview) discardAttempt(attempt.submissionId);
+      if (!active.current) return;
       setFieldError(code === "invite-email" || code === "invite-role" ? code : null);
       setCreationReview(null);
       setReviewError(null);
-      if (uncertainWrite(code)) setNeedsCreationReview(true);
-      else clearAttempt();
+      setNeedsCreationReview(needsReview);
       setFailure({ kind: "create", code });
     } finally { finish(); }
   }
@@ -140,9 +156,8 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
 
   function beginWithdrawal(invitation: PendingWorkspaceInvitation, trigger: HTMLButtonElement) {
     if (submitting.current) return;
-    withdrawalTrigger.current = trigger;
     if (blockedWithdrawal) setFailure(blockedWithdrawal);
-    else setConfirm(invitation);
+    else { withdrawalTrigger.current = trigger; setConfirm(invitation); }
   }
 
   function cancelWithdrawal() {
@@ -168,7 +183,24 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
       setReviewError(null);
       if (uncertainWrite(result.code) || result.code === "invite-not-pending") setBlockedWithdrawal(result);
       setFailure(result);
+      if (result.code === "invite-not-pending") {
+        // The server confirmed that the warning's invitation can no longer be used.
+        removeInvitation(invitation.id);
+        const controller = new AbortController();
+        reviewRequest.current = controller;
+        try { await reviewWithdrawal(invitation, controller.signal); }
+        catch (readFailure) { if (!controller.signal.aborted) setReviewError(failureCode(readFailure)); }
+      }
     } finally { finish(); }
+  }
+
+  async function reviewWithdrawal(invitation: PendingWorkspaceInvitation, signal: AbortSignal) {
+    const roster = await api.members(signal);
+    if (signal.aborted) return;
+    const pending = roster.invitations.some(current => current.id === invitation.id);
+    setWithdrawalReviewed(pending);
+    reconcileRoster(roster, invitations);
+    if (!pending) removeInvitation(invitation.id);
   }
 
   async function review() {
@@ -179,17 +211,19 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
     try {
       if (failure.kind === "create" && pendingCreation) {
         const result = await api.reviewInvitationSubmission(pendingCreation.submissionId, controller.signal);
-        if (controller.signal.aborted) return;
-        setCreationReview(result);
-        if (result.status === "pending") putInvitation(result.invitation);
-        else if (result.status === "unavailable") removeInvitation(result.id, false);
-      } else if (failure.kind === "withdraw") {
+        if (controller.signal.aborted || !isCurrentAttempt(pendingCreation.submissionId)) return;
+        if (result.status === "pending" && (result.invitation.email !== pendingCreation.email.trim().toLowerCase() || result.invitation.role !== pendingCreation.role)) {
+          throw new Error("Unconfirmed invitation review response");
+        }
         const roster = await api.members(controller.signal);
-        if (controller.signal.aborted) return;
-        const pending = roster.invitations.some(invitation => invitation.id === failure.invitation.id);
-        setWithdrawalReviewed(pending);
+        if (controller.signal.aborted || !isCurrentAttempt(pendingCreation.submissionId)) return;
         reconcileRoster(roster, invitations);
-        if (!pending) removeInvitation(failure.invitation.id);
+        if (result.status === "pending" && !roster.invitations.some(invitation => invitation.id === result.invitation.id)) {
+          setCreationReview({ status: "unavailable", id: result.invitation.id });
+        } else setCreationReview(result);
+        if (result.status === "unavailable") removeInvitation(result.id, false);
+      } else if (failure.kind === "withdraw") {
+        await reviewWithdrawal(failure.invitation, controller.signal);
       }
     } catch (error) {
       if (!controller.signal.aborted) setReviewError(failureCode(error));
@@ -239,7 +273,7 @@ export function useInvitationManagement({ lang, invitations, pendingCreation, on
         uncertainWrite(code) ? t.invitationCreateUncertain : t.invitationCreateFailed :
         uncertainWrite(code) ? t.invitationWithdrawUncertain : t.invitationWithdrawFailed}
       description={description} onDismiss={dismissFailure} actions={<>
-        <Button variant={needsReview && !reviewDone ? "outline" : "default"} disabled={busy !== null} onClick={dismissFailure}>
+        <Button ref={reviewReturn} variant={needsReview && !reviewDone ? "outline" : "default"} disabled={busy !== null} onClick={dismissFailure}>
           {failure.kind === "copy" ? t.copyManually : isCreateFailure && !reviewDone ? t.backToDraft : t.invitationReturnToMembers}
         </Button>
         {needsReview && !reviewDone && <Button disabled={busy !== null} onClick={() => void review()}>{busy === "review" ? t.loading : t.reviewPendingInvitations}</Button>}

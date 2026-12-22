@@ -45,6 +45,9 @@ export function Invitation({ kind, token, lang, toggle, onAccepted, onContinue, 
   const switchButton = useRef<HTMLButtonElement>(null);
   const continueButton = useRef<HTMLButtonElement>(null);
   const homeButton = useRef<HTMLButtonElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const signInButton = useRef<HTMLButtonElement>(null);
+  const reviewAction = useRef<HTMLButtonElement>(null);
   const signedIn = error !== "sign-in" && (localDemo ? localSignedIn : isHostedAppPath(window.location.pathname));
   const wrongAccount = error === "invite-wrong-account";
   const existingWorkspace = error === "already-in-workspace";
@@ -55,6 +58,9 @@ export function Invitation({ kind, token, lang, toggle, onAccepted, onContinue, 
     active.current = true;
     return () => { active.current = false; reviewRequest.current?.abort(); };
   }, []);
+  useEffect(() => {
+    if (review && !busy && errorOpen) reviewAction.current?.focus();
+  }, [review, busy, errorOpen]);
 
   function start() {
     if (submitting.current) return false;
@@ -128,7 +134,7 @@ export function Invitation({ kind, token, lang, toggle, onAccepted, onContinue, 
       setError(null);
       setReview(null);
     }
-    requestAnimationFrame(() => (acceptButton.current ?? switchButton.current ?? continueButton.current ?? homeButton.current)?.focus());
+    requestAnimationFrame(() => (acceptButton.current ?? switchButton.current ?? continueButton.current ?? accountButton.current ?? signInButton.current ?? homeButton.current)?.focus());
   }
 
   function switchAccount() {
@@ -137,6 +143,7 @@ export function Invitation({ kind, token, lang, toggle, onAccepted, onContinue, 
       setError(null);
       setErrorOpen(false);
       setReview(null);
+      requestAnimationFrame(() => accountButton.current?.focus());
       return;
     }
     const home = new URL("/", window.location.origin);
@@ -164,11 +171,11 @@ export function Invitation({ kind, token, lang, toggle, onAccepted, onContinue, 
         </p>}
         {error !== null && !errorOpen && <p className="mt-4 text-sm text-muted-foreground">{description}</p>}
         <div className="mt-6 grid w-full max-w-xs gap-2">
-          {!signedIn && (localDemo ? Object.entries(demoAccounts).map(([id, account]) =>
-            <Button variant="outline" className={pilot ? "rounded-full" : "flex-col gap-0.5 rounded-full"} key={id} disabled={busy} onClick={() => void chooseLocalAccount(id)}>
+          {!signedIn && (localDemo ? Object.entries(demoAccounts).map(([id, account], index) =>
+            <Button ref={index === 0 ? accountButton : undefined} variant="outline" className={pilot ? "rounded-full" : "flex-col gap-0.5 rounded-full"} key={id} disabled={busy} onClick={() => void chooseLocalAccount(id)}>
               {account[lang]}{!pilot && <bdi className="text-xs font-normal text-muted-foreground">{account.email}</bdi>}
             </Button>
-          ) : <Button className="min-h-11 rounded-full" onClick={() => window.location.assign(hostedAppPath)}>{t.signIn}</Button>)}
+          ) : <Button ref={signInButton} className="min-h-11 rounded-full" onClick={() => window.location.assign(hostedAppPath)}>{t.signIn}</Button>)}
           {canAccept && <Button ref={acceptButton} className="min-h-11 rounded-full" disabled={busy} onClick={() => void accept()}>
             {busy ? t.invitationAccepting : uncertain ? t.reviewInvitation : t.invitationAccept}
           </Button>}
@@ -181,11 +188,11 @@ export function Invitation({ kind, token, lang, toggle, onAccepted, onContinue, 
     {errorOpen && error !== null && <ActionFeedbackDialog lang={lang} pending={busy} resolved={review?.status === "accepted"}
       title={review?.status === "accepted" ? t.reviewInvitation : accountFailure ? t.invitationAccountFailed : uncertain ? t.invitationAcceptUncertain : t.invitationAcceptFailed}
       description={description} onDismiss={dismissError} actions={<>
-        <Button variant={wrongAccount || existingWorkspace || (uncertain && review?.status !== "pending") ? "outline" : "default"} disabled={busy} onClick={dismissError}>{t.back}</Button>
+        <Button ref={review?.status === "pending" ? reviewAction : undefined} variant={wrongAccount || existingWorkspace || (uncertain && review?.status !== "pending") ? "outline" : "default"} disabled={busy} onClick={dismissError}>{t.back}</Button>
         {wrongAccount && <Button onClick={switchAccount}>{t.invitationSwitchAccount}</Button>}
         {existingWorkspace && <Button onClick={onContinue}>{t.invitationContinue}</Button>}
         {uncertain && !review && <Button disabled={busy} onClick={() => void reviewAcceptance()}>{busy ? t.loading : t.reviewInvitation}</Button>}
-        {review?.status === "accepted" && <Button disabled={busy} onClick={() => void reviewAcceptance(true)}>{busy ? t.loading : t.invitationContinue}</Button>}
+        {review?.status === "accepted" && <Button ref={reviewAction} disabled={busy} onClick={() => void reviewAcceptance(true)}>{busy ? t.loading : t.invitationContinue}</Button>}
       </>}>
       {review?.status === "accepted" && <p className="mt-3 font-semibold [overflow-wrap:anywhere]"><bdi>{parentName(review.session.parent, lang)}</bdi> · {t.workspaceRoles[review.session.role]}</p>}
       {reviewError !== null && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}

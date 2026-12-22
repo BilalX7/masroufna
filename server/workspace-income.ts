@@ -7,7 +7,7 @@ import { requireReviewedRevision } from "./request-revision.ts";
 import { assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
-import { submissionRecordId } from "./transaction-submissions.ts";
+import { submissionRecordId } from "./submission-record-ids.ts";
 
 const entries = `${incomeDetails} WHERE i.household_id = ?`;
 const activeIncomeCategory = activeCategory("income");

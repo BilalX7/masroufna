@@ -6,17 +6,16 @@ import { api, failureCode, workspaceAccessNeedsRefresh } from "./api.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { copy, errorMessage, parentName, readableDateTime } from "./copy.ts";
 import { MemberAccessAction } from "./MemberAccessAction.tsx";
-import { useInvitationManagement, type InvitationCreationAttempt } from "./useInvitationManagement.tsx";
+import { useInvitationManagement } from "./useInvitationManagement.tsx";
+import { useWorkspaceInvitationState } from "./WorkspaceInvitationState.tsx";
 
 function RoleBadge({ role, lang }: { role: WorkspaceRole; lang: Language }) {
   return <span className="members-role shrink-0 rounded-full px-2.5 py-1 text-xs font-medium" data-role={role}>{copy[lang].workspaceRoles[role]}</span>;
 }
 
-export function Members({ lang, onMemberRemoved, pendingCreation, onCreationAttempt }: {
-  lang: Language; onMemberRemoved: (id: string) => void;
-  pendingCreation: InvitationCreationAttempt | null; onCreationAttempt: (attempt: InvitationCreationAttempt | null) => void;
-}) {
+export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRemoved: (id: string) => void }) {
   const t = copy[lang];
+  const { pendingCreation, created, clearLink } = useWorkspaceInvitationState();
   const [data, setData] = useState<WorkspaceMembers | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -27,12 +26,16 @@ export function Members({ lang, onMemberRemoved, pendingCreation, onCreationAtte
   useEffect(() => {
     const controller = new AbortController();
     api.members(controller.signal).then(next => {
-      if (!controller.signal.aborted) setData(next);
+      if (!controller.signal.aborted) {
+        setData(next);
+        if (created && !next.invitations.some(invitation => invitation.id === created.id)) clearLink(created.id);
+      }
     }, failure => {
       if (!controller.signal.aborted) setLoadError(failureCode(failure));
     });
     return () => controller.abort();
   }, [attempt]);
+  useEffect(() => { if (created && !data) setAttempt(previous => previous + 1); }, [created?.id]);
 
   useEffect(() => {
     if (!focusMembersAfterChange.current) return;
@@ -65,6 +68,8 @@ export function Members({ lang, onMemberRemoved, pendingCreation, onCreationAtte
     const removed = (data?.members ?? []).filter(member => !roster.members.some(current => current.id === member.id));
     for (const member of removed) onMemberRemoved(member.id);
     if (removed.length === 0) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
+    if (created && before.some(invitation => invitation.id === created.id)
+      && !roster.invitations.some(invitation => invitation.id === created.id)) clearLink(created.id);
     setData(current => {
       if (!current) return current;
       // Reconcile the reviewed roster while retaining invitation writes completed locally since the read began.
@@ -86,9 +91,9 @@ export function Members({ lang, onMemberRemoved, pendingCreation, onCreationAtte
     return api.members(signal);
   }
 
-  const invitationActions = useInvitationManagement({ lang, invitations: data?.invitations ?? [], pendingCreation, onCreationAttempt, reconcileRoster,
+  const invitationActions = useInvitationManagement({ lang, invitations: data?.invitations ?? [], linkAvailable: data !== null, reconcileRoster,
     changeInvitations: update => setData(current => current && { ...current, invitations: update(current.invitations) }) });
-  const { email, role, busy, created, fieldError, needsCreationReview, creationReview, linkInput, emailInput, createButton, pendingTitle } = invitationActions;
+  const { email, role, busy, fieldError, needsCreationReview, creationReview, linkInput, emailInput, createButton, pendingTitle } = invitationActions;
 
   return <>
     <h1 className="mb-6 text-3xl font-bold sm:mb-8 sm:text-4xl">{t.members}</h1>

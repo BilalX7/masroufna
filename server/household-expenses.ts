@@ -7,7 +7,7 @@ import { isCalendarDate } from "../shared/calendar.ts";
 import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 import { workspaceTransactions } from "./workspace-transactions.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
-import { submissionRecordId } from "./transaction-submissions.ts";
+import { submissionRecordId } from "./submission-record-ids.ts";
 
 const activeExpenseCategory = activeCategory("expense");
 

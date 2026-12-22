@@ -2,7 +2,7 @@ import type { CreatedWorkspaceInvitation, InvitationSubmissionReview, PendingWor
 import { createInvitationToken, hashPresentedInvitationToken, invitationExpired, invitationHash, invitationNow, invitationStateFields, invitedMemberName, resolveInvitationAcceptance, type InvitationState } from "./invitation-links.ts";
 import { RequestError } from "./request-error.ts";
 import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity, requireWorkspaceOwner } from "./workspace-memberships.ts";
-import { submissionRecordId } from "./transaction-submissions.ts";
+import { submissionRecordId } from "./submission-record-ids.ts";
 
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 const pendingInvitation = `withdrawn_at IS NULL AND accepted_member_id IS NULL AND NOT (${invitationExpired})`;
@@ -26,7 +26,7 @@ export async function createWorkspaceInvitation(db: D1Database, identity: string
   if (email.length > 254 || !/^[^\s@\x00-\x1f]+@[^\s@\x00-\x1f]+\.[^\s@\x00-\x1f]+$/.test(email)) throw new RequestError("invite-email");
   if (role !== "editor" && role !== "viewer") throw new RequestError("invite-role");
 
-  const id = submissionId ? await submissionRecordId("workspace-invitation", owner, submissionId) : crypto.randomUUID();
+  const id = submissionId !== undefined ? await submissionRecordId("workspace-invitation", owner, submissionId) : crypto.randomUUID();
   const token = createInvitationToken();
   const invitation = await db.prepare(`INSERT INTO workspace_invitations (id, workspace_id, token_hash, invited_identity, role, expires_at)
     VALUES (?, ?, ?, ?, ?, ${invitationNow} + ?) ON CONFLICT(id) DO NOTHING RETURNING expires_at AS expiresAt`)

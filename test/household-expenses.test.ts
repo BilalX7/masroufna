@@ -78,8 +78,9 @@ test("an uncertain Workspace Invitation creation can be reviewed without issuing
   const request = localRequests(db);
   const submissionId = crypto.randomUUID();
   const create = () => request("workspace-invitations", { member: "mom", method: "POST", submissionId, body: { email: "member-one@example.test", role: "editor" } });
-  const first = await create();
-  assert.equal(first.status, 201);
+  const responses = await Promise.all([create(), create()]);
+  assert.deepEqual(responses.map(response => response.status).sort(), [201, 409]);
+  const first = responses.find(response => response.status === 201)!;
   const invitation = await first.json() as { id: string; token: string; email: string; role: string; expiresAt: number };
   assert.equal((await create()).status, 409);
   const review = await request(`workspace-invitations/submissions/${submissionId}`, { member: "mom" });

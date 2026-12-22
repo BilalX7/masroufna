@@ -10,13 +10,20 @@ type SuccessMessage = { title: string; detail: ReactNode };
 const FeedbackContext = createContext<{ showSuccess: (message: SuccessMessage) => void; dismissSuccess: () => void } | null>(null);
 
 export function ActionFeedbackProvider({ lang, children, initialSuccess }: { lang: Language; children: ReactNode; initialSuccess?: SuccessMessage }) {
-  const [success, setSuccess] = useState<(SuccessMessage & { sequence: number }) | null>(() => initialSuccess ? { ...initialSuccess, sequence: 1 } : null);
+  const [success, setSuccess] = useState<(SuccessMessage & { sequence: number }) | null>(null);
+  const initialNotice = useRef(initialSuccess);
   const [modal, setModal] = useState<HTMLDialogElement | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const showSuccess = useCallback((message: SuccessMessage) => {
     setSuccess(previous => ({ ...message, sequence: (previous?.sequence ?? 0) + 1 }));
   }, []);
   const dismissSuccess = useCallback(() => setSuccess(null), []);
+  useEffect(() => {
+    if (initialNotice.current) {
+      showSuccess(initialNotice.current);
+      initialNotice.current = undefined;
+    }
+  }, [showSuccess]);
   useEffect(() => {
     if (!success) return;
     const timeout = window.setTimeout(() => setSuccess(current => current === success ? null : current), 2200);

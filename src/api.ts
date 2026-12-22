@@ -63,7 +63,8 @@ function isWorkspaceMember(member: WorkspaceMember): boolean {
 }
 
 function isPendingInvitation(invitation: PendingWorkspaceInvitation): boolean {
-  return typeof invitation?.id === "string" && typeof invitation.email === "string"
+  return typeof invitation?.id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(invitation.id)
+    && typeof invitation.email === "string"
     && (invitation.role === "editor" || invitation.role === "viewer")
     && typeof invitation.expiresAt === "number" && Number.isFinite(new Date(invitation.expiresAt).getTime());
 }
