@@ -23,9 +23,9 @@ export function useInvitationManagement({ lang, invitations, linkAvailable, chan
 }) {
   const t = copy[lang];
   const { showSuccess } = useActionFeedback();
-  const { pendingCreation, created, startAttempt, discardAttempt, isCurrentAttempt, confirmCreation, clearLink } = useWorkspaceInvitationState();
-  const [email, setEmail] = useState(pendingCreation?.email ?? "");
-  const [role, setRole] = useState<InvitedRole>(pendingCreation?.role ?? "viewer");
+  const { pendingCreation, created, rejectedCreation, startAttempt, discardAttempt, isCurrentAttempt, confirmCreation, rejectCreation, clearRejection, clearLink } = useWorkspaceInvitationState();
+  const [email, setEmail] = useState(pendingCreation?.email ?? rejectedCreation?.attempt.email ?? "");
+  const [role, setRole] = useState<InvitedRole>(pendingCreation?.role ?? rejectedCreation?.attempt.role ?? "viewer");
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<InvitationFailure | null>(null);
   const [fieldError, setFieldError] = useState<unknown>(null);
@@ -63,6 +63,18 @@ export function useInvitationManagement({ lang, invitations, linkAvailable, chan
     }
     observedCreated.current = created?.id;
   }, [created]);
+  useEffect(() => {
+    if (!pendingCreation) setNeedsCreationReview(false);
+    if (!rejectedCreation) return;
+    const { attempt, code } = rejectedCreation;
+    setEmail(attempt.email);
+    setRole(attempt.role);
+    setFieldError(code === "invite-email" || code === "invite-role" ? code : null);
+    setCreationReview(null);
+    setReviewError(null);
+    setFailure({ kind: "create", code });
+    clearRejection(attempt.submissionId);
+  }, [pendingCreation, rejectedCreation]);
   useEffect(() => {
     if (!created || !linkAvailable || focusedLink.current === created.id) return;
     focusedLink.current = created.id;
@@ -126,10 +138,13 @@ export function useInvitationManagement({ lang, invitations, linkAvailable, chan
     } catch (error) {
       const code = failureCode(error);
       if (!isCurrentAttempt(attempt.submissionId)) return;
-      const needsReview = uncertainWrite(code) || pendingCreation !== null;
-      if (!needsReview) discardAttempt(attempt.submissionId);
+      const validationRejected = code === "invite-email" || code === "invite-role" || code === "request";
+      const needsReview = uncertainWrite(code) || (pendingCreation !== null && !validationRejected);
+      if (!needsReview) {
+        rejectCreation(attempt.submissionId, code);
+        return;
+      }
       if (!active.current) return;
-      setFieldError(code === "invite-email" || code === "invite-role" ? code : null);
       setCreationReview(null);
       setReviewError(null);
       setNeedsCreationReview(needsReview);

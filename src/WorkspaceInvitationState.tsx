@@ -8,10 +8,13 @@ export type InvitationCreationAttempt = { submissionId: string; email: string; r
 type InvitationState = {
   pendingCreation: InvitationCreationAttempt | null;
   created: CreatedWorkspaceInvitation | null;
+  rejectedCreation: { attempt: InvitationCreationAttempt; code: unknown } | null;
   startAttempt: (attempt: InvitationCreationAttempt) => void;
   discardAttempt: (submissionId: string) => void;
   isCurrentAttempt: (submissionId: string) => boolean;
   confirmCreation: (submissionId: string, invitation: CreatedWorkspaceInvitation) => boolean;
+  rejectCreation: (submissionId: string, code: unknown) => void;
+  clearRejection: (submissionId: string) => void;
   clearLink: (id: string) => void;
 };
 const InvitationContext = createContext<InvitationState | null>(null);
@@ -29,6 +32,7 @@ export function WorkspaceInvitationProvider({ scope, lang, children }: { scope: 
   const key = `masroufna-invitation-creation:${scope}`;
   const [pendingCreation, setPendingCreation] = useState(() => storedAttempt(key));
   const [created, setCreated] = useState<CreatedWorkspaceInvitation | null>(null);
+  const [rejectedCreation, setRejectedCreation] = useState<InvitationState["rejectedCreation"]>(null);
   const currentAttempt = useRef(pendingCreation);
   const active = useRef(true);
   const { showSuccess } = useActionFeedback();
@@ -62,8 +66,16 @@ export function WorkspaceInvitationProvider({ scope, lang, children }: { scope: 
     return true;
   }
 
+  function rejectCreation(submissionId: string, code: unknown) {
+    if (!isCurrentAttempt(submissionId) || !currentAttempt.current) return;
+    const attempt = currentAttempt.current;
+    updateAttempt(null);
+    setRejectedCreation({ attempt, code });
+  }
+
   return <InvitationContext.Provider value={{
-    pendingCreation, created, startAttempt: updateAttempt, discardAttempt, isCurrentAttempt, confirmCreation,
+    pendingCreation, created, rejectedCreation, startAttempt: updateAttempt, discardAttempt, isCurrentAttempt, confirmCreation, rejectCreation,
+    clearRejection: submissionId => setRejectedCreation(current => current?.attempt.submissionId === submissionId ? null : current),
     clearLink: id => setCreated(current => current?.id === id ? null : current),
   }}>{children}</InvitationContext.Provider>;
 }
