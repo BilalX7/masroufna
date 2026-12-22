@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Mail, UserPlus, Users } from "lucide-react";
 import type { Language, WorkspaceRole } from "../shared/expenses.ts";
-import { workspaceFragment, type InvitedRole, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
+import { workspaceFragment, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 import { api, failureCode, workspaceAccessNeedsRefresh } from "./api.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { copy, errorMessage, parentName, readableDateTime } from "./copy.ts";
@@ -28,6 +28,7 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
   const pendingTitle = useRef<HTMLHeadingElement>(null);
   const membersTitle = useRef<HTMLHeadingElement>(null);
   const focusMembersAfterChange = useRef(false);
+  const invitationsBeforeReview = useRef<PendingWorkspaceInvitation[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,7 +73,21 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
     for (const member of removed) onMemberRemoved(member.id);
     if (removed.length === 0) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
     if (!roster.members.some(member => member.id === id && member.role !== "owner")) focusMembersAfterChange.current = true;
-    setData(current => current && { ...current, members: roster.members });
+    const before = invitationsBeforeReview.current;
+    setData(current => {
+      if (!current) return current;
+      // Reconcile the reviewed roster while retaining invitation writes completed locally since the read began.
+      const added = current.invitations.filter(invitation => !before.some(previous => previous.id === invitation.id));
+      const withdrawn = before.filter(invitation => !current.invitations.some(currentInvitation => currentInvitation.id === invitation.id));
+      const invitations = [...added, ...roster.invitations.filter(invitation =>
+        !added.some(newInvitation => newInvitation.id === invitation.id) && !withdrawn.some(oldInvitation => oldInvitation.id === invitation.id))];
+      return { members: roster.members, invitations };
+    });
+  }
+
+  function readForReview(signal: AbortSignal) {
+    invitationsBeforeReview.current = data?.invitations ?? [];
+    return api.members(signal);
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -172,7 +187,7 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
                 <bdi className="min-w-0 font-medium [overflow-wrap:anywhere]">{parentName(member, lang)}</bdi>
                 <RoleBadge role={member.role} lang={lang} />
               </div>
-              {member.role !== "owner" && <MemberAccessAction member={member} lang={lang}
+              {member.role !== "owner" && <MemberAccessAction member={member} lang={lang} readForReview={readForReview}
                 onChanged={updated => memberChanged(member.id, updated)} onReviewed={roster => membersReviewed(member.id, roster)} />}
             </li>)}
           </ul>

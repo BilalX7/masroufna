@@ -14,10 +14,11 @@ function outcomeUncertain(code: unknown) {
   return !["member-role", "member-unavailable", "request", "forbidden", "sign-in"].includes(String(code));
 }
 
-export function MemberAccessAction({ member, lang, onChanged, onReviewed }: {
+export function MemberAccessAction({ member, lang, onChanged, readForReview, onReviewed }: {
   member: WorkspaceMember;
   lang: Language;
   onChanged: (updated: WorkspaceMember | null) => void;
+  readForReview: (signal: AbortSignal) => Promise<WorkspaceMembers>;
   onReviewed: (roster: WorkspaceMembers) => void;
 }) {
   const t = copy[lang];
@@ -113,7 +114,7 @@ export function MemberAccessAction({ member, lang, onChanged, onReviewed }: {
     setPending("review");
     setReviewError(null);
     try {
-      const roster = await api.members(controller.signal);
+      const roster = await readForReview(controller.signal);
       if (!controller.signal.aborted) setReviewedRoster(roster);
     } catch (error) {
       if (!controller.signal.aborted) setReviewError(failureCode(error));
