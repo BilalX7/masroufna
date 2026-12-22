@@ -61,6 +61,13 @@ function TransactionBadge({ type, lang }: { type: TransactionType; lang: Languag
   </span>;
 }
 
+function IncomeWalletLabel({ income, lang, className }: { income: Income; lang: Language; className?: string }) {
+  const t = copy[lang];
+  return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
+    <bdi>{income.wallet?.name ?? t.walletUnlinked}</bdi>{income.wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}
+  </span>;
+}
+
 function CurrencyTotals({ totals, separate = false }: { totals: TransactionHistoryPage["summary"]["received"]["originalTotals"]; separate?: boolean }) {
   return <><Amount value={totals.USD} currency="USD" minimumFractionDigits={2} className="money min-w-0 whitespace-normal [overflow-wrap:anywhere]" />{!separate && " · "}<Amount value={totals.LBP} currency="LBP" className="money min-w-0 whitespace-normal [overflow-wrap:anywhere]" /></>;
 }
@@ -145,7 +152,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
                 {note ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
                   aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{note}</bdi></button> : "—"}
                 {voided && !combined && <span className="sr-only">{t.voidedStatus}</span>}
-                {row.type === "income" && <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]"><bdi>{row.source.wallet?.name ?? t.walletUnlinked}</bdi>{row.source.wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}</p>}
+                {row.type === "income" && <IncomeWalletLabel income={row.source} lang={lang} className="mt-1 block" />}
               </td>
               <td className="py-4">{note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
                 <button type="button" className="rounded-full hover:underline" aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>
@@ -175,7 +182,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
               <span className="text-xs text-muted-foreground">
                 <HistoryDate value={effectiveDate} lang={lang} /> · {parentName(recorder, lang)}
               </span>
-              {row.type === "income" && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]"><bdi>{row.source.wallet?.name ?? t.walletUnlinked}</bdi>{row.source.wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}</span>}
+              {row.type === "income" && <IncomeWalletLabel income={row.source} lang={lang} />}
             </div>
           </div>
           <div className="ms-auto grid min-w-0 max-w-full justify-items-end gap-1 text-sm">

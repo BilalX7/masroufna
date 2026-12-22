@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Currency, Language } from "../shared/expenses.ts";
-import type { Wallet, WalletAssignment, WalletLink, WalletOverview } from "../shared/wallets.ts";
-import { walletNameKey } from "../shared/wallets.ts";
+import type { Wallet, WalletAssignment, WalletMovementContext, WalletOverview } from "../shared/wallets.ts";
+import { walletNameKey, requiresWalletAssignment, isHistoricalWalletMovement, projectedWalletBalance } from "../shared/wallets.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, errorMessage } from "./copy.ts";
 import { useActionFeedback } from "./components/ActionFeedback.tsx";
@@ -9,10 +9,10 @@ import { Amount } from "./components/Amount.tsx";
 import { Button, Select } from "./components/ui.tsx";
 import { WalletForm } from "./WalletForm.tsx";
 
-type ExistingAssignment = { currency: Currency; effectiveDate: string; wallet?: WalletLink };
+type ExistingAssignment = WalletMovementContext & { signedAmount: string };
 
-export function useWalletAssignment({ lang, currency, effectiveDate, current, isOwner, error, clearError }: {
-  lang: Language; currency: Currency; effectiveDate: string; current?: ExistingAssignment; isOwner: boolean; error: unknown; clearError: () => void;
+export function useWalletAssignment({ lang, currency, effectiveDate, signedAmount, current, isOwner, error, clearError }: {
+  lang: Language; currency: Currency; effectiveDate: string; signedAmount: string | null; current?: ExistingAssignment; isOwner: boolean; error: unknown; clearError: () => void;
 }) {
   const t = copy[lang];
   const [overview, setOverview] = useState<WalletOverview | null>(null);
@@ -37,7 +37,7 @@ export function useWalletAssignment({ lang, currency, effectiveDate, current, is
     return () => controller.abort();
   }, [attempt, currentId]);
 
-  const required = overview?.trackingActive === true && (!current || current.wallet || current.currency !== currency || current.effectiveDate !== effectiveDate);
+  const required = overview?.trackingActive === true && requiresWalletAssignment(current, currency, effectiveDate);
   const eligible = (overview?.wallets ?? []).filter(wallet => wallet.currency === currency && !wallet.archived);
   if (retained?.currency === currency && retained.id === currentId && !eligible.some(wallet => wallet.id === retained.id)) eligible.push(retained);
   const defaultId = eligible.find(wallet => wallet.isDefault)?.id ?? (eligible.length === 1 ? eligible[0].id : "");
@@ -46,10 +46,16 @@ export function useWalletAssignment({ lang, currency, effectiveDate, current, is
   const sameDay = wallet?.openingDate === effectiveDate;
   const included = wallet && inclusion?.id === wallet.id && inclusion.date === effectiveDate ? inclusion.included :
     current?.wallet?.id === wallet?.id && current?.effectiveDate === effectiveDate && current?.currency === currency ? current.wallet?.includedInOpeningBalance : undefined;
-  const historical = wallet && (effectiveDate < wallet.openingDate || (sameDay && included === true));
+  const historical = wallet && isHistoricalWalletMovement(effectiveDate, wallet.openingDate, included);
   const validationError = loadError ? "wallet-unavailable" : !overview ? "wallet-unavailable" :
     required && !wallet ? "wallet-required" : required && sameDay && included === undefined ? "wallet-opening-inclusion" : null;
   const assignment: WalletAssignment = required && wallet ? { walletId: wallet.id, ...(sameDay && { includedInOpeningBalance: included }) } : {};
+  const affectedWallets = wallet && signedAmount !== null && !validationError
+    ? [...(overview?.wallets ?? []), ...(retained ? [retained] : [])].filter(choice => choice.id === wallet.id || choice.id === currentId)
+      .map(choice => ({ wallet: choice, balance: projectedWalletBalance(choice, current, {
+        wallet: { id: wallet.id, name: wallet.name, includedInOpeningBalance: Boolean(historical) }, signedAmount,
+      }) }))
+    : [];
 
   const control = loadError ? <div className="grid gap-2 text-sm"><span role="alert">{errorMessage(loadError, lang)}</span><Button variant="outline" onClick={refresh}>{t.retry}</Button></div> :
     !overview ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> :
@@ -57,13 +63,13 @@ export function useWalletAssignment({ lang, currency, effectiveDate, current, is
     !required ? <p className="text-sm text-muted-foreground">{t.walletUnlinked}</p> :
     <div className="grid gap-2">
       <label className="grid gap-1.5 text-sm font-semibold">{t.wallet}
-        <Select value={wallet?.id ?? ""} aria-invalid={error === "wallet-required" || error === "wallet-unavailable"} className="font-normal"
+        <Select aria-label={t.wallet} value={wallet?.id ?? ""} aria-invalid={error === "wallet-required" || error === "wallet-unavailable"} className="expense-control font-normal"
           onChange={event => { setSelection({ currency, id: event.target.value }); setInclusion(undefined); clearError(); }}>
           <option value="">{t.chooseWallet}</option>
           {eligible.map(choice => <option key={choice.id} value={choice.id}>{choice.name}{choice.isDefault ? ` · ${t.defaultWallet}` : ""}</option>)}
         </Select>
       </label>
-      {wallet && <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"><span>{t.walletBalance}</span>
+      {wallet && affectedWallets.length === 0 && <div className="flex flex-wrap justify-between gap-2 text-sm text-muted-foreground"><span>{t.walletBalance}</span>
         <Amount value={wallet.balance} currency={wallet.currency} className="money font-semibold" /></div>}
       {eligible.length === 0 && <div className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
         <p>{t.walletNoMatching}</p>
@@ -79,6 +85,16 @@ export function useWalletAssignment({ lang, currency, effectiveDate, current, is
         </label>)}
       </fieldset>}
       {historical && <p className="rounded-xl bg-sage-soft p-3 text-sm">{t.walletHistoricalHelp}</p>}
+      {affectedWallets.length > 0 && <section className="grid gap-2 rounded-xl bg-muted p-3 text-sm" aria-label={t.walletProjectedBalances}>
+        <h3 className="font-semibold">{t.walletProjectedBalances}</h3>
+        {affectedWallets.map(({ wallet: affected, balance }) => <div key={affected.id} className="grid gap-1">
+          <bdi className="font-medium [overflow-wrap:anywhere]">{affected.name}</bdi>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <span className="text-muted-foreground">{t.walletBalance} <Amount value={affected.balance} currency={affected.currency} className="money" /></span>
+            <span className={balance.startsWith("-") ? "text-destructive" : "text-primary"}>{t.walletProjectedBalance} <Amount value={balance} currency={affected.currency} className="money font-semibold" /></span>
+          </div>
+        </div>)}
+      </section>}
       {["wallet-required", "wallet-opening-inclusion", "wallet-unavailable"].includes(String(error)) && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>}
     </div>;
 

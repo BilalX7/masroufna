@@ -32,6 +32,7 @@ export function IncomeForm({ lang, correction, isOwner, onClose, onSaved }: {
   const { data, refresh } = useWorkspaceCategories();
   const [entry, setReviewedEntry] = useState(correction?.entry);
   const [amount, setAmount] = useState(entry?.originalAmount ?? "");
+  const originalAmount = parseAmount(amount);
   const [currency, setCurrency] = useState<Currency>(entry?.currency ?? "USD");
   const [category, setCategory] = useState(entry?.category === uncategorizedIncomeCategory ? "" : entry?.category ?? "");
   const entryRate = useTransactionRate(correction?.entry.rate);
@@ -39,8 +40,8 @@ export function IncomeForm({ lang, correction, isOwner, onClose, onSaved }: {
   const [note, setNote] = useState(entry?.note ?? "");
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<{ input: IncomeInput; balances: ProjectedWalletBalance[] } | null>(null);
-  const wallet = useWalletAssignment({ lang, currency, effectiveDate: receivedOn, isOwner, error, clearError: () => setError(null),
-    current: entry && { currency: entry.currency, effectiveDate: entry.receivedOn, wallet: entry.wallet } });
+  const wallet = useWalletAssignment({ lang, currency, effectiveDate: receivedOn, signedAmount: originalAmount, isOwner, error, clearError: () => setError(null),
+    current: entry && { currency: entry.currency, effectiveDate: entry.receivedOn, wallet: entry.wallet, signedAmount: entry.originalAmount } });
   const [saveFailure, setSaveFailure] = useState<RecordSaveFailure | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<Extract<RecordSaveFailure, { type: "uncertain" }> | null>(null);
   const [correctionError, setCorrectionError] = useState<CorrectionFailure | null>(null);
@@ -53,7 +54,6 @@ export function IncomeForm({ lang, correction, isOwner, onClose, onSaved }: {
   const activeForm = useRef(false);
   const amountField = useRef<HTMLInputElement>(null);
   const today = dateToday();
-  const originalAmount = parseAmount(amount);
   const confirmedRate = currency === "LBP" ? parseExchangeRate(entryRate.value) : null;
   const close = correction && (blockedCorrection || entry?.revision !== correction.entry.revision) ? correction.onRefresh : onClose;
   const dialog = useModalDialog(() => { if (!submitting.current && !quickCategory.creating && !wallet.creating && !warning && !saveFailure && !correctionError) close(); });

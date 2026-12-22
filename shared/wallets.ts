@@ -1,5 +1,5 @@
 import type { Currency } from "./expenses.ts";
-import { parseOpeningBalance, sumPayments } from "./money.ts";
+import { parseOpeningBalance, sumNativeAmounts, sumPayments } from "./money.ts";
 import type { Income } from "./income.ts";
 
 export const walletsPath = "/api/wallets";
@@ -20,6 +20,25 @@ export type Wallet = WalletInput & { id: string; openingDate: string; balance: s
 export type WalletLink = { id: string; name: string; includedInOpeningBalance: boolean };
 export type WalletAssignment = { walletId?: string; includedInOpeningBalance?: boolean };
 export type ProjectedWalletBalance = { id: string; name: string; currency: Currency; balance: string };
+export type WalletMovementContext = { currency: Currency; effectiveDate: string; wallet?: WalletLink };
+type WalletImpact = { wallet?: WalletLink; signedAmount: string };
+
+export function requiresWalletAssignment(current: WalletMovementContext | undefined, currency: Currency, effectiveDate: string) {
+  return !current || Boolean(current.wallet) || current.currency !== currency || current.effectiveDate !== effectiveDate;
+}
+
+export function isHistoricalWalletMovement(effectiveDate: string, openingDate: string, alreadyIncluded?: boolean) {
+  return effectiveDate < openingDate || (effectiveDate === openingDate && alreadyIncluded === true);
+}
+
+export function projectedWalletBalance(wallet: Pick<Wallet, "id" | "balance">, previous?: WalletImpact, next?: WalletImpact) {
+  function amount(impact?: WalletImpact) {
+    return impact?.wallet?.id === wallet.id && !impact.wallet.includedInOpeningBalance ? impact.signedAmount : "0";
+  }
+  const previousAmount = amount(previous);
+  const release = previousAmount.startsWith("-") ? previousAmount.slice(1) : `-${previousAmount}`;
+  return sumNativeAmounts([wallet.balance, release, amount(next)]);
+}
 
 export type WalletOverview = {
   trackingActive: boolean;

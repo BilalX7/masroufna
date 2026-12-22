@@ -1,6 +1,6 @@
 import type { Income } from "../shared/income.ts";
 import { compareAmounts, sumNativeAmounts } from "../shared/money.ts";
-import type { ProjectedWalletBalance, Wallet, WalletLink } from "../shared/wallets.ts";
+import { requiresWalletAssignment, isHistoricalWalletMovement, projectedWalletBalance, type ProjectedWalletBalance, type Wallet, type WalletLink } from "../shared/wallets.ts";
 import { RequestError } from "./request-error.ts";
 
 const applicableIncome = `(SELECT json_group_array(original_amount) FROM (
@@ -42,7 +42,7 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
   }
   let link: WalletLink | undefined;
   if (next && active) {
-    const needsAssignment = !current || current.wallet || current.currency !== next.currency || current.receivedOn !== next.receivedOn;
+    const needsAssignment = requiresWalletAssignment(current && { ...current, effectiveDate: current.receivedOn }, next.currency, next.receivedOn);
     if (needsAssignment) {
       const id = submitted.walletId ?? (current?.currency === next.currency ? current.wallet?.id : undefined);
       if (typeof id !== "string" || !id) throw new RequestError("wallet-required");
@@ -53,7 +53,7 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
       const sameAssignment = current?.wallet?.id === id && current.receivedOn === next.receivedOn && current.currency === next.currency;
       const included = submitted.includedInOpeningBalance ?? (sameAssignment ? current?.wallet?.includedInOpeningBalance : undefined);
       if (next.receivedOn === wallet.openingDate && typeof included !== "boolean") throw new RequestError("wallet-opening-inclusion");
-      link = { id, name: wallet.name, includedInOpeningBalance: next.receivedOn < wallet.openingDate || (next.receivedOn === wallet.openingDate && included === true) };
+      link = { id, name: wallet.name, includedInOpeningBalance: isHistoricalWalletMovement(next.receivedOn, wallet.openingDate, included === true) };
     } else if (submitted.walletId !== undefined) {
       throw new RequestError("wallet-required");
     }
@@ -64,9 +64,8 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
   const affected = rows.filter(row => row.id === current?.wallet?.id || row.id === link?.id);
   const projected = affected.map(row => {
     const wallet = walletFromRow(row);
-    const release = current?.wallet?.id === row.id && !current.wallet.includedInOpeningBalance ? `-${current.originalAmount}` : "0";
-    const apply = next && link?.id === row.id && !link.includedInOpeningBalance ? next.originalAmount : "0";
-    const balance = sumNativeAmounts([wallet.balance, release, apply]);
+    const balance = projectedWalletBalance(wallet, current && { wallet: current.wallet, signedAmount: current.originalAmount },
+      next && { wallet: link, signedAmount: next.originalAmount });
     return { wallet, balance };
   });
   const worsensNegative = projected.some(({ wallet, balance }) => compareAmounts(balance, "0") < 0 && compareAmounts(balance, wallet.balance) < 0);

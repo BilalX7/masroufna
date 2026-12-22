@@ -17,7 +17,7 @@ export class ApiError extends Error {
 export function balanceWarning(error: unknown) {
   if (error instanceof ApiError && error.code === "wallet-negative-balance" && Array.isArray(error.balances) &&
     error.balances.length > 0 && error.balances.every(balance => balance && typeof balance.id === "string" && typeof balance.name === "string" &&
-      (balance.currency === "USD" || balance.currency === "LBP") && /^-?\d+(?:\.\d{1,2})?$/.test(balance.balance))) return error.balances;
+      (balance.currency === "USD" || balance.currency === "LBP") && typeof balance.balance === "string" && /^-?\d+(?:\.\d{1,2})?$/.test(balance.balance))) return error.balances;
   return null;
 }
 

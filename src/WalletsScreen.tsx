@@ -40,6 +40,7 @@ function WalletDetails({ id, lang, onClose, onOpenIncome }: { id: string; lang: 
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(25);
   useEffect(() => {
     const controller = new AbortController();
     api.wallet(id, controller.signal).then(next => {
@@ -71,16 +72,17 @@ function WalletDetails({ id, lang, onClose, onOpenIncome }: { id: string; lang: 
         <h3 className="font-semibold">{t.walletHistory}</h3>
         {!wallet.income?.length ? <p className="text-sm text-muted-foreground">{t.walletHistoryEmpty}</p> :
           <ul className="divide-y divide-border rounded-xl border border-border">
-            {wallet.income.map(entry => <li key={entry.id} className="grid gap-1 p-3">
+            {wallet.income.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <button type="button" onClick={() => onOpenIncome(entry.id)} className="text-start font-semibold hover:underline"><CategoryLabel category={entry.category} lang={lang} /></button>
                 <Amount value={entry.originalAmount} currency={entry.currency} signDisplay="always" className="money font-semibold" />
               </div>
               <p className="text-xs text-muted-foreground"><HistoryDate value={entry.receivedOn} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
               {entry.note && <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.note}</p>}
-              {entry.wallet?.includedInOpeningBalance && <p className="text-sm text-muted-foreground">{t.walletHistorical} · <Amount value="0" currency={entry.currency} /></p>}
+              {entry.wallet?.includedInOpeningBalance && <p className="text-sm text-muted-foreground">{t.walletHistorical} · <Amount value="0" currency={entry.currency} className="money" /></p>}
             </li>)}
           </ul>}
+        {(wallet.income?.length ?? 0) > visibleCount && <Button variant="outline" className="justify-self-center rounded-full" onClick={() => setVisibleCount(count => count + 25)}>{t.loadMore}</Button>}
       </section></>}
     </div>
   </dialog>;
