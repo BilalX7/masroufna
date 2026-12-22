@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, Mail, UserPlus, Users } from "lucide-react";
 import type { Language, WorkspaceRole } from "../shared/expenses.ts";
 import { workspaceFragment, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
@@ -6,26 +6,20 @@ import { api, failureCode, workspaceAccessNeedsRefresh } from "./api.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 import { copy, errorMessage, parentName, readableDateTime } from "./copy.ts";
 import { MemberAccessAction } from "./MemberAccessAction.tsx";
+import { useInvitationManagement, type InvitationCreationAttempt } from "./useInvitationManagement.tsx";
 
 function RoleBadge({ role, lang }: { role: WorkspaceRole; lang: Language }) {
   return <span className="members-role shrink-0 rounded-full px-2.5 py-1 text-xs font-medium" data-role={role}>{copy[lang].workspaceRoles[role]}</span>;
 }
 
-export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRemoved: (id: string) => void }) {
+export function Members({ lang, onMemberRemoved, pendingCreation, onCreationAttempt }: {
+  lang: Language; onMemberRemoved: (id: string) => void;
+  pendingCreation: InvitationCreationAttempt | null; onCreationAttempt: (attempt: InvitationCreationAttempt | null) => void;
+}) {
   const t = copy[lang];
   const [data, setData] = useState<WorkspaceMembers | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState<unknown>(null);
-  const [createError, setCreateError] = useState<unknown>(null);
-  const [withdrawError, setWithdrawError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<InvitedRole>("viewer");
-  const [created, setCreated] = useState<{ id: string; token: string } | null>(null);
-  const [copyStatus, setCopyStatus] = useState<"copied" | "selected" | null>(null);
-  const [withdrawn, setWithdrawn] = useState(false);
-  const linkInput = useRef<HTMLInputElement>(null);
-  const pendingTitle = useRef<HTMLHeadingElement>(null);
   const membersTitle = useRef<HTMLHeadingElement>(null);
   const focusMembersAfterChange = useRef(false);
   const invitationsBeforeReview = useRef<PendingWorkspaceInvitation[]>([]);
@@ -40,7 +34,6 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
     return () => controller.abort();
   }, [attempt]);
 
-  useEffect(() => { if (created) linkInput.current?.focus(); }, [created]);
   useEffect(() => {
     if (!focusMembersAfterChange.current) return;
     focusMembersAfterChange.current = false;
@@ -68,12 +61,10 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
     }
   }
 
-  function membersReviewed(id: string, roster: WorkspaceMembers) {
+  function reconcileRoster(roster: WorkspaceMembers, before: PendingWorkspaceInvitation[]) {
     const removed = (data?.members ?? []).filter(member => !roster.members.some(current => current.id === member.id));
     for (const member of removed) onMemberRemoved(member.id);
     if (removed.length === 0) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
-    if (!roster.members.some(member => member.id === id && member.role !== "owner")) focusMembersAfterChange.current = true;
-    const before = invitationsBeforeReview.current;
     setData(current => {
       if (!current) return current;
       // Reconcile the reviewed roster while retaining invitation writes completed locally since the read began.
@@ -85,60 +76,19 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
     });
   }
 
+  function membersReviewed(id: string, roster: WorkspaceMembers) {
+    if (!roster.members.some(member => member.id === id && member.role !== "owner")) focusMembersAfterChange.current = true;
+    reconcileRoster(roster, invitationsBeforeReview.current);
+  }
+
   function readForReview(signal: AbortSignal) {
     invitationsBeforeReview.current = data?.invitations ?? [];
     return api.members(signal);
   }
 
-  async function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy("create");
-    setCreateError(null);
-    try {
-      const { token, ...invitation } = await api.createWorkspaceInvitation(email, role);
-      setCreated({ id: invitation.id, token });
-      setCopyStatus(null);
-      setData(current => current && { ...current, invitations: [invitation, ...current.invitations.filter(existing => existing.id !== invitation.id)] });
-      setEmail("");
-    } catch (failure) {
-      setCreateError(failureCode(failure));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function copyLink() {
-    const input = linkInput.current;
-    if (!input) return;
-    try {
-      await navigator.clipboard.writeText(input.value);
-      setCopyStatus("copied");
-    } catch {
-      input.focus();
-      input.select();
-      setCopyStatus("selected");
-    }
-  }
-
-  async function withdraw(id: string) {
-    setBusy(id);
-    setWithdrawError(null);
-    setWithdrawn(false);
-    try {
-      await api.withdrawWorkspaceInvitation(id);
-      setWithdrawn(true);
-    } catch (failure) {
-      const code = failureCode(failure);
-      setWithdrawError(code);
-      if (code !== "invite-not-pending") return;
-      refresh();
-    } finally {
-      setBusy(null);
-    }
-    pendingTitle.current?.focus();
-    if (created?.id === id) setCreated(null);
-    setData(current => current && { ...current, invitations: current.invitations.filter(invitation => invitation.id !== id) });
-  }
+  const invitationActions = useInvitationManagement({ lang, invitations: data?.invitations ?? [], pendingCreation, onCreationAttempt, reconcileRoster,
+    changeInvitations: update => setData(current => current && { ...current, invitations: update(current.invitations) }) });
+  const { email, role, busy, created, fieldError, needsCreationReview, creationReview, linkInput, emailInput, createButton, pendingTitle } = invitationActions;
 
   return <>
     <h1 className="mb-6 text-3xl font-bold sm:mb-8 sm:text-4xl">{t.members}</h1>
@@ -149,34 +99,44 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
     {data && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] xl:gap-6">
       <section className="page-card members-card p-5 sm:p-6" aria-labelledby="invite-someone">
         <h2 id="invite-someone" className="mb-4 flex items-center gap-2 text-lg font-semibold"><UserPlus size={20} strokeWidth={1.8} aria-hidden />{t.inviteSomeone}</h2>
-        <form className="grid gap-4" onSubmit={create}>
+        <form className="grid gap-4" onSubmit={invitationActions.create}>
           <label className="grid gap-1.5 text-sm font-medium">
             {t.inviteEmail}
-            <Input type="email" dir="ltr" className="rounded-xl text-start" autoComplete="email" value={email}
-              maxLength={254} required disabled={busy !== null} onChange={event => setEmail(event.target.value)} />
+            <Input ref={emailInput} type="email" dir="ltr" className="rounded-xl text-start" autoComplete="email" value={email}
+              maxLength={254} required disabled={busy !== null || pendingCreation !== null} aria-invalid={fieldError === "invite-email"}
+              aria-describedby={fieldError === "invite-email" ? "invite-email-error" : undefined}
+              onChange={event => invitationActions.setEmail(event.target.value)} />
+            {fieldError === "invite-email" && <span id="invite-email-error" role="alert" className="text-sm text-destructive">{errorMessage(fieldError, lang)}</span>}
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
             {t.inviteRole}
-            <Select className="rounded-xl" value={role} disabled={busy !== null} onChange={event => setRole(event.target.value === "editor" ? "editor" : "viewer")}>
+            <Select className="rounded-xl" value={role} disabled={busy !== null || pendingCreation !== null} aria-invalid={fieldError === "invite-role"}
+              aria-describedby={fieldError === "invite-role" ? "invite-role-error" : undefined}
+              onChange={event => invitationActions.setRole(event.target.value === "editor" ? "editor" : "viewer")}>
               <option value="viewer">{t.workspaceRoles.viewer}</option>
               <option value="editor">{t.workspaceRoles.editor}</option>
             </Select>
+            {fieldError === "invite-role" && <span id="invite-role-error" role="alert" className="text-sm text-destructive">{errorMessage(fieldError, lang)}</span>}
           </label>
-          <Button type="submit" className="justify-self-start rounded-full" disabled={busy !== null}>
-            <Mail size={17} strokeWidth={1.8} aria-hidden />{busy === "create" ? t.creatingInvitation : t.createInvitation}
+          <Button ref={createButton} type="submit" className="justify-self-start rounded-full" disabled={busy !== null}>
+            <Mail size={17} strokeWidth={1.8} aria-hidden />{busy === "create" ? t.creatingInvitation : needsCreationReview ? t.reviewInvitation : t.createInvitation}
           </Button>
+          {needsCreationReview && creationReview?.status === "pending" && <div className="grid gap-2 text-sm text-muted-foreground">
+            <p>{t.invitationReviewPending}</p>
+            <Button className="justify-self-start rounded-full text-destructive" variant="outline" disabled={busy !== null}
+              onClick={event => invitationActions.beginWithdrawal(creationReview.invitation, event.currentTarget)}>{t.withdrawInvitation}</Button>
+          </div>}
         </form>
         {created && <div className="mt-5 grid gap-2 border-t border-border pt-4">
+          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]"><bdi>{created.email}</bdi> · {t.workspaceRoles[created.role]}</p>
           <label className="grid gap-1.5 text-sm font-medium">
             {t.invitationLink}
             <Input ref={linkInput} className="min-w-0 rounded-xl text-sm" readOnly dir="ltr"
               value={`${window.location.origin}/#${workspaceFragment}=${created.token}`} onFocus={event => event.target.select()} />
           </label>
           <p className="text-sm text-muted-foreground">{t.shareInvitation}</p>
-          <Button variant="outline" className="justify-self-start rounded-full" onClick={() => void copyLink()}><Copy size={16} strokeWidth={1.8} aria-hidden />{t.copyInvitation}</Button>
-          <p role="status" className="text-sm text-primary">{copyStatus && (copyStatus === "copied" ? t.invitationCopied : t.selectInvitation)}</p>
+          <Button variant="outline" className="justify-self-start rounded-full" disabled={busy !== null} onClick={() => void invitationActions.copyLink()}><Copy size={16} strokeWidth={1.8} aria-hidden />{t.copyInvitation}</Button>
         </div>}
-        {createError != null && <p role="alert" className="mt-4 rounded-xl bg-destructive-surface px-4 py-3 text-sm">{errorMessage(createError, lang)}</p>}
       </section>
       <div className="grid min-w-0 gap-4 xl:gap-6">
         <section className="page-card members-card p-5 sm:p-6" aria-labelledby="current-members">
@@ -206,16 +166,15 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
                 <div className="flex flex-wrap items-center gap-2">
                   <RoleBadge role={invitation.role} lang={lang} />
                   <Button variant="ghost" className="rounded-full text-sm text-destructive" disabled={busy !== null}
-                    aria-label={`${t.withdrawInvitation} ${invitation.email}`} onClick={() => void withdraw(invitation.id)}>
+                    aria-label={`${t.withdrawInvitation} ${invitation.email}`} onClick={event => invitationActions.beginWithdrawal(invitation, event.currentTarget)}>
                     {busy === invitation.id ? t.withdrawingInvitation : t.withdrawInvitation}
                   </Button>
                 </div>
               </li>)}
             </ul>}
-          {withdrawn && <p role="status" className="mt-2 text-sm text-primary">{t.invitationWithdrawn}</p>}
-          {withdrawError != null && <p role="alert" className="mt-3 rounded-xl bg-destructive-surface px-4 py-3 text-sm">{errorMessage(withdrawError, lang)}</p>}
         </section>
       </div>
     </div>}
+    {invitationActions.feedback}
   </>;
 }

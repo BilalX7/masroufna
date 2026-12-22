@@ -1,5 +1,5 @@
 import type { Member, Session } from "../shared/expenses.ts";
-import { pilotAcceptancePath, pilotDemoAccounts } from "../shared/pilot-invitations.ts";
+import { pilotAcceptancePath, pilotDemoAccounts, pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import { workspaceDemoAccounts } from "../shared/workspace-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
 import { isCategoriesPath } from "../shared/categories.ts";
@@ -35,7 +35,7 @@ export default {
     const cookieValue = request.headers.get("Cookie")?.split(";").map(value => value.trim())
       .find(value => value.startsWith(`${cookie}=`))?.slice(cookie.length + 1);
     const identity = cookieValue ? testIdentities.get(cookieValue) ?? null : null;
-    if (url.pathname === pilotAcceptancePath) return pilotInvitationResponse(request, url, env.DB, identity, true, env);
+    if (url.pathname === pilotAcceptancePath || url.pathname === pilotInvitationReviewPath) return pilotInvitationResponse(request, url, env.DB, identity, true, env);
     if (isWorkspaceMembersPath(url.pathname)) return workspaceMembersResponse(request, url, env.DB, identity, true, env);
     try {
       if (url.pathname === "/api/session" && request.method === "GET") {

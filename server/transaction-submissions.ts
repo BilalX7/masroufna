@@ -1,11 +1,11 @@
 import type { Membership } from "./workspace-memberships.ts";
 import { RequestError } from "./request-error.ts";
 
-export async function submissionRecordId(kind: "expense" | "income", actor: Membership, submissionId: string): Promise<string> {
+export async function submissionRecordId(kind: "expense" | "income" | "workspace-invitation", actor: Membership, submissionId: string): Promise<string> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) throw new RequestError("request");
-  // Preserve the existing Expense identity encoding. Income has a separate namespace.
+  // Preserve the existing Expense identity encoding. Other submissions use separate namespaces.
   const scope = [actor.workspaceId, actor.id, submissionId.toLowerCase()];
-  if (kind === "income") scope.unshift(kind);
+  if (kind !== "expense") scope.unshift(kind);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(scope)));
   const bytes = new Uint8Array(digest).slice(0, 16);
   bytes[6] = (bytes[6] & 0x0f) | 0x50;

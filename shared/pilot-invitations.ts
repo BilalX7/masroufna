@@ -1,4 +1,7 @@
+import type { SignedInSession } from "./expenses.ts";
+
 export const pilotAcceptancePath = "/api/pilot-invitations/accept";
+export const pilotInvitationReviewPath = "/api/pilot-invitations/review";
 export const pilotFragment = "pilot";
 
 export const pilotDemoAccounts = {
@@ -8,3 +11,4 @@ export const pilotDemoAccounts = {
 
 export type PilotInviteError = "invite-invalid" | "invite-wrong-account" | "invite-expired" |
   "invite-withdrawn" | "invite-used" | "already-in-workspace";
+export type InvitationAcceptanceReview = { status: "pending" } | { status: "accepted"; session: SignedInSession };

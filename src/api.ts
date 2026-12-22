@@ -1,9 +1,9 @@
-import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
+import type { CorrectionInput, Expense, ExpenseDetails, ExpenseHistoryFilters, ExpenseHistoryPage, ExpenseInput, Member, MonthReview, Session, SignedInSession } from "../shared/expenses.ts";
 import { incomePath, type Income, type IncomeCorrectionInput, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
 import { transactionsPath, type TransactionHistoryFilters, type TransactionHistoryPage } from "../shared/transactions.ts";
 import { categoriesPath, isCategoriesPath, type CatalogCategory, type CategoryCatalog, type CategoryInput, type CategoryPresentationInput } from "../shared/categories.ts";
-import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
-import { membersPath, workspaceAcceptancePath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
+import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptanceReview } from "../shared/pilot-invitations.ts";
+import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
@@ -21,7 +21,8 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path);
-  const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`);
+  const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
+    (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
   if (response.status === 401) {
     if (!signal?.aborted && !import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
     if (!signal?.aborted && import.meta.env.DEV && (workspaceRecordRequest || membershipRequest)) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
@@ -53,9 +54,12 @@ async function deleteTransaction(path: string, revision: number) {
   return result;
 }
 
+function isMember(member: Member): boolean {
+  return typeof member?.id === "string" && member.id.length > 0 && typeof member.name === "string" && typeof member.nameAr === "string";
+}
+
 function isWorkspaceMember(member: WorkspaceMember): boolean {
-  return typeof member?.id === "string" && typeof member.name === "string" && typeof member.nameAr === "string"
-    && (member.role === "owner" || member.role === "editor" || member.role === "viewer");
+  return isMember(member) && (member.role === "owner" || member.role === "editor" || member.role === "viewer");
 }
 
 function isPendingInvitation(invitation: PendingWorkspaceInvitation): boolean {
@@ -64,12 +68,33 @@ function isPendingInvitation(invitation: PendingWorkspaceInvitation): boolean {
     && typeof invitation.expiresAt === "number" && Number.isFinite(new Date(invitation.expiresAt).getTime());
 }
 
+function isSignedInSession(session: SignedInSession): boolean {
+  return isMember(session?.parent) && typeof session.workspaceId === "string" && session.workspaceId.length > 0
+    && (session.role === "owner" || session.role === "editor" || session.role === "viewer")
+    && Array.isArray(session.parents) && session.parents.every(isMember)
+    && session.parents.some(parent => parent.id === session.parent.id) && typeof session.localSignIn === "boolean";
+}
+
+async function acceptInvitation(path: string, token: string) {
+  const session = await request<SignedInSession>(path, { token });
+  if (!isSignedInSession(session)) throw new ApiError("unavailable");
+  return session;
+}
+
+async function reviewInvitation(path: string, token: string, signal: AbortSignal) {
+  const result = await request<InvitationAcceptanceReview>(path, { token }, "POST", signal);
+  if (result?.status === "pending" || (result?.status === "accepted" && isSignedInSession(result.session))) return result;
+  throw new ApiError("unavailable");
+}
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),
-  acceptPilotInvitation: (token: string) => request<SignedInSession>(pilotAcceptancePath, { token }),
-  acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
+  acceptPilotInvitation: (token: string) => acceptInvitation(pilotAcceptancePath, token),
+  acceptWorkspaceInvitation: (token: string) => acceptInvitation(workspaceAcceptancePath, token),
+  reviewPilotInvitation: (token: string, signal: AbortSignal) => reviewInvitation(pilotInvitationReviewPath, token, signal),
+  reviewWorkspaceInvitation: (token: string, signal: AbortSignal) => reviewInvitation(workspaceInvitationReviewPath, token, signal),
   members: async (signal: AbortSignal) => {
     const roster = await request<WorkspaceMembers>(membersPath, undefined, undefined, signal);
     if (!Array.isArray(roster?.members) || !roster.members.every(isWorkspaceMember)
@@ -95,8 +120,23 @@ export const api = {
     if (result?.removed !== true) throw new ApiError("unavailable");
     return result;
   },
-  createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),
-  withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
+  createWorkspaceInvitation: async (email: string, role: InvitedRole, submissionId: string) => {
+    const invitation = await request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }, "POST", undefined, submissionId);
+    if (!isPendingInvitation(invitation) || invitation.email !== email.trim().toLowerCase() || invitation.role !== role
+      || typeof invitation.token !== "string" || !/^[0-9a-f]{64}$/.test(invitation.token)) throw new ApiError("unavailable");
+    return invitation;
+  },
+  reviewInvitationSubmission: async (submissionId: string, signal: AbortSignal) => {
+    const result = await request<InvitationSubmissionReview>(`${workspaceInvitationsPath}/submissions/${encodeURIComponent(submissionId)}`, undefined, undefined, signal);
+    if (result?.status === "missing" || (result?.status === "unavailable" && typeof result.id === "string" && result.id.length > 0)
+      || (result?.status === "pending" && isPendingInvitation(result.invitation))) return result;
+    throw new ApiError("unavailable");
+  },
+  withdrawWorkspaceInvitation: async (id: string) => {
+    const result = await request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE");
+    if (result?.withdrawn !== true) throw new ApiError("unavailable");
+    return result;
+  },
   incomeMonth: (month: string, signal: AbortSignal) => request<Income[]>(`${incomePath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   transactionHistory: (after: string | null, filters: Partial<TransactionHistoryFilters>, signal: AbortSignal) => {
     const params = historyParams(after, filters);

@@ -1,5 +1,5 @@
 import { isHostedAppPath } from "../shared/expenses.ts";
-import { pilotAcceptancePath } from "../shared/pilot-invitations.ts";
+import { pilotAcceptancePath, pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
 import { isCategoriesPath } from "../shared/categories.ts";
 import { accessIdentity } from "./access-identity.ts";
@@ -26,7 +26,7 @@ export default {
       return response;
     }
     if (!identity || !env.DB) return problem("sign-in", 401);
-    if (url.pathname === pilotAcceptancePath) return pilotInvitationResponse(request, url, env.DB, identity, false, env);
+    if (url.pathname === pilotAcceptancePath || url.pathname === pilotInvitationReviewPath) return pilotInvitationResponse(request, url, env.DB, identity, false, env);
     if (isWorkspaceMembersPath(url.pathname)) return workspaceMembersResponse(request, url, env.DB, identity, false, env);
 
     if (url.pathname === "/api/session" && request.method === "GET") {

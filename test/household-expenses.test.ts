@@ -61,16 +61,78 @@ function localRequests(db: D1Database) {
       connect() { assert.fail("Session requests should not open sockets"); },
     },
   };
-  return (path: string, { member, method = "GET", body }: { member?: string; method?: string; body?: unknown } = {}) =>
+  return (path: string, { member, method = "GET", body, submissionId }: { member?: string; method?: string; body?: unknown; submissionId?: string } = {}) =>
     localWorker.fetch(new Request(`${origin}/api/${path}`, {
       method,
       headers: {
         ...(member && { Cookie: `masroufna-local=${member}` }),
         ...(body !== undefined && { Origin: origin, "Content-Type": "application/json" }),
+        ...(submissionId && { "Idempotency-Key": submissionId }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     }), env);
 }
+
+test("an uncertain Workspace Invitation creation can be reviewed without issuing another link", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const submissionId = crypto.randomUUID();
+  const create = () => request("workspace-invitations", { member: "mom", method: "POST", submissionId, body: { email: "member-one@example.test", role: "editor" } });
+  const first = await create();
+  assert.equal(first.status, 201);
+  const invitation = await first.json() as { id: string; token: string; email: string; role: string; expiresAt: number };
+  assert.equal((await create()).status, 409);
+  const review = await request(`workspace-invitations/submissions/${submissionId}`, { member: "mom" });
+  assert.equal(review.status, 200);
+  assert.deepEqual(await review.json(), { status: "pending", invitation: { id: invitation.id, email: invitation.email, role: invitation.role, expiresAt: invitation.expiresAt } });
+  assert.equal((await request(`workspace-invitations/submissions/${submissionId}`, { member: "dad" })).status, 403);
+  const foreignToken = "51".repeat(32);
+  // A separate Owner's lookup of the same submission key cannot find this Workspace's invitation.
+  await addPilotInvitation(db, foreignToken, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: foreignToken } })).status, 200);
+  assert.deepEqual(await (await request(`workspace-invitations/submissions/${submissionId}`, { member: "pilot-other" })).json(), { status: "missing" });
+  const roster = await (await request("members", { member: "mom" })).json() as { invitations: unknown[] };
+  assert.equal(roster.invitations.length, 1);
+  await request(`workspace-invitations/${invitation.id}`, { member: "mom", method: "DELETE", body: {} });
+  assert.deepEqual(await (await request(`workspace-invitations/submissions/${submissionId}`, { member: "mom" })).json(), { status: "unavailable", id: invitation.id });
+  assert.equal((await create()).status, 409);
+});
+
+test("a verified invitee can review pending or accepted invitation outcomes without accepting again", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const pilotToken = "52".repeat(32);
+  await addPilotInvitation(db, pilotToken, "pilot@example.test");
+  const workspace = await request("workspace-invitations", { member: "mom", method: "POST", body: { email: "member-one@example.test", role: "viewer" } });
+  assert.equal(workspace.status, 201);
+  const { token: workspaceToken } = await workspace.json() as { token: string };
+  for (const [path, member, token] of [
+    ["pilot-invitations", "pilot", pilotToken],
+    ["workspace-invitations", "member-one", workspaceToken],
+  ]) {
+    const review = (account: string) => request(`${path}/review`, { member: account, method: "POST", body: { token } });
+    assert.equal((await review("pilot-other")).status, 403);
+    const pending = await review(member);
+    assert.equal(pending.status, 200);
+    assert.deepEqual(await pending.json(), { status: "pending" });
+    const accepted = await request(`${path}/accept`, { member, method: "POST", body: { token } });
+    assert.equal(accepted.status, 200);
+    const session = await accepted.json() as Session;
+    const recovered = await review(member);
+    assert.equal(recovered.status, 200);
+    assert.deepEqual(await recovered.json(), { status: "accepted", session });
+    assert.deepEqual(await (await review(member)).json(), { status: "accepted", session });
+  }
+  const expiredToken = "53".repeat(32);
+  await addPilotInvitation(db, expiredToken, "pilot-other@example.test", Date.now() - 60_000);
+  assert.deepEqual(await (await request("pilot-invitations/review", { member: "pilot-other", method: "POST", body: { token: expiredToken } })).json(), { error: "invite-expired" });
+  assert.deepEqual(await (await request("pilot-invitations/review", { member: "pilot-other", method: "POST", body: { token: "invalid" } })).json(), { error: "invite-invalid" });
+  const replacement = await (await request("workspace-invitations", { member: "mom", method: "POST", body: { email: "member-one@example.test", role: "editor" } })).json() as { token: string; id: string };
+  const reviewReplacement = () => request("workspace-invitations/review", { member: "member-one", method: "POST", body: { token: replacement.token } });
+  assert.deepEqual(await (await reviewReplacement()).json(), { error: "already-in-workspace" });
+  await request(`workspace-invitations/${replacement.id}`, { member: "mom", method: "DELETE", body: {} });
+  assert.deepEqual(await (await reviewReplacement()).json(), { error: "invite-withdrawn" });
+});
 
 function readWorkspaceViews(request: ReturnType<typeof localRequests>, paths: string[]) {
   return Promise.all(paths.map(async path => {

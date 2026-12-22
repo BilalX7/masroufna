@@ -17,6 +17,7 @@ import { CorrectionHistory } from "./CorrectionHistory.tsx";
 import { DeleteExpenseAction } from "./DeleteExpenseAction.tsx";
 import { Invitation, type InvitationKind } from "./Invitation.tsx";
 import { Members } from "./Members.tsx";
+import type { InvitationCreationAttempt } from "./useInvitationManagement.tsx";
 import { WorkspaceCategoriesProvider, useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { CategoryLabel } from "./components/CategoryMark.tsx";
 import { ActionFeedbackProvider } from "./components/ActionFeedback.tsx";
@@ -187,6 +188,8 @@ export function App() {
   const [lang, setLang] = useState<Language>(() => localStorage.getItem("masroufna-language") === "ar" ? "ar" : "en");
   const [session, setSession] = useState<Session | null>(null);
   const [invitation, setInvitation] = useState(() => fragmentInvitation() ?? storedInvitation());
+  const [acceptedInvitation, setAcceptedInvitation] = useState<InvitationKind | null>(null);
+  const [invitationCreation, setInvitationCreation] = useState<{ scope: string; attempt: InvitationCreationAttempt } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [screen, setScreen] = useState<Screen>({ type: "month" });
   const [adding, setAdding] = useState<AddTarget | null>(null);
@@ -195,6 +198,7 @@ export function App() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const t = copy[lang];
   const activeMemberId = session?.parent?.id;
+  useEffect(() => { if (acceptedInvitation) setAcceptedInvitation(null); }, [acceptedInvitation]);
 
   function loadSession() {
     setError(null);
@@ -340,21 +344,23 @@ export function App() {
     window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   }
 
-  if (invitation !== null) return <Invitation key={`${invitation.kind}:${invitation.token}`} kind={invitation.kind} token={invitation.token} lang={lang} toggle={toggle}
-    onAccepted={membership => { finishInvitation(); setSession(membership); setError(null); }}
+  if (invitation !== null) return <ActionFeedbackProvider lang={lang}><Invitation key={`${invitation.kind}:${invitation.token}`} kind={invitation.kind} token={invitation.token} lang={lang} toggle={toggle}
+    onAccepted={membership => { setAcceptedInvitation(invitation.kind); finishInvitation(); setSession(membership); setError(null); }}
     onContinue={() => { finishInvitation(); void loadSession(); }}
     onExit={() => {
       finishInvitation();
       if (localDemo) void loadSession();
       else window.location.assign("/");
-    }} />;
+    }} /></ActionFeedbackProvider>;
   if (!session?.parent) return <Landing lang={lang} session={session} error={error} toggle={toggle} onSignIn={signIn} onSignOut={signOut} retry={loadSession} />;
   const destination = "backTo" in screen ? screen.backTo : screen.type;
   const canManage = canManageExpenses(session.role);
   const isOwner = session.role === "owner";
+  const membershipScope = `${session.workspaceId}:${session.parent.id}`;
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
   const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" ? screen.type : screen.type === "month" ? "home" : null;
-  return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><div className="signed-in-shell min-h-dvh" data-destination={destination}><ActionFeedbackProvider lang={lang}>
+  return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><div className="signed-in-shell min-h-dvh" data-destination={destination}><ActionFeedbackProvider lang={lang}
+    initialSuccess={acceptedInvitation ? { title: acceptedInvitation === "pilot" ? t.pilotAccepted : t.workspaceInvitationAccepted, detail: <><bdi>{parentName(session.parent, lang)}</bdi> · {t.workspaceRoles[session.role]}</> } : undefined}>
     <AppNavigation lang={lang} current={destination} onNavigate={navigate} onAdd={canManage ? openAdd : undefined} addDisabled={screen.type === "edit"} isOwner={isOwner} />
     <div className="app-surface">
       <header className="app-header sticky top-0 z-20 border-b border-border bg-card">
@@ -376,7 +382,9 @@ export function App() {
             onTabChange={navigate} onOpen={(type, id) => openTransaction(type, id, destination)} onEdit={(type, id) => openTransaction(type, id, destination, "edit")}
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
-        {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
+        {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved}
+          pendingCreation={invitationCreation?.scope === membershipScope ? invitationCreation.attempt : null}
+          onCreationAttempt={attempt => setInvitationCreation(current => attempt ? { scope: membershipScope, attempt } : current?.scope === membershipScope ? null : current)} /></div>}
         {screen.type === "settings" && isOwner && <Suspense fallback={<p role="status">{t.loading}</p>}><CategoryCatalog key={session.workspaceId} lang={lang} /></Suspense>}
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}

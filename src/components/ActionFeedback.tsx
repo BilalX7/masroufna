@@ -9,8 +9,8 @@ import "./action-feedback.css";
 type SuccessMessage = { title: string; detail: ReactNode };
 const FeedbackContext = createContext<{ showSuccess: (message: SuccessMessage) => void; dismissSuccess: () => void } | null>(null);
 
-export function ActionFeedbackProvider({ lang, children }: { lang: Language; children: ReactNode }) {
-  const [success, setSuccess] = useState<(SuccessMessage & { sequence: number }) | null>(null);
+export function ActionFeedbackProvider({ lang, children, initialSuccess }: { lang: Language; children: ReactNode; initialSuccess?: SuccessMessage }) {
+  const [success, setSuccess] = useState<(SuccessMessage & { sequence: number }) | null>(() => initialSuccess ? { ...initialSuccess, sequence: 1 } : null);
   const [modal, setModal] = useState<HTMLDialogElement | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const showSuccess = useCallback((message: SuccessMessage) => {

@@ -1,5 +1,5 @@
 import { RequestError } from "./request-error.ts";
-import { loadWorkspaceSession } from "./workspace-memberships.ts";
+import { activeMembershipFilter, loadWorkspaceSession, membershipSignInIdentity } from "./workspace-memberships.ts";
 
 export const invitationNow = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 export const invitationExpired = `expires_at <= ${invitationNow}`;
@@ -51,4 +51,20 @@ export async function resolveInvitationAcceptance(db: D1Database, identity: stri
   if (invite.withdrawnAt !== null) throw new RequestError("invite-withdrawn", 410);
   if (invite.expired) throw new RequestError("invite-expired", 410);
   throw new RequestError("already-in-workspace", 409);
+}
+
+export async function reviewInvitationAcceptance(db: D1Database, identity: string | null, input: unknown, kind: "pilot" | "workspace") {
+  if (identity === null) throw new RequestError("sign-in", 401);
+  const hash = await hashPresentedInvitationToken(input);
+  const table = kind === "pilot" ? "pilot_invitations" : "workspace_invitations";
+  const [invitations, memberships] = await db.batch([
+    db.prepare(`SELECT ${invitationStateFields} FROM ${table} WHERE token_hash = ?`).bind(hash),
+    db.prepare(`SELECT id FROM household_members WHERE ${membershipSignInIdentity} = ? AND ${activeMembershipFilter}`).bind(identity),
+  ]);
+  const invite = (invitations.results[0] as InvitationState | undefined) ?? null;
+  if (invite && invite.identity === identity && !invite.acceptedMemberId && invite.withdrawnAt === null && !invite.expired && memberships.results.length === 0) {
+    return { status: "pending" as const };
+  }
+  // The existing acceptance resolver checks identity, lifecycle and the current accepted Membership.
+  return { status: "accepted" as const, membership: await resolveInvitationAcceptance(db, identity, invite) };
 }
