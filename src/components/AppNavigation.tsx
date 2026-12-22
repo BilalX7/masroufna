@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Ellipsis, Home, Plus, Settings, Users, Wallet, type LucideIcon } from "lucide-react";
+import logo from "../../assets/brand/masroufna-logo.png";
 import type { Language } from "../../shared/expenses.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
 import { copy } from "../copy.ts";
@@ -52,12 +53,7 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
   const transactions = <NavigationItem label={t.transactions} icon={ArrowLeftRight} current={isTransactionTab(current)} onClick={() => navigate("transactions")} />;
   return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-owner={isOwner}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
-      <span className="app-navigation-mark grid size-10 place-items-center rounded-2xl" aria-hidden="true">
-        <svg viewBox="0 0 32 32" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6 14 16 6l10 8v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" />
-          <circle cx="16" cy="18" r="4" />
-        </svg>
-      </span>
+      <img src={logo} alt="" width="40" height="40" className="size-10 shrink-0 rounded-md" />
       {t.app}
     </div>
     {onAdd && <Button className="app-navigation-add mb-3 hidden min-h-12 rounded-full text-base shadow-md motion-safe:transition-transform motion-safe:active:scale-95 lg:inline-flex"

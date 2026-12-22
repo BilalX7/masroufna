@@ -127,8 +127,6 @@ button, input, select { font: inherit; }
   color: var(--navigation-primary);
   background: var(--navigation-selected);
 }
-.app-navigation-mark { background: var(--brand-gradient); color: var(--primary-foreground); }
-.app-navigation-mark circle { stroke: var(--brand-gold); }
 .app-navigation-add { background-color: var(--navigation-primary); }
 .app-navigation-add:hover { background-color: color-mix(in oklab, var(--navigation-primary) 90%, black); }
 .app-surface { padding-block-end: calc(5.5rem + env(safe-area-inset-bottom)); }
