@@ -18,7 +18,6 @@ export const categories = {
   other: { en: "Other", ar: "أخرى" },
 } as const;
 
-export const suggestedRate = "90000";
 export const expenseNoteMaxLength = 300;
 export const hostedAppPath = "/app";
 export const firstMonth = "0001-01";

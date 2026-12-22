@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { expenseNoteMaxLength, suggestedRate, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { api, failureCode } from "./api.ts";
@@ -19,6 +19,8 @@ import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { assignableCatalogCategories } from "../shared/categories.ts";
+import { useTransactionRate } from "./useWorkspaceExchangeRate.ts";
+import { ReferenceRateStatus } from "./ReferenceRateStatus.tsx";
 import { useQuickCategoryCreation } from "./useQuickCategoryCreation.tsx";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -35,10 +37,10 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const { data, refresh } = useWorkspaceCategories();
   const [reviewedExpense, setReviewedExpense] = useState(expense);
   const originalPayment = reviewedExpense?.payment;
+  const entryRate = useTransactionRate(expense?.payment.rate);
   const [draft, setDraft] = useState({
     amount: originalPayment?.originalAmount ?? "",
     currency: (originalPayment?.currency ?? "USD") as Currency | "",
-    rate: originalPayment?.rate ?? suggestedRate,
     category: expense?.category ?? "",
     payerId: originalPayment?.payer.id ?? parent.id,
     paidOn: originalPayment?.paidOn ?? dateToday(),
@@ -67,7 +69,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const quickCategory = useQuickCategoryCreation(lang, "expense", id => set("category", id));
   const lbp = draft.currency === "LBP";
   const amount = parseAmount(draft.amount);
-  const rate = lbp ? parseExchangeRate(draft.rate) : null;
+  const rate = lbp ? parseExchangeRate(entryRate.value) : null;
   const originalPayer = originalPayment?.payer;
   const payerOptions = originalPayer && !parents.some(person => person.id === originalPayer.id)
     ? [...parents, originalPayer] : parents;
@@ -146,7 +148,11 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
 
   const fieldError = (code: string) => error === code && <span role="alert" className="text-sm text-destructive">{errorMessage(code, lang)}</span>;
   const amountField = <Field label={t.amount}><Input autoComplete="off" dir="ltr" className="numerals text-xl! font-semibold!" inputMode="decimal" placeholder={expense ? undefined : "0"} value={draft.amount} onChange={e => set("amount", latinDigits(e.target.value))} aria-invalid={error === "amount" || undefined} required maxLength={32} />{fieldError("amount")}</Field>;
-  const rateField = <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals" value={draft.rate} onChange={e => set("rate", latinDigits(e.target.value))} aria-invalid={error === "rate" || undefined} required maxLength={32} />{fieldError("rate")}</Field>;
+  const rateField = <div className="grid min-w-0 gap-1.5">
+    <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals money" value={entryRate.value}
+      onChange={e => { entryRate.setValue(latinDigits(e.target.value)); setError(null); }} aria-invalid={error === "rate" || undefined} required maxLength={64} />{fieldError("rate")}</Field>
+    <ReferenceRateStatus lang={lang} loading={entryRate.reference.loading} error={entryRate.reference.error} refresh={entryRate.reference.refresh} />
+  </div>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required />{fieldError("payment-date")}</Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;
   const categoryField = <CategoryPicker lang={lang} type="expense" value={draft.category} retainedId={reviewedExpense?.category} invalid={error === "category"} disabled={busy} onCreate={quickCategory.open}

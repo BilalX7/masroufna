@@ -15,6 +15,7 @@
   --color-destructive-surface: var(--destructive-surface);
   --color-sage-soft: var(--sage-soft);
   --color-coral-soft: var(--coral-soft);
+  --color-gold-soft: var(--gold-soft);
 }
 
 :root {
@@ -33,6 +34,7 @@
   --accent: #89dfa4;
   --sage-soft: oklch(0.940 0.030 150);
   --coral-soft: oklch(0.950 0.035 38);
+  --gold-soft: oklch(0.940 0.040 85);
   --cat-1: oklch(0.62 0.10 150);
   --cat-2: oklch(0.50 0.07 250);
   --cat-3: oklch(0.75 0.13 85);
@@ -99,14 +101,14 @@ button, input, select { font: inherit; }
   inset-block-end: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
   gap: .25rem;
   padding: .5rem .75rem max(.5rem, env(safe-area-inset-bottom));
   border-block-start: 1px solid var(--navigation-border);
   background: var(--navigation-surface);
 }
-.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.app-navigation[data-can-add="true"] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.35fr) minmax(0, 1fr); }
 .app-navigation[data-owner="true"] { grid-template-columns: minmax(0, .8fr) minmax(0, 1.35fr) auto minmax(0, .85fr) minmax(0, .85fr); gap: .125rem; padding-inline: .35rem; }
 .app-navigation-item {
   display: flex;

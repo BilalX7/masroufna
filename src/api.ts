@@ -5,6 +5,9 @@ import { categoriesPath, isCategoriesPath, type CatalogCategory, type CategoryCa
 import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptanceReview } from "../shared/pilot-invitations.ts";
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
+import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
+import { parseExchangeRate } from "../shared/money.ts";
+
 export class ApiError extends Error {
   constructor(readonly code: unknown) { super("The request did not succeed."); }
 }
@@ -20,7 +23,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (submissionId) headers.set("Idempotency-Key", submissionId);
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
-    path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path);
+    path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath;
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
     (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
   if (response.status === 401) {
@@ -101,6 +104,16 @@ export const api = {
     if (!Array.isArray(roster?.members) || !roster.members.every(isWorkspaceMember)
       || !Array.isArray(roster.invitations) || !roster.invitations.every(isPendingInvitation)) throw new ApiError("unavailable");
     return roster;
+  },
+  workspaceExchangeRate: async (signal: AbortSignal) => {
+    const setting = await request<WorkspaceExchangeRate>(workspaceExchangeRatePath, undefined, undefined, signal);
+    if (!setting || parseExchangeRate(setting.rate) !== setting.rate) throw new ApiError("unavailable");
+    return setting;
+  },
+  changeWorkspaceExchangeRate: async (rate: string) => {
+    const setting = await request<WorkspaceExchangeRate>(workspaceExchangeRatePath, { rate }, "PATCH");
+    if (setting?.rate !== rate) throw new ApiError("unavailable");
+    return setting;
   },
   categories: (signal: AbortSignal) => request<CategoryCatalog>(categoriesPath, undefined, undefined, signal),
   createCategory: (input: CategoryInput) => request<CatalogCategory>(categoriesPath, input),

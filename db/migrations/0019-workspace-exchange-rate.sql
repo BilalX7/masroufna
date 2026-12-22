@@ -1,0 +1,1 @@
+ALTER TABLE workspaces ADD COLUMN exchange_rate TEXT NOT NULL DEFAULT '90000';

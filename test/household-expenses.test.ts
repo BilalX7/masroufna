@@ -2944,3 +2944,85 @@ test("simultaneous Income Delete and Correction cannot both succeed for the same
     assert.equal(reviewed.corrections.length, 1);
   }
 });
+test("Workspace Exchange Rate initializes for existing and new Workspaces and remains isolated", async t => {
+  const db = await testHousehold(t, { migrateBefore: "db/migrations/0019-workspace-exchange-rate.sql" });
+  await applySqlFile(db, "db/migrations/0019-workspace-exchange-rate.sql");
+  const request = localRequests(db);
+  const read = async (member: string) => {
+    const response = await request("workspace-exchange-rate", { member });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await read("mom"), { rate: "90000" });
+  const updated = await request("workspace-exchange-rate", { member: "mom", method: "PATCH", body: { rate: "89,500.25" } });
+  assert.equal(updated.status, 200);
+  assert.deepEqual(await updated.json(), { rate: "89500.25" });
+  await applySqlFile(db, "db/local-parents.sql");
+  assert.deepEqual(await read("mom"), { rate: "89500.25" });
+  const token = "73".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  assert.deepEqual(await read("pilot-other"), { rate: "90000" });
+  assert.deepEqual(await read("mom"), { rate: "89500.25" });
+});
+
+test("only active Owners can change the Workspace Exchange Rate and invalid inputs preserve it", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const read = (member?: string) => request("workspace-exchange-rate", { member });
+  const update = (member: string | undefined, rate: unknown) => request("workspace-exchange-rate", { member, method: "PATCH", body: { rate } });
+  for (const member of ["mom", "dad", "viewer"]) {
+    const response = await read(member);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { rate: "90000" });
+  }
+  assert.equal((await read()).status, 401);
+  assert.equal((await update(undefined, "80000")).status, 401);
+  for (const member of ["dad", "viewer"]) assert.equal((await update(member, "80000")).status, 403);
+  for (const rate of [undefined, null, "", "0", "-1", "NaN", "Infinity", "1e5", "90000.1234567", "1234567890123", 90000, {}, "89,50"]) {
+    const response = await update("mom", rate);
+    assert.equal(response.status, 400, JSON.stringify({ rate }));
+    assert.deepEqual(await response.json(), { error: "rate" });
+  }
+  assert.deepEqual(await (await read("mom")).json(), { rate: "90000" });
+  assert.deepEqual(await (await update("mom", "٨٩٬٥٠٠٫١٢٣٤٥٦")).json(), { rate: "89500.123456" });
+  assert.deepEqual(await (await read("dad")).json(), { rate: "89500.123456" });
+  assert.deepEqual(await (await read("viewer")).json(), { rate: "89500.123456" });
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'mom'").run();
+  assert.equal((await read("mom")).status, 403);
+  assert.equal((await update("mom", "80000")).status, 403);
+  assert.deepEqual(await (await read("dad")).json(), { rate: "89500.123456" });
+});
+
+test("Workspace Exchange Rate migration and changes preserve confirmed transactions and reports", async t => {
+  const migration = "db/migrations/0019-workspace-exchange-rate.sql";
+  const db = await testHousehold(t, { migrateBefore: migration });
+  const request = localRequests(db);
+  const payment = { category: "groceries", payerId: "dad", paidOn: "2026-11-23", currency: "LBP", amount: "900000", rate: "90000" };
+  const income = { category: "income-salary", receivedOn: "2026-11-23", currency: "LBP", amount: "1800000", rate: "90000" };
+  const expenseResponse = await request("expenses", { member: "mom", method: "POST", body: payment });
+  const incomeResponse = await request("income", { member: "dad", method: "POST", body: income });
+  assert.equal(expenseResponse.status, 201);
+  assert.equal(incomeResponse.status, 201);
+  const expense = await expenseResponse.json() as Expense;
+  const received = await incomeResponse.json() as Income;
+  const paths = [`expenses/${expense.id}`, `income/${received.id}`, "expenses?month=2026-11", "income?month=2026-11", "transactions?month=2026-11", "expenses/history?month=2026-11"];
+  const before = await readWorkspaceViews(request, paths);
+  assert.equal((before[4] as TransactionHistoryPage).summary.netCashFlow, "10.00");
+  await applySqlFile(db, migration);
+  assert.deepEqual(await readWorkspaceViews(request, paths), before);
+  assert.equal((await request("workspace-exchange-rate", { member: "mom", method: "PATCH", body: { rate: "100000" } })).status, 200);
+  assert.deepEqual(await readWorkspaceViews(request, paths), before);
+  const nextExpense = await request("expenses", { member: "dad", method: "POST", body: { ...payment, paidOn: "2026-12-01", rate: "100000" } });
+  assert.equal(nextExpense.status, 201);
+  assert.equal((await nextExpense.json() as Expense).payment.usdEquivalent, "9.00");
+  const nextIncome = await request("income", { member: "mom", method: "POST", body: { ...income, receivedOn: "2026-12-01", rate: "95000" } });
+  assert.equal(nextIncome.status, 201);
+  assert.equal((await nextIncome.json() as Income).rate, "95000");
+  const after = await readWorkspaceViews(request, paths);
+  assert.deepEqual(after.slice(0, 4), before.slice(0, 4));
+  assert.deepEqual((after[4] as TransactionHistoryPage).summary, (before[4] as TransactionHistoryPage).summary);
+  assert.deepEqual((after[4] as TransactionHistoryPage).transactions, (before[4] as TransactionHistoryPage).transactions);
+  assert.deepEqual((after[5] as ExpenseHistoryPage).summary, (before[5] as ExpenseHistoryPage).summary);
+  assert.deepEqual((after[5] as ExpenseHistoryPage).expenses, (before[5] as ExpenseHistoryPage).expenses);
+});

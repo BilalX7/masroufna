@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import type { Currency, Language } from "../shared/expenses.ts";
-import { incomeNoteMaxLength, uncategorizedIncomeCategory, suggestedIncomeRate, type Income, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
+import { incomeNoteMaxLength, uncategorizedIncomeCategory, type Income, type IncomeDetails, type IncomeInput } from "../shared/income.ts";
 import { assignableCatalogCategories } from "../shared/categories.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
@@ -15,8 +15,10 @@ import { CorrectionSaveFeedback, correctionFailure, type CorrectionFailure } fro
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { Button, Input, Textarea } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
-import { copy, displayLocale, errorMessage, numberText } from "./copy.ts";
+import { copy, displayLocale, errorMessage } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { useTransactionRate } from "./useWorkspaceExchangeRate.ts";
+import { ReferenceRateStatus } from "./ReferenceRateStatus.tsx";
 import { useQuickCategoryCreation } from "./useQuickCategoryCreation.tsx";
 
 export function IncomeForm({ lang, correction, onClose, onSaved }: {
@@ -29,7 +31,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const [amount, setAmount] = useState(entry?.originalAmount ?? "");
   const [currency, setCurrency] = useState<Currency>(entry?.currency ?? "USD");
   const [category, setCategory] = useState(entry?.category === uncategorizedIncomeCategory ? "" : entry?.category ?? "");
-  const [rate, setRate] = useState(() => entry?.rate ?? numberText(suggestedIncomeRate));
+  const entryRate = useTransactionRate(correction?.entry.rate);
   const [receivedOn, setReceivedOn] = useState(() => entry?.receivedOn ?? dateToday());
   const [note, setNote] = useState(entry?.note ?? "");
   const [error, setError] = useState<unknown>(null);
@@ -46,7 +48,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   const amountField = useRef<HTMLInputElement>(null);
   const today = dateToday();
   const originalAmount = parseAmount(amount);
-  const confirmedRate = currency === "LBP" ? parseExchangeRate(rate) : null;
+  const confirmedRate = currency === "LBP" ? parseExchangeRate(entryRate.value) : null;
   const close = correction && (blockedCorrection || entry?.revision !== correction.entry.revision) ? correction.onRefresh : onClose;
   const dialog = useModalDialog(() => { if (!submitting.current && !quickCategory.creating && !saveFailure && !correctionError) close(); });
   const quickCategory = useQuickCategoryCreation(lang, "income", id => { setCategory(id); setError(null); });
@@ -129,7 +131,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
   function changeCurrency(value: Currency) {
     if (entry) {
       setAmount("");
-      if (value === "LBP") setRate(entry.rate ?? numberText(suggestedIncomeRate));
+      if (value === "LBP") entryRate.setValue(entry.rate);
     }
     setCurrency(value);
     setError(null);
@@ -155,11 +157,11 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
           </div>
           {currency === "LBP" && originalAmount !== null && confirmedRate !== null && <UsdEquivalentPreview amount={originalAmount} rate={confirmedRate} lang={lang} />}
           <div className={currency === "LBP" ? "field-grid stack-narrow items-end" : "grid min-w-0"}>
-            {currency === "LBP" && <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
+            {currency === "LBP" && <div className="grid min-w-0 gap-1.5"><label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeRate}
               <Input dir="ltr" inputMode="decimal" required maxLength={64} className="money font-normal"
-                value={rate} aria-invalid={error === "rate"} onChange={event => { setRate(latinDigits(event.target.value)); setError(null); }} />{fieldError("rate")}
-            </label>}
+                value={entryRate.value} aria-invalid={error === "rate"} onChange={event => { entryRate.setValue(latinDigits(event.target.value)); setError(null); }} />{fieldError("rate")}
+            </label><ReferenceRateStatus lang={lang} loading={entryRate.reference.loading} error={entryRate.reference.error} refresh={entryRate.reference.refresh} /></div>}
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeDate}
               <Input type="date" dir="ltr" lang={displayLocale(lang)} required min="0001-01-01" max={today}

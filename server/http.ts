@@ -1,3 +1,4 @@
+import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
 import { dateToday } from "../shared/calendar.ts";
 import { incomePath } from "../shared/income.ts";
 import { workspaceIncome } from "./workspace-income.ts";
@@ -151,6 +152,19 @@ export async function transactionsResponse(request: Request, url: URL, db: D1Dat
       ...historyFilters(params),
       type: params.get("type") ?? undefined,
     }));
+  } catch (error) {
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
+}
+
+export async function workspaceExchangeRateResponse(request: Request, db: D1Database, identity: string | null) {
+  try {
+    if (request.method === "GET") return json(await readWorkspaceExchangeRate(db, identity));
+    if (request.method === "PATCH") {
+      if (!sameOrigin(request, new URL(request.url))) return problem("forbidden", 403);
+      return json(await changeWorkspaceExchangeRate(db, identity, await jsonBody(request)));
+    }
+    return problem("request", 405);
   } catch (error) {
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }

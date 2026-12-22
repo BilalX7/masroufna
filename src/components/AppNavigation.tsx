@@ -55,9 +55,7 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
       <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}
     {!isOwner && transactions}
-    {isOwner && <>
-      <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />
-      <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => onNavigate("settings")} />
-    </>}
+    {isOwner && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />}
+    <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => onNavigate("settings")} />
   </nav>;
 }

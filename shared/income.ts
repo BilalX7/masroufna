@@ -2,7 +2,6 @@ import type { Currency, Member } from "./expenses.ts";
 
 export const incomePath = "/api/income";
 export const incomeNoteMaxLength = 300;
-export const suggestedIncomeRate = "90000";
 
 export const incomeCategories = {
   "income-salary": { en: "Salary", ar: "الراتب" },

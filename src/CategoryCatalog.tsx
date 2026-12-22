@@ -119,8 +119,7 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
     </div>;
   }
 
-  return <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
-    <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
+  return <div className="grid gap-5 sm:gap-6">
     <section className="grid gap-4" aria-labelledby="categories-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="categories-title" className="text-xl font-semibold">{t.categories}</h2>
@@ -164,5 +163,5 @@ export function CategoryCatalog({ lang }: { lang: Language }) {
         setActionError(null);
         refresh();
       }} />}
-  </section>;
+  </div>;
 }

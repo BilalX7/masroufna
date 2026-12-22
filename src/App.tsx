@@ -33,6 +33,7 @@ function CatalogLoadError({ lang }: { lang: Language }) {
 }
 import { IncomeDetailScreen } from "./IncomeScreen.tsx";
 import { TransactionsScreen } from "./TransactionsScreen.tsx";
+import { WorkspaceExchangeRateSettings } from "./WorkspaceExchangeRateSettings.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
 import { TransactionChooser } from "./TransactionChooser.tsx";
 
@@ -260,8 +261,8 @@ export function App() {
           setScreen(current => current.type === "edit" ? { ...current, type: "detail" } : current);
         }
         if (next.role !== "owner") {
-          setScreen(current => current.type === "settings" || current.type === "members" ? { type: "month" } :
-            "backTo" in current && (current.backTo === "settings" || current.backTo === "members") ? { ...current, backTo: "month" } : current);
+          setScreen(current => current.type === "members" ? { type: "month" } :
+            "backTo" in current && current.backTo === "members" ? { ...current, backTo: "month" } : current);
         }
       }, failure => {
         if (!check.signal.aborted && failureCode(failure) === "forbidden") loseAccess(null);
@@ -383,7 +384,11 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
-        {screen.type === "settings" && isOwner && <Suspense fallback={<p role="status">{t.loading}</p>}><CategoryCatalog key={session.workspaceId} lang={lang} /></Suspense>}
+        {screen.type === "settings" && <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
+          <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
+          <WorkspaceExchangeRateSettings key={membershipScope} lang={lang} isOwner={isOwner} />
+          {isOwner && <Suspense fallback={<p role="status">{t.loading}</p>}><CategoryCatalog key={session.workspaceId} lang={lang} /></Suspense>}
+        </section>}
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
