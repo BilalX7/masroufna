@@ -33,15 +33,27 @@ function WalletTotals({ lang, rate, originalTotals, estimatedValue, preparing }:
   </section>;
 }
 
-function WalletDetails({ wallet, lang, onClose }: { wallet: Wallet; lang: Language; onClose: () => void }) {
+function WalletDetails({ id, lang, onClose }: { id: string; lang: Language; onClose: () => void }) {
   const t = copy[lang];
   const dialog = useModalDialog(onClose);
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    api.wallet(id, controller.signal).then(next => {
+      if (!controller.signal.aborted) setWallet(next);
+    }, cause => { if (!controller.signal.aborted) setError(failureCode(cause)); });
+    return () => controller.abort();
+  }, [id, attempt]);
   return <dialog {...dialog} className="expense-dialog" aria-labelledby="wallet-details-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 id="wallet-details-title" className="text-xl font-semibold">{t.walletDetails}</h2>
         <Button variant="ghost" className="expense-dialog-close" aria-label={t.close} onClick={onClose}><X size={18} aria-hidden /></Button>
       </div>
+      {error != null ? <div className="grid gap-3"><p role="alert">{errorMessage(error, lang)}</p><Button variant="outline" onClick={() => { setError(null); setAttempt(previous => previous + 1); }}>{t.retry}</Button></div> :
+        !wallet ? <p role="status">{t.loading}</p> : <>
       <div className="money-entry grid gap-2">
         <h3 dir="auto" className="text-lg font-semibold [overflow-wrap:anywhere]">{wallet.name}</h3>
         <span className="text-sm text-muted-foreground">{t.walletTypes[wallet.type]}</span>
@@ -52,7 +64,7 @@ function WalletDetails({ wallet, lang, onClose }: { wallet: Wallet; lang: Langua
       <dl className="grid divide-y divide-border">
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money font-semibold" /></dd></div>
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingDate}</dt><dd className="font-semibold"><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
-      </dl>
+      </dl></>}
     </div>
   </dialog>;
 }
@@ -76,7 +88,7 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
   const [attempt, setAttempt] = useState(0);
   const [prepared, setPrepared] = useState(() => loadPrepared(storageKey));
   const [form, setForm] = useState<{ index?: number } | null>(null);
-  const [details, setDetails] = useState<Wallet | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
   const { showSuccess } = useActionFeedback();
   const active = data?.trackingActive === true;
 
@@ -153,7 +165,7 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
             <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingDate}</dt><dd><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
             <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money" /></dd></div>
           </dl>
-          <Button variant="outline" className="rounded-full justify-between" onClick={() => setDetails(wallet)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
+          <Button variant="outline" className="rounded-full justify-between" onClick={() => setDetails(wallet.id)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
         </>, wallet.id))}</div>}
     </> : isOwner ? <>
       <div className="history-card grid gap-2 p-5">
@@ -173,6 +185,6 @@ export function WalletsScreen({ lang, isOwner, scope }: { lang: Language; isOwne
       <p>{t.walletInactive}</p>
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
-    {details && <WalletDetails wallet={details} lang={lang} onClose={() => setDetails(null)} />}
+    {details && <WalletDetails id={details} lang={lang} onClose={() => setDetails(null)} />}
   </section>;
 }

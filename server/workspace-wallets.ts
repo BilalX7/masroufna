@@ -1,5 +1,5 @@
 import { dateToday } from "../shared/calendar.ts";
-import { validateWalletInput, walletNameKey, walletTotals, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
+import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, type Wallet, type WalletOverview } from "../shared/wallets.ts";
 import { RequestError } from "./request-error.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
@@ -33,10 +33,6 @@ export async function readWallet(db: D1Database, identity: string | null, id: st
   return walletFromRow(row);
 }
 
-function sameWalletInput(wallet: Wallet, input: WalletInput) {
-  return wallet.name === input.name && wallet.currency === input.currency && wallet.type === input.type
-    && wallet.openingBalance === input.openingBalance && wallet.isDefault === input.isDefault;
-}
 
 export async function createWallet(db: D1Database, identity: string | null, input: unknown, submissionId: string | null): Promise<Wallet> {
   const owner = await requireWorkspaceOwner(db, identity);

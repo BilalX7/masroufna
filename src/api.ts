@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
+import { walletsPath, validateWalletInput, sameWalletInput, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
@@ -129,8 +129,7 @@ export const api = {
   },
   createWallet: async (input: WalletInput, submissionId: string) => {
     const wallet = await request<Wallet>(walletsPath, input, "POST", undefined, submissionId);
-    if (!isWallet(wallet) || wallet.name !== input.name || wallet.currency !== input.currency || wallet.type !== input.type ||
-      wallet.openingBalance !== input.openingBalance || wallet.isDefault !== input.isDefault) throw new ApiError("unavailable");
+    if (!isWallet(wallet) || !sameWalletInput(wallet, input)) throw new ApiError("unavailable");
     return wallet;
   },
   workspaceExchangeRate: async (signal: AbortSignal) => {

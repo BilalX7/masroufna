@@ -9,7 +9,7 @@ const maximumWholeDigits = 12;
 
 export const latinDigits = (value: string) => value.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) & 15));
 
-function positiveDecimal(value: unknown, maximumDecimals: number, allowZero = false): string | null {
+function boundedDecimal(value: unknown, maximumDecimals: number, allowZero = false): string | null {
   if (typeof value !== "string" || value.length > 64) return null;
   const normalized = latinDigits(value.trim())
     .replaceAll("٬", ",").replaceAll("٫", ".");
@@ -20,9 +20,9 @@ function positiveDecimal(value: unknown, maximumDecimals: number, allowZero = fa
   return (allowZero ? decimal.gte(0) : decimal.gt(0)) ? decimal.toFixed() : null;
 }
 
-export const parseAmount = (value: unknown) => positiveDecimal(value, amountDecimals);
-export const parseOpeningBalance = (value: unknown) => positiveDecimal(value, amountDecimals, true);
-export const parseExchangeRate = (value: unknown) => positiveDecimal(value, maxExchangeRateDecimals);
+export const parseAmount = (value: unknown) => boundedDecimal(value, amountDecimals);
+export const parseOpeningBalance = (value: unknown) => boundedDecimal(value, amountDecimals, true);
+export const parseExchangeRate = (value: unknown) => boundedDecimal(value, maxExchangeRateDecimals);
 
 export function usdEquivalent(amount: string, rate: string | null): string {
   const value = new Money(amount);

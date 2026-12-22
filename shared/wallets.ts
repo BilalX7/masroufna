@@ -40,6 +40,11 @@ export function validateWalletInput(input: unknown): { wallet: WalletInput } | {
   return { wallet: { name: name.trim(), currency, type: walletType, openingBalance: balance, isDefault } };
 }
 
+export function sameWalletInput(wallet: WalletInput, input: WalletInput) {
+  return wallet.name === input.name && wallet.currency === input.currency && wallet.type === input.type
+    && wallet.openingBalance === input.openingBalance && wallet.isDefault === input.isDefault;
+}
+
 export function walletTotals(wallets: { currency: Currency; balance: string }[], rate: string) {
   const { originalTotals, convertedTotal } = sumPayments(wallets.map(wallet => ({
     originalAmount: wallet.balance, currency: wallet.currency, rate: wallet.currency === "LBP" ? rate : null,

@@ -1,4 +1,5 @@
-import { ArrowLeftRight, Home, Plus, Settings, Users, Wallet, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Ellipsis, Home, Plus, Settings, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { Language } from "../../shared/expenses.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
 import { copy } from "../copy.ts";
@@ -31,9 +32,24 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
   isOwner: boolean;
 }) {
   const t = copy[lang];
+  const [moreOpen, setMoreOpen] = useState(false);
+  const more = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !more.current?.contains(event.target)) setMoreOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [moreOpen]);
+  function navigate(destination: Destination) {
+    setMoreOpen(false);
+    onNavigate(destination);
+  }
   const addTarget = current === "history" ? "expense" : current === "income" ? "income" : "choose";
   const addLabel = addTarget === "expense" ? t.addExpense : addTarget === "income" ? t.addIncome : t.addTransaction;
-  const transactions = <NavigationItem label={t.transactions} icon={ArrowLeftRight} current={isTransactionTab(current)} onClick={() => onNavigate("transactions")} />;
+  const transactions = <NavigationItem label={t.transactions} icon={ArrowLeftRight} current={isTransactionTab(current)} onClick={() => navigate("transactions")} />;
   return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-owner={isOwner}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
       <span className="app-navigation-mark grid size-10 place-items-center rounded-2xl" aria-hidden="true">
@@ -48,15 +64,29 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
       aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
       <Plus size={20} strokeWidth={1.8} aria-hidden="true" />{addLabel}
     </Button>}
-    <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
-    {isOwner && transactions}
+    <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => navigate("month")} />
+    {transactions}
     {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] motion-safe:transition-transform motion-safe:active:scale-95 lg:hidden"
       aria-label={addLabel} aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
       <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}
-    {!isOwner && transactions}
-    <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => onNavigate("wallets")} />
-    {isOwner && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />}
-    <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => onNavigate("settings")} />
+    <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => navigate("wallets")} />
+    {isOwner ? <>
+      <div className="hidden lg:contents">
+        <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => navigate("members")} />
+        <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => navigate("settings")} />
+      </div>
+      <div ref={more} className="relative min-w-0 lg:hidden" onKeyDown={event => {
+        if (event.key === "Escape" && moreOpen) { event.preventDefault(); setMoreOpen(false); moreButton.current?.focus(); }
+      }}>
+        <button ref={moreButton} type="button" className="app-navigation-item w-full" aria-expanded={moreOpen}
+          aria-controls="app-navigation-more" aria-current={current === "members" || current === "settings" ? "page" : undefined}
+          onClick={() => setMoreOpen(open => !open)}><Ellipsis size={20} strokeWidth={1.8} aria-hidden />{t.more}</button>
+        {moreOpen && <div id="app-navigation-more" className="app-navigation-menu absolute end-0 bottom-full mb-3 grid min-w-36 gap-1 rounded-2xl border border-border bg-card p-2 shadow-lg">
+          <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => navigate("members")} />
+          <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => navigate("settings")} />
+        </div>}
+      </div>
+    </> : <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => navigate("settings")} />}
   </nav>;
 }
