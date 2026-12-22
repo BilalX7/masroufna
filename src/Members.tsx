@@ -24,20 +24,30 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
   const [created, setCreated] = useState<{ id: string; token: string } | null>(null);
   const [copyStatus, setCopyStatus] = useState<"copied" | "selected" | null>(null);
   const [withdrawn, setWithdrawn] = useState(false);
-  const [memberStatus, setMemberStatus] = useState<"role" | "removed" | null>(null);
   const linkInput = useRef<HTMLInputElement>(null);
   const pendingTitle = useRef<HTMLHeadingElement>(null);
   const membersTitle = useRef<HTMLHeadingElement>(null);
+  const focusMembersAfterChange = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    api.members(controller.signal).then(setData, failure => {
+    api.members(controller.signal).then(next => {
+      if (!controller.signal.aborted) setData(next);
+    }, failure => {
       if (!controller.signal.aborted) setLoadError(failureCode(failure));
     });
     return () => controller.abort();
   }, [attempt]);
 
   useEffect(() => { if (created) linkInput.current?.focus(); }, [created]);
+  useEffect(() => {
+    if (!focusMembersAfterChange.current) return;
+    focusMembersAfterChange.current = false;
+    const frame = requestAnimationFrame(() => {
+      if (!document.querySelector("dialog:modal")) membersTitle.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data]);
 
   function refresh() {
     setLoadError(null);
@@ -45,17 +55,24 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
   }
 
   function memberChanged(id: string, updated: WorkspaceMember | null) {
+    if (!updated || updated.role === "owner") focusMembersAfterChange.current = true;
     setData(current => current && {
       ...current,
       members: updated ?
         current.members.map(member => member.id === id ? updated : member) :
         current.members.filter(member => member.id !== id),
     });
-    setMemberStatus(updated ? "role" : "removed");
     if (!updated) {
       onMemberRemoved(id);
-      membersTitle.current?.focus();
     }
+  }
+
+  function membersReviewed(id: string, roster: WorkspaceMembers) {
+    for (const member of data?.members ?? []) {
+      if (!roster.members.some(current => current.id === member.id)) onMemberRemoved(member.id);
+    }
+    if (!roster.members.some(member => member.id === id && member.role !== "owner")) focusMembersAfterChange.current = true;
+    setData(roster);
   }
 
   async function create(event: FormEvent<HTMLFormElement>) {
@@ -155,13 +172,10 @@ export function Members({ lang, onMemberRemoved }: { lang: Language; onMemberRem
                 <bdi className="min-w-0 font-medium [overflow-wrap:anywhere]">{parentName(member, lang)}</bdi>
                 <RoleBadge role={member.role} lang={lang} />
               </div>
-              {member.role !== "owner" && <MemberAccessAction member={member} lang={lang} onRefresh={refresh}
-                onChanged={updated => memberChanged(member.id, updated)} />}
+              {member.role !== "owner" && <MemberAccessAction member={member} lang={lang}
+                onChanged={updated => memberChanged(member.id, updated)} onReviewed={roster => membersReviewed(member.id, roster)} />}
             </li>)}
           </ul>
-          <div role="status" className="text-sm text-primary">
-            {memberStatus && (memberStatus === "role" ? t.memberRoleSaved : t.memberRemoved)}
-          </div>
         </section>
         <section className="page-card members-card p-5 sm:p-6" aria-labelledby="pending-invitations">
           <h2 id="pending-invitations" ref={pendingTitle} tabIndex={-1} className="text-lg font-semibold">{t.pendingInvitations}</h2>

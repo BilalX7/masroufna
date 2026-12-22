@@ -21,9 +21,10 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path);
+  const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`);
   if (response.status === 401) {
     if (!signal?.aborted && !import.meta.env.DEV) window.dispatchEvent(new Event(hostedSessionExpired));
-    if (!signal?.aborted && import.meta.env.DEV && workspaceRecordRequest) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
+    if (!signal?.aborted && import.meta.env.DEV && (workspaceRecordRequest || membershipRequest)) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
     throw new ApiError("sign-in");
   }
   const data = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : null;
@@ -31,6 +32,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (!signal?.aborted && workspaceRecordRequest && (response.ok || response.status === 403 || code === "payer")) {
     window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   }
+  if (!signal?.aborted && membershipRequest && response.status === 403) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   if (!response.ok) {
     throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"));
   }
@@ -51,13 +53,22 @@ async function deleteTransaction(path: string, revision: number) {
   return result;
 }
 
+function isWorkspaceMember(member: WorkspaceMember): boolean {
+  return typeof member?.id === "string" && typeof member.name === "string" && typeof member.nameAr === "string"
+    && (member.role === "owner" || member.role === "editor" || member.role === "viewer");
+}
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),
   acceptPilotInvitation: (token: string) => request<SignedInSession>(pilotAcceptancePath, { token }),
   acceptWorkspaceInvitation: (token: string) => request<SignedInSession>(workspaceAcceptancePath, { token }),
-  members: (signal: AbortSignal) => request<WorkspaceMembers>(membersPath, undefined, undefined, signal),
+  members: async (signal: AbortSignal) => {
+    const roster = await request<WorkspaceMembers>(membersPath, undefined, undefined, signal);
+    if (!Array.isArray(roster?.members) || !roster.members.every(isWorkspaceMember) || !Array.isArray(roster.invitations)) throw new ApiError("unavailable");
+    return roster;
+  },
   categories: (signal: AbortSignal) => request<CategoryCatalog>(categoriesPath, undefined, undefined, signal),
   createCategory: (input: CategoryInput) => request<CatalogCategory>(categoriesPath, input),
   updateCategory: (id: string, input: CategoryPresentationInput) => request<CatalogCategory>(`${categoriesPath}/${encodeURIComponent(id)}`, input, "PATCH"),
@@ -67,8 +78,16 @@ export const api = {
     if (result?.deleted !== true) throw new ApiError("unavailable");
     return result;
   },
-  changeMemberRole: (id: string, role: InvitedRole) => request<WorkspaceMember>(`${membersPath}/${encodeURIComponent(id)}`, { role }, "PATCH"),
-  removeMember: (id: string) => request<{ removed: true }>(`${membersPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
+  changeMemberRole: async (id: string, role: InvitedRole) => {
+    const member = await request<WorkspaceMember>(`${membersPath}/${encodeURIComponent(id)}`, { role }, "PATCH");
+    if (!isWorkspaceMember(member) || member.id !== id || member.role !== role) throw new ApiError("unavailable");
+    return member;
+  },
+  removeMember: async (id: string) => {
+    const result = await request<{ removed: true }>(`${membersPath}/${encodeURIComponent(id)}`, {}, "DELETE");
+    if (result?.removed !== true) throw new ApiError("unavailable");
+    return result;
+  },
   createWorkspaceInvitation: (email: string, role: InvitedRole) => request<CreatedWorkspaceInvitation>(workspaceInvitationsPath, { email, role }),
   withdrawWorkspaceInvitation: (id: string) => request<{ withdrawn: true }>(`${workspaceInvitationsPath}/${encodeURIComponent(id)}`, {}, "DELETE"),
   incomeMonth: (month: string, signal: AbortSignal) => request<Income[]>(`${incomePath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
