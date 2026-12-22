@@ -31,13 +31,13 @@ The five [Transaction Ledgers tickets](tickets/README.md) are complete. All subs
 
 The order lets personalized Categories inform budgets, Wallet balances inform savings and affordability, recurring bills and debt obligations inform the financial calendar, and the calendar inform notifications. Wallets and Balances is the next financial feature. The other dashboard sections can grow as their underlying features become available.
 
-### Proposed account onboarding and app-wide feedback features
+### Account onboarding and app-wide feedback
 
-Shared Action Feedback is approved for implementation. Account onboarding and sign-in remains a proposed follow-up feature requiring requirements clarification.
+Shared Action Feedback is complete and applies to meaningful actions in future features. Account onboarding and sign-in remains a proposed follow-up feature requiring requirements clarification.
 
 | Feature | Proposed scope |
 | --- | --- |
-| Shared action feedback (approved) | Introduce reusable animated top-center success messages and centered error and confirmation dialogs across existing and future meaningful app actions. See the [approved feature specification and six tickets](../.scratch/shared-action-feedback/spec.md) and [production design requirements](design/DESIGN_HANDOFF.md#production-design-requirements). |
+| Shared action feedback (complete) | Reusable animated top-center success messages and centered error and confirmation dialogs across existing and future meaningful app actions. See the [approved feature specification and six completed tickets](../.scratch/shared-action-feedback/spec.md) and [production design requirements](design/DESIGN_HANDOFF.md#production-design-requirements). |
 | Account onboarding and sign-in | Provide real sign-in and self-service signup. A new user creates a private Workspace as its Owner, or accepts an invitation to join an existing Workspace as an Editor or Viewer. Build on the existing Members, Workspace Invitations, and role enforcement. Preserve existing accounts and financial history. Discuss authentication, account recovery, invitation onboarding, and Workspace lifecycle before implementation. The Mom, Dad, and Demo Viewer profiles serve local development and testing. |
 
 ## Phase 3 — Intelligent assistance and complete financial overview

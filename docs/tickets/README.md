@@ -57,3 +57,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [03 — Manage the Category Catalog with shared feedback](shared-action-feedback/03-manage-category-catalog-with-feedback.md)
 - [04 — Quick-create Categories with feedback inside Transaction forms](shared-action-feedback/04-quick-create-categories-with-feedback.md)
 - [05 — Manage Membership access with shared feedback](shared-action-feedback/05-manage-membership-access-with-feedback.md)
+- [06 — Manage and accept invitations with shared feedback](shared-action-feedback/06-manage-and-accept-invitations-with-feedback.md)
