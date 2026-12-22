@@ -2,9 +2,10 @@ import type { Language } from "../shared/expenses.ts";
 import { copy } from "./copy.ts";
 import { Button } from "./components/ui.tsx";
 
-export function ReferenceRateStatus({ lang, loading, error, refresh }: {
-  lang: Language; loading: boolean; error: unknown; refresh: () => void;
+export function ReferenceRateStatus({ lang, reference }: {
+  lang: Language; reference: { loading: boolean; error: unknown; refresh: () => void };
 }) {
+  const { loading, error, refresh } = reference;
   const t = copy[lang];
   if (loading) return <p role="status" className="text-sm text-muted-foreground">{t.loadingReferenceRate}</p>;
   if (error == null) return null;

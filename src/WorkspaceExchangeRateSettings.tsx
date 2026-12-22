@@ -10,6 +10,10 @@ import { Button, Input } from "./components/ui.tsx";
 import { useWorkspaceExchangeRate } from "./useWorkspaceExchangeRate.ts";
 import { ReferenceRateStatus } from "./ReferenceRateStatus.tsx";
 
+function exchangeRateWriteUncertain(code: unknown) {
+  return !["rate", "request", "forbidden", "sign-in"].includes(String(code));
+}
+
 export function WorkspaceExchangeRateSettings({ lang, isOwner }: { lang: Language; isOwner: boolean }) {
   const t = copy[lang];
   const reference = useWorkspaceExchangeRate();
@@ -21,7 +25,7 @@ export function WorkspaceExchangeRateSettings({ lang, isOwner }: { lang: Languag
   const submitting = useRef(false);
   const { showSuccess } = useActionFeedback();
   const rate = parseExchangeRate(draft ?? reference.rate);
-  const uncertain = failure !== null && !["rate", "request", "forbidden", "sign-in"].includes(String(failure.code));
+  const uncertain = failure !== null && exchangeRateWriteUncertain(failure.code);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,7 +43,7 @@ export function WorkspaceExchangeRateSettings({ lang, isOwner }: { lang: Languag
       const code = failureCode(error);
       setFailure({ code });
       if (code === "rate") setInvalid(true);
-      if (!["rate", "request", "forbidden", "sign-in"].includes(String(code))) setNeedsReview(true);
+      if (exchangeRateWriteUncertain(code)) setNeedsReview(true);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -64,7 +68,7 @@ export function WorkspaceExchangeRateSettings({ lang, isOwner }: { lang: Languag
       <dt className="text-sm text-muted-foreground">{t.currentReferenceRate}</dt>
       <dd className="text-lg font-semibold"><span dir="ltr" className="money"><ExchangeRate value={reference.rate} /> LBP / USD</span></dd>
     </dl>}
-    <ReferenceRateStatus lang={lang} loading={reference.loading} error={reference.error} refresh={reference.refresh} />
+    <ReferenceRateStatus lang={lang} reference={reference} />
     {isOwner ? <form className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]" onSubmit={save} noValidate>
       <div className="grid min-w-0 gap-1.5">
         <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{t.referenceRate}

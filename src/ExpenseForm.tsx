@@ -151,7 +151,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const rateField = <div className="grid min-w-0 gap-1.5">
     <Field label={t.rate}><Input dir="ltr" inputMode="decimal" className="numerals money" value={entryRate.value}
       onChange={e => { entryRate.setValue(latinDigits(e.target.value)); setError(null); }} aria-invalid={error === "rate" || undefined} required maxLength={64} />{fieldError("rate")}</Field>
-    <ReferenceRateStatus lang={lang} loading={entryRate.reference.loading} error={entryRate.reference.error} refresh={entryRate.reference.refresh} />
+    <ReferenceRateStatus lang={lang} reference={entryRate.reference} />
   </div>;
   const dateField = <Field label={t.date}><Input type="date" dir="ltr" lang={displayLocale(lang)} className="date-control" value={draft.paidOn} onChange={e => set("paidOn", e.target.value)} aria-invalid={error === "payment-date" || undefined} required />{fieldError("payment-date")}</Field>;
   const equivalence = lbp && amount && rate && <UsdEquivalentPreview amount={amount} rate={rate} lang={lang} />;

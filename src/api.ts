@@ -107,7 +107,7 @@ export const api = {
   },
   workspaceExchangeRate: async (signal: AbortSignal) => {
     const setting = await request<WorkspaceExchangeRate>(workspaceExchangeRatePath, undefined, undefined, signal);
-    if (!setting || parseExchangeRate(setting.rate) !== setting.rate) throw new ApiError("unavailable");
+    if (typeof setting?.rate !== "string" || parseExchangeRate(setting.rate) !== setting.rate) throw new ApiError("unavailable");
     return setting;
   },
   changeWorkspaceExchangeRate: async (rate: string) => {

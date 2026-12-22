@@ -161,7 +161,7 @@ export function IncomeForm({ lang, correction, onClose, onSaved }: {
               {t.incomeRate}
               <Input dir="ltr" inputMode="decimal" required maxLength={64} className="money font-normal"
                 value={entryRate.value} aria-invalid={error === "rate"} onChange={event => { entryRate.setValue(latinDigits(event.target.value)); setError(null); }} />{fieldError("rate")}
-            </label><ReferenceRateStatus lang={lang} loading={entryRate.reference.loading} error={entryRate.reference.error} refresh={entryRate.reference.refresh} /></div>}
+            </label><ReferenceRateStatus lang={lang} reference={entryRate.reference} /></div>}
             <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
               {t.incomeDate}
               <Input type="date" dir="ltr" lang={displayLocale(lang)} required min="0001-01-01" max={today}
