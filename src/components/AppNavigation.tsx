@@ -51,11 +51,11 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
     <NavigationItem label={t.home} icon={Home} current={current === "month"} onClick={() => onNavigate("month")} />
     {isOwner && transactions}
     {onAdd && <Button className="app-navigation-add -mt-7 size-16 -translate-y-4 justify-self-center rounded-full p-0 shadow-lg ring-4 ring-[var(--shell-background)] motion-safe:transition-transform motion-safe:active:scale-95 lg:hidden"
-    <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => onNavigate("wallets")} />
       aria-label={addLabel} aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
       <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}
     {!isOwner && transactions}
+    <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => onNavigate("wallets")} />
     {isOwner && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => onNavigate("members")} />}
     <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => onNavigate("settings")} />
   </nav>;
