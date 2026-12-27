@@ -163,7 +163,6 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
       try {
         const next = await api.wallets();
         setData(next);
-        if (next.trackingActive) { storeDraft([]); setConfirmActivation(false); }
       } catch { /* Keep the draft and submission key for a reviewed retry. */ }
     } finally { activationPending.current = false; setActivating(false); }
   }
@@ -251,10 +250,10 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
     {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} onOpenExpense={onOpenExpense} />}
-    {confirmActivation && <ActionFeedbackDialog lang={lang} warning title={t.walletActivate} description={t.walletActivateConfirm} pending={activating}
+    {confirmActivation && <ActionFeedbackDialog lang={lang} warning={activationError == null}
+      title={activationError == null ? t.walletActivate : t.walletActivationFailed}
+      description={active ? t.walletActivationChanged : activationError == null ? t.walletActivateConfirm : errorMessage(activationError, lang)} pending={activating}
       onDismiss={() => setConfirmActivation(false)} actions={<><Button variant="outline" disabled={activating} onClick={() => setConfirmActivation(false)}>{t.cancel}</Button>
-        <Button disabled={activating} onClick={() => void activate()}>{activating ? t.saving : t.walletActivate}</Button></>}>
-      {activationError != null && <p role="alert" className="text-sm text-destructive">{errorMessage(activationError, lang)}</p>}
-    </ActionFeedbackDialog>}
+        {!active && <Button disabled={activating} onClick={() => void activate()}>{activating ? t.saving : activationError == null ? t.walletActivate : t.retry}</Button>}</>} />}
   </section>;
 }

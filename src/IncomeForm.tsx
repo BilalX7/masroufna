@@ -201,7 +201,7 @@ export function IncomeForm({ lang, correction, isOwner, onClose, onSaved }: {
         </fieldset>
         <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" className="rounded-full" disabled={busy} onClick={close}>{t.cancel}</Button>
-            <Button ref={submitButton} type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>
+            <Button ref={submitButton} type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy || wallet.loading}>
               {busy ? t.saving : unconfirmed || blockedCorrection ? t.reviewRecords : entry ? t.saveCorrection : t.saveIncome}
             </Button>
         </div>

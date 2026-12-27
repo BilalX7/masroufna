@@ -1,8 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { expenseNoteMaxLength, type Currency, type Expense, type ExpenseInput, type ExpenseMutation, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, isAllowedPaymentDate, type Currency, type Expense, type ExpenseInput, type ExpenseMutation, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
-import { isCalendarDate } from "../shared/calendar.ts";
 import { api, balanceWarning, failureCode } from "./api.ts";
 import { useWalletAssignment } from "./WalletSelection.tsx";
 import { WalletBalanceReview } from "./WalletBalanceReview.tsx";
@@ -107,7 +106,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
     if (!draft.category || !assignableCatalogCategories(data, "expense", reviewedExpense?.category).some(category => category.id === draft.category)) { setError("category"); refresh(); return; }
-    if (!isCalendarDate(draft.paidOn) || (draft.paidOn > dateToday() && (!originalPayment || draft.paidOn !== originalPayment.paidOn || draft.currency !== originalPayment.currency || wallet.assignment.walletId))) { setError("payment-date"); return; }
+    if (!isAllowedPaymentDate(draft.paidOn, dateToday(), draft.currency, originalPayment, wallet.assignment.walletId)) { setError("payment-date"); return; }
     if (!payerSelected) { setError("payer"); return; }
     if (wallet.validationError) { setError(wallet.validationError); return; }
     await submit({ ...draft, currency: draft.currency, amount, rate: rate ?? undefined, ...wallet.assignment });
@@ -180,7 +179,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     <Input className="expense-note" dir="auto" placeholder={t.notePlaceholder} value={draft.note} maxLength={expenseNoteMaxLength}
       aria-invalid={error === "note" || undefined} onChange={event => set("note", event.target.value)} />{fieldError("note")}
   </Field>;
-  const saveButton = <Button ref={submitButton} type="submit" disabled={busy} className="flex-1">{busy ? t.saving : unconfirmed || blockedCorrection ? t.reviewRecords : expense ? t.saveCorrection : t.save}</Button>;
+  const saveButton = <Button ref={submitButton} type="submit" disabled={busy || wallet.loading} className="flex-1">{busy ? t.saving : unconfirmed || blockedCorrection ? t.reviewRecords : expense ? t.saveCorrection : t.save}</Button>;
   const cancelButton = <Button variant={expense ? "outline" : "ghost"} disabled={busy} onClick={dismiss}>{t.cancel}</Button>;
 
   const form = <form className={`grid ${expense ? "gap-5" : "gap-4"}`} onSubmit={save} noValidate>

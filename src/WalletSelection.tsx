@@ -112,5 +112,5 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
       return data.wallets.find(choice => walletNameKey(choice.name) === walletNameKey(name)) ?? null;
     }} onClose={() => { setCreating(false); refresh(); }} />;
 
-  return { assignment, validationError, control, managementDialog, refresh, creating };
+  return { assignment, validationError, control, managementDialog, refresh, creating, loading: !overview && loadError == null };
 }

@@ -66,6 +66,7 @@ function TransactionWalletLabel({ row, lang, className }: { row: HistoryRow; lan
   const wallet = row.type === "income" ? row.source.wallet : row.source.payment.wallet;
   return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
     <bdi>{wallet?.name ?? (row.type === "income" ? t.walletUnlinked : t.walletUnlinkedExpense)}</bdi>{wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}
+    {wallet && row.type === "expense" && <span className="block">{t.walletEffect} <Amount value={row.voided || wallet.includedInOpeningBalance ? "0" : `-${row.originalAmount}`} currency={row.currency} className="money" /></span>}
   </span>;
 }
 

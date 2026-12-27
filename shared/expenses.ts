@@ -1,4 +1,5 @@
 import type { WalletLink, WalletAssignment, ProjectedWalletBalance } from "./wallets.ts";
+import { isCalendarDate } from "./calendar.ts";
 
 export const categories = {
   electricity: { en: "Electricity (EDL)", ar: "كهرباء لبنان" },
@@ -111,6 +112,10 @@ export type MonthReview = {
 };
 
 export type ExpenseMutation = Expense & { restoredWallets?: string[] };
+
+export function isAllowedPaymentDate(value: unknown, today: string, currency: Currency, current?: Pick<Expense["payment"], "paidOn" | "currency">, walletId?: unknown): value is string {
+  return isCalendarDate(value) && (value <= today || (value === current?.paidOn && currency === current.currency && walletId === undefined));
+}
 
 export type ExpenseInput = WalletAssignment & {
   amount: string;

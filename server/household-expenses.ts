@@ -1,9 +1,9 @@
-import { canManageExpenses, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseMutation, type Member, type MonthReview } from "../shared/expenses.ts";
+import { canManageExpenses, expenseNoteMaxLength, isAllowedPaymentDate, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseMutation, type Member, type MonthReview } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parseExchangeRate, sumPayments } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
-import { dateToday, isCalendarDate } from "../shared/calendar.ts";
+import { dateToday } from "../shared/calendar.ts";
 import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 import { workspaceTransactions } from "./workspace-transactions.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
@@ -22,8 +22,7 @@ function validateExpense(input: unknown, current?: Expense) {
   const { category, currency, paidOn, payerId } = data;
   if (typeof category !== "string" || !category) throw new ExpenseError("category");
   if (currency !== "USD" && currency !== "LBP") throw new ExpenseError("currency");
-  if (!isCalendarDate(paidOn)) throw new ExpenseError("payment-date");
-  if (paidOn > dateToday() && (!current || current.payment.paidOn !== paidOn || current.payment.currency !== currency || data.walletId !== undefined)) throw new ExpenseError("payment-date");
+  if (!isAllowedPaymentDate(paidOn, dateToday(), currency, current?.payment, data.walletId)) throw new ExpenseError("payment-date");
   if (typeof payerId !== "string" || !payerId) throw new ExpenseError("payer");
   const amount = parseAmount(data.amount);
   if (amount === null) throw new ExpenseError("amount");

@@ -3206,6 +3206,14 @@ test("Wallet-linked Payments deduct original amounts and require renewed negativ
   const readWallet = async (id: string) => (await (await request(`wallets/${id}`, { member: "viewer" })).json()) as import("../shared/wallets.ts").Wallet;
   assert.equal((await readWallet(usd.id)).balance, "-25");
   const path = `expenses/${expense.id}`;
+  const correctionWarning = await request(path, { member: "mom", method: "PATCH", body: {
+    ...input, amount: "100000", currency: "LBP", rate: "89500", walletId: lbp.id, revision: 0,
+  } });
+  assert.equal(correctionWarning.status, 409);
+  const correctionProjection = await correctionWarning.json() as typeof projected;
+  assert.equal(correctionProjection.error, "wallet-negative-balance");
+  assert.deepEqual(Object.fromEntries(correctionProjection.balances.map(wallet => [wallet.currency, wallet.balance])), { USD: "95", LBP: "-10000" });
+  assert.equal((await readWallet(usd.id)).balance, "-25");
   const corrected = await request(path, { member: "mom", method: "PATCH", body: {
     ...input, amount: "89500", currency: "LBP", rate: "89500", walletId: lbp.id, revision: 0,
   } });
@@ -3213,8 +3221,12 @@ test("Wallet-linked Payments deduct original amounts and require renewed negativ
   const saved = await corrected.json() as Expense;
   assert.equal(saved.payment.id, expense.payment.id);
   assert.equal(saved.recorder.id, "dad");
+  const details = await (await request(path, { member: "viewer" })).json() as ExpenseDetails;
+  assert.equal(details.corrections[0].previousValues.wallet?.id, usd.id);
   assert.equal((await readWallet(usd.id)).balance, "95");
-  assert.equal((await readWallet(lbp.id)).balance, "500");
+  const lbpDetails = await readWallet(lbp.id);
+  assert.equal(lbpDetails.balance, "500");
+  assert.equal(lbpDetails.expenses?.[0].payment.id, expense.payment.id);
   assert.equal((await request(path, { member: "mom", method: "DELETE", body: { revision: 1 } })).status, 200);
   assert.equal((await readWallet(lbp.id)).balance, "90000");
 });
