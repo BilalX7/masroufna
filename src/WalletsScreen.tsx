@@ -183,15 +183,12 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
       const saved = form?.wallet && edit
         ? await api.editWallet(form.wallet.id, { ...input, ...edit }, submissionId)
         : await api.createWallet(input, submissionId);
-      setData(current => {
-        if (!current) return current;
-        const wallets = [...current.wallets.filter(wallet => wallet.id !== saved.id).map(wallet =>
-          saved.isDefault && wallet.currency === saved.currency && wallet.isDefault
-            ? { ...wallet, isDefault: false }
-            : wallet), saved];
-        return { ...current, wallets, ...walletTotals(wallets, current.rate) };
-      });
-      setAttempt(previous => previous + 1);
+      try {
+        setData(await api.wallets());
+      } catch {
+        setData(null);
+        setAttempt(previous => previous + 1);
+      }
       showSuccess({ title: edit ? t.walletUpdated : t.walletCreated, detail: <bdi>{saved.name}</bdi> });
     } else {
       const index = form?.index;

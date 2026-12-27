@@ -45,6 +45,7 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
   const dialog = useModalDialog(() => { if (!submitting.current && !failure && !warning) onClose(); });
   const currencyChanged = current !== undefined && current.currency !== draft.currency;
   const openingChanged = current !== undefined && current.openingBalance !== parseOpeningBalance(draft.openingBalance);
+  const currencyConflict = currencyChanged && current?.hasFinancialReferences;
 
   function set<K extends keyof WalletInput>(key: K, value: WalletInput[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -57,6 +58,7 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
     if (reviewRequired) { setFailure({ code: "unavailable", uncertain: true }); return; }
     const result = validateWalletInput(draft);
     if ("error" in result) { setError(result.error); return; }
+    if (currencyConflict) return;
     if (currencyChanged && !reviewedCurrency) { setError("wallet-currency-review"); return; }
     if (openingChanged && !reason.trim()) { setError("wallet-opening-reason"); return; }
     const editReview = current && { revision: current.revision, reason: openingChanged ? reason.trim() : "", reviewedCurrency };
@@ -97,13 +99,23 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
       const latest = await onReview(draft.name);
       setReviewed(latest);
       if (current && latest && (failure?.code === "conflict" || failure?.code === "wallet-currency-referenced")) {
-        setDraft(previous => ({
-          name: previous.name === current.name ? latest.name : previous.name,
-          type: previous.type === current.type ? latest.type : previous.type,
-          currency: latest.hasFinancialReferences || previous.currency === current.currency ? latest.currency : previous.currency,
-          openingBalance: previous.openingBalance === current.openingBalance ? latest.openingBalance : previous.openingBalance,
-          isDefault: previous.isDefault === current.isDefault ? latest.isDefault : previous.isDefault,
-        }));
+        setDraft(previous => {
+          const currencySettingsChanged = previous.currency !== current.currency ||
+            previous.openingBalance !== current.openingBalance || previous.isDefault !== current.isDefault;
+          // Keep amounts and default choices in the currency where the Owner made them.
+          const currencySettings = latest.currency !== current.currency && currencySettingsChanged ? previous : {
+            currency: previous.currency === current.currency ? latest.currency : previous.currency,
+            openingBalance: previous.openingBalance === current.openingBalance && previous.currency === current.currency
+              ? latest.openingBalance : previous.openingBalance,
+            isDefault: previous.isDefault === current.isDefault && previous.currency === current.currency
+              ? latest.isDefault : previous.isDefault,
+          };
+          return {
+            currency: currencySettings.currency, openingBalance: currencySettings.openingBalance, isDefault: currencySettings.isDefault,
+            name: previous.name === current.name ? latest.name : previous.name,
+            type: previous.type === current.type ? latest.type : previous.type,
+          };
+        });
         setCurrent(latest);
         setReviewedCurrency(false);
       }
@@ -133,7 +145,7 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
             <Input aria-label={t.walletName} autoFocus dir="auto" maxLength={walletNameMaxLength} value={draft.name} onChange={event => set("name", event.target.value)} aria-invalid={error === "wallet-name" || error === "wallet-name-taken"} className="font-normal" />
             {fieldError("wallet-name", "wallet-name-taken")}
           </label>
-          <div className="field-grid stack-narrow">
+          <div className="field-grid stack-narrow items-start">
             <fieldset disabled={current?.hasFinancialReferences} className="min-w-0">
               <CurrencyPills lang={lang} value={draft.currency} onChange={value => set("currency", value)} invalid={error === "currency"} />
               {current?.hasFinancialReferences && <p className="mt-1 text-sm text-muted-foreground">{t.walletCurrencyLocked}</p>}
@@ -150,7 +162,16 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
               onChange={event => set("openingBalance", latinDigits(event.target.value))} aria-invalid={error === "wallet-opening-balance"} />
             {fieldError("wallet-opening-balance")}
           </label>
-          {currencyChanged && <label className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
+          {currencyConflict && current && <div className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
+            <p role="alert">{t.walletCurrencyLocked}</p>
+            <span>{t.openingBalance} <Amount value={current.openingBalance} currency={current.currency} className="money font-semibold" /></span>
+            <Button variant="outline" className="justify-self-start rounded-full" onClick={() => {
+              setDraft(previous => ({ ...previous, currency: current.currency, openingBalance: current.openingBalance, isDefault: current.isDefault }));
+              setReason("");
+              setError(null);
+            }}>{t.walletUseCurrentCurrency}</Button>
+          </div>}
+          {currencyChanged && !currencyConflict && <label className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
             <Amount value={parseOpeningBalance(draft.openingBalance) ?? "0"} currency={draft.currency} className="money font-semibold" />
             <span className="flex items-center gap-2"><input type="checkbox" className="size-5 shrink-0 accent-primary" checked={reviewedCurrency}
               onChange={event => { setReviewedCurrency(event.target.checked); setError(null); }} />{t.walletReviewCurrency}</span>
@@ -169,7 +190,7 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
         </fieldset>
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" disabled={busy} onClick={onClose}>{t.cancel}</Button>
-          <Button type="submit" className="flex-1 rounded-full" disabled={busy}>{busy ? t.saving : reviewRequired ? t.walletReview : preparing ? t.walletPrepare : t.walletSave}</Button>
+          <Button type="submit" className="flex-1 rounded-full" disabled={busy || currencyConflict}>{busy ? t.saving : reviewRequired ? t.walletReview : editing ? t.walletSaveEdit : preparing ? t.walletPrepare : t.walletSave}</Button>
         </div>
       </form>
     </div>
@@ -186,7 +207,9 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
     {reviewError != null && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}
     {reviewed !== undefined && <div role="status" className="mt-3 grid gap-1 rounded-xl border border-border p-3 text-start text-sm">
       {reviewed ? <><p className="font-semibold"><bdi>{reviewed.name}</bdi></p><p>{t.walletTypes[reviewed.type]}</p>
-        <Amount value={reviewed.balance} currency={reviewed.currency} className="money font-semibold" /></> : <p>{t.walletNotInOverview}</p>}
+        <p>{t.openingBalance} <Amount value={reviewed.openingBalance} currency={reviewed.currency} className="money font-semibold" /></p>
+        <p>{t.walletBalance} <Amount value={reviewed.balance} currency={reviewed.currency} className="money font-semibold" /></p>
+        {reviewed.isDefault && <p>{t.defaultWallet}</p>}</> : <p>{t.walletNotInOverview}</p>}
     </div>}
   </ActionErrorDialog>}</>;
 }

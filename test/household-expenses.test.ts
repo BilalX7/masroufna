@@ -93,10 +93,13 @@ function localRequests(db: D1Database) {
 test("Owner manages Wallet details and defaults with revision and submission protection", async t => {
   const request = localRequests(await testHousehold(t));
   const wallet = { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true };
-  const activation = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [wallet] });
+  const activation = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(),
+    body: [wallet, { ...wallet, name: "Lebanese bank", currency: "LBP" }] });
   assert.equal(activation.status, 200);
-  const { wallets: [cash] } = await activation.json() as import("../shared/wallets.ts").WalletOverview;
-  const created = await request("wallets", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: { ...wallet, name: "Spare", isDefault: false } });
+  const { wallets: [cash, lbp] } = await activation.json() as import("../shared/wallets.ts").WalletOverview;
+  const createKey = crypto.randomUUID();
+  const create = (name = "Spare") => request("wallets", { member: "mom", method: "POST", submissionId: createKey, body: { ...wallet, name, isDefault: false } });
+  const created = await create();
   assert.equal(created.status, 201);
   const spare = await created.json() as import("../shared/wallets.ts").Wallet;
   const submissionId = crypto.randomUUID();
@@ -110,10 +113,15 @@ test("Owner manages Wallet details and defaults with revision and submission pro
   for (const response of responses) assert.equal(response.status, 200);
   assert.equal((await edit("mom", { ...body, name: "Changed" })).status, 409);
   assert.equal((await edit("mom", { ...body, name: "Changed" }, crypto.randomUUID())).status, 409);
+  const replay = await create();
+  assert.equal(replay.status, 201);
+  assert.equal((await replay.json() as import("../shared/wallets.ts").Wallet).id, spare.id);
+  assert.equal((await create("Bank")).status, 409);
   const overview = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
   assert.deepEqual(overview.wallets.map(({ id, name, type, isDefault }) => ({ id, name, type, isDefault })), [
     { id: spare.id, name: "Bank", type: "bank", isDefault: true },
     { id: cash.id, name: "Cash", type: "cash", isDefault: false },
+    { id: lbp.id, name: "Lebanese bank", type: "cash", isDefault: true },
   ]);
   assert.equal(overview.wallets[0].openingDate, spare.openingDate);
 });

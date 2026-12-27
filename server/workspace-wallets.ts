@@ -10,6 +10,7 @@ import { walletProjection, walletFromRow, walletHasFinancialReferences, walletMo
 import { asIncome, incomeDetails, type IncomeRow, asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 
 const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
+const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences`;
 const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived, revision";
 type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "hasFinancialReferences">;
 const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]", hasFinancialReferences: 0 });
@@ -49,7 +50,7 @@ export async function activateWallets(db: D1Database, identity: string | null, i
 
 export async function listWallets(db: D1Database, identity: string | null): Promise<WalletOverview> {
   const member = await requireActiveMembership(db, identity);
-  const { results } = await db.prepare(`SELECT ${walletProjection}, ws.wallet_tracking_active AS trackingActive, ws.exchange_rate AS rate
+  const { results } = await db.prepare(`SELECT ${managementProjection}, ws.wallet_tracking_active AS trackingActive, ws.exchange_rate AS rate
     FROM workspaces ws LEFT JOIN wallets w ON w.workspace_id = ws.id AND w.archived = 0
     WHERE ws.id = ? AND EXISTS (${activeWorkspaceMember}) ORDER BY w.name_key, w.id`)
     .bind(member.workspaceId, member.workspaceId, member.id).all<WalletRow & { trackingActive: number; rate: string }>();
@@ -62,7 +63,7 @@ export async function listWallets(db: D1Database, identity: string | null): Prom
 export async function readWallet(db: D1Database, identity: string | null, id: string): Promise<Wallet> {
   const member = await requireActiveMembership(db, identity);
   const [walletResult, entries, paymentEntries, history] = await db.batch([
-    db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
+    db.prepare(`SELECT ${managementProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
       .bind(member.workspaceId, id, member.workspaceId, member.id),
     db.prepare(`${incomeDetails} WHERE i.household_id = ? AND i.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
       ORDER BY i.received_on DESC, i.created_at DESC, i.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
@@ -109,7 +110,7 @@ export async function editWallet(db: D1Database, identity: string | null, id: st
   };
   const existing = await replay();
   if (existing) return existing;
-  const row = await db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE id = ? AND workspace_id = ? AND ${ownerStillActive}`)
+  const row = await db.prepare(`SELECT ${managementProjection} FROM wallets w WHERE id = ? AND workspace_id = ? AND ${ownerStillActive}`)
     .bind(id, owner.workspaceId, owner.workspaceId, owner.id).first<WalletRow>();
   if (!row) throw new RequestError("wallet-not-found", 404);
   const current = walletFromRow(row);
@@ -167,20 +168,20 @@ export async function createWallet(db: D1Database, identity: string | null, inpu
   const validated = validateWalletInput(input);
   if ("error" in validated) throw new RequestError(validated.error);
   const wallet = validated.wallet;
-  const row = await db.prepare(`INSERT INTO wallets (id, workspace_id, name, name_key, currency, type, opening_balance, opening_date, is_default)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${ownerStillActive}
+  const row = await db.prepare(`INSERT INTO wallets (id, workspace_id, name, name_key, currency, type, opening_balance, opening_date, is_default, creation_input)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${ownerStillActive}
       AND EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND wallet_tracking_active = 1)
     ON CONFLICT DO NOTHING RETURNING ${projection}`)
-    .bind(id, owner.workspaceId, wallet.name, walletNameKey(wallet.name), wallet.currency, wallet.type, wallet.openingBalance, dateToday(), Number(wallet.isDefault),
+    .bind(id, owner.workspaceId, wallet.name, walletNameKey(wallet.name), wallet.currency, wallet.type, wallet.openingBalance, dateToday(), Number(wallet.isDefault), JSON.stringify(wallet),
       owner.workspaceId, owner.id, owner.workspaceId).first<CreatedWalletRow>();
   if (row) return createdWallet(row);
   const current = await requireWorkspaceOwner(db, identity);
   assertSameMembership(owner, current);
-  const existing = await db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND ${ownerStillActive}`)
-    .bind(owner.workspaceId, id, owner.workspaceId, owner.id).first<WalletRow>();
+  const existing = await db.prepare(`SELECT ${managementProjection}, creation_input AS creationInput FROM wallets w WHERE workspace_id = ? AND id = ? AND ${ownerStillActive}`)
+    .bind(owner.workspaceId, id, owner.workspaceId, owner.id).first<WalletRow & { creationInput: string | null }>();
   if (existing) {
-    const saved = walletFromRow(existing);
-    if (sameWalletInput(saved, wallet)) return saved;
+    const { creationInput, ...saved } = existing;
+    if (creationInput && sameWalletInput(JSON.parse(creationInput) as WalletInput, wallet)) return walletFromRow(saved);
     throw new RequestError("wallet-submission-used", 409);
   }
   const status = await db.prepare(`SELECT wallet_tracking_active AS active,

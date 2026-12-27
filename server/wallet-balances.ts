@@ -19,10 +19,10 @@ export const walletHasFinancialReferences = `(EXISTS (SELECT 1 FROM income WHERE
 
 export const walletProjection = `w.id, w.name, w.currency, w.type, w.opening_balance AS openingBalance,
   w.opening_date AS openingDate, w.is_default AS isDefault, w.archived, w.revision,
-  ${walletHasFinancialReferences} AS hasFinancialReferences, ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments`;
+  ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments`;
 
 export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "income" | "expenses" | "openingBalanceCorrections"> & {
-  isDefault: number; archived: number; hasFinancialReferences: number; applicableIncome: string; applicablePayments: string;
+  isDefault: number; archived: number; hasFinancialReferences?: number; applicableIncome: string; applicablePayments: string;
 };
 
 export function walletFromRow({ applicableIncome, applicablePayments, ...row }: WalletRow): Wallet {
