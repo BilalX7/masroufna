@@ -171,12 +171,12 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
               setError(null);
             }}>{t.walletUseCurrentCurrency}</Button>
           </div>}
-          {currencyChanged && !currencyConflict && <label className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
+          {currencyChanged && !currencyConflict && <div className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
             <Amount value={parseOpeningBalance(draft.openingBalance) ?? "0"} currency={draft.currency} className="money font-semibold" />
-            <span className="flex items-center gap-2"><input type="checkbox" className="size-5 shrink-0 accent-primary" checked={reviewedCurrency}
-              onChange={event => { setReviewedCurrency(event.target.checked); setError(null); }} />{t.walletReviewCurrency}</span>
+            <label className="flex items-center gap-2"><input type="checkbox" className="size-5 shrink-0 accent-primary" checked={reviewedCurrency}
+              onChange={event => { setReviewedCurrency(event.target.checked); setError(null); }} />{t.walletReviewCurrency}</label>
             {fieldError("wallet-currency-review")}
-          </label>}
+          </div>}
           {openingChanged && <label className="grid gap-1.5 text-sm font-semibold">{t.walletOpeningReason}
             <Input dir="auto" value={reason} maxLength={walletCorrectionReasonMaxLength} aria-invalid={error === "wallet-opening-reason"}
               onChange={event => { setReason(event.target.value); setError(null); }} className="font-normal" />
