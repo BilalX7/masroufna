@@ -64,3 +64,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [01 — Manage the Workspace Exchange Rate](wallets-and-balances/01-manage-workspace-exchange-rate.md)
 - [02 — Set up Wallets and view Opening Balances](wallets-and-balances/02-set-up-wallets-and-view-opening-balances.md)
 - [03 — Record and correct Wallet-linked Income](wallets-and-balances/03-record-and-correct-wallet-linked-income.md)
+- [04 — Record and correct Wallet-linked Expenses](wallets-and-balances/04-record-and-correct-wallet-linked-expenses.md)
