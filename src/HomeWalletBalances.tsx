@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronRight, Wallet } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
 import type { WalletOverview } from "../shared/wallets.ts";
-import { api, failureCode, walletCreationCompleted } from "./api.ts";
+import { api, failureCode, walletOverviewInvalidated } from "./api.ts";
 import { copy, errorMessage } from "./copy.ts";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { Button } from "./components/ui.tsx";
@@ -12,7 +12,7 @@ type WalletLoad =
   | { status: "error"; error: unknown }
   | { status: "loaded"; overview: WalletOverview };
 
-const amountClass = "money whitespace-normal text-xl font-bold [overflow-wrap:anywhere]";
+const amountClass = "money whitespace-normal font-bold [overflow-wrap:anywhere]";
 
 export function HomeWalletBalances({ lang, isOwner, onOpenWallets }: {
   lang: Language; isOwner: boolean; onOpenWallets: () => void;
@@ -27,16 +27,16 @@ export function HomeWalletBalances({ lang, isOwner, onOpenWallets }: {
       overview => { if (!controller.signal.aborted) setResult({ status: "loaded", overview }); },
       failure => { if (!controller.signal.aborted) setResult({ status: "error", error: failureCode(failure) }); },
     );
-    // A transaction form can create a Wallet while Home is still mounted beneath it.
-    function refreshAfterCreation() {
+    // Record forms can confirm a change while Home remains mounted beneath them.
+    function refresh() {
       controller.abort();
       setResult({ status: "loading" });
       setAttempt(previous => previous + 1);
     }
-    window.addEventListener(walletCreationCompleted, refreshAfterCreation);
+    window.addEventListener(walletOverviewInvalidated, refresh);
     return () => {
       controller.abort();
-      window.removeEventListener(walletCreationCompleted, refreshAfterCreation);
+      window.removeEventListener(walletOverviewInvalidated, refresh);
     };
   }, [attempt]);
 
@@ -61,19 +61,21 @@ export function HomeWalletBalances({ lang, isOwner, onOpenWallets }: {
       }}>{t.retry}</Button>
     </div>}
     {overview && (overview.trackingActive ? <dl className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
-      <div className="col-span-2 grid min-w-0 content-start gap-1.5 rounded-xl bg-primary-soft p-3 sm:col-span-1 sm:p-4">
+      <div className="col-span-2 grid min-w-0 content-start gap-1.5 rounded-xl bg-sage-soft p-3 sm:col-span-1 sm:p-4">
         <dt className="text-sm font-medium">{t.estimatedWalletValue}</dt>
         <dd className="min-w-0"><Amount value={overview.estimatedValue} currency="USD" minimumFractionDigits={2} signDisplay="exceptZero"
-          className={`${amountClass} ${overview.estimatedValue.startsWith("-") ? "text-destructive" : "text-primary"}`} /></dd>
-        <dd className="w-fit max-w-full rounded-full bg-gold-soft px-2.5 py-1 text-xs font-semibold text-foreground [overflow-wrap:anywhere]"
-          dir="ltr" aria-label={t.workspaceExchangeRate}><ExchangeRate value={overview.rate} /> LBP / USD</dd>
+          className={`${amountClass} text-xl ${overview.estimatedValue.startsWith("-") ? "text-destructive" : "text-primary"}`} /></dd>
+        <dd className="w-fit max-w-full rounded-full bg-gold-soft px-2.5 py-1 text-xs font-semibold text-foreground [overflow-wrap:anywhere]">
+          <span className="sr-only">{t.workspaceExchangeRate} </span>
+          <bdi dir="ltr"><ExchangeRate value={overview.rate} /> LBP / USD</bdi>
+        </dd>
       </div>
       {(["USD", "LBP"] as const).map(currency => {
         const amount = overview.originalTotals[currency];
         return <div key={currency} className="grid min-w-0 content-start gap-1.5 rounded-xl bg-muted p-3 sm:p-4">
           <dt className="text-sm font-medium text-muted-foreground">{currency === "USD" ? t.totalUSD : t.totalLBP}</dt>
           <dd className="min-w-0"><Amount value={amount} currency={currency} minimumFractionDigits={currency === "USD" ? 2 : 0}
-            className={`${amountClass} ${amount.startsWith("-") ? "text-destructive" : ""}`} /></dd>
+            className={`${amountClass} text-base sm:text-xl ${amount.startsWith("-") ? "text-destructive" : ""}`} /></dd>
         </div>;
       })}
     </dl> : <p className="text-sm text-muted-foreground">{isOwner ? t.walletSetupHelp : t.walletInactive}</p>)}

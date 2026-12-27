@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Currency, Language } from "../shared/expenses.ts";
 import type { Wallet, WalletAssignment, WalletMovementContext, WalletOverview } from "../shared/wallets.ts";
 import { walletNameKey, requiresWalletAssignment, isHistoricalWalletMovement, projectedWalletBalance } from "../shared/wallets.ts";
-import { api, failureCode } from "./api.ts";
+import { api, failureCode, invalidateWalletOverview } from "./api.ts";
 import { copy, errorMessage } from "./copy.ts";
 import { useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Amount } from "./components/Amount.tsx";
@@ -109,7 +109,9 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
     }} onReview={async name => {
       const data = await api.wallets();
       setOverview(data);
-      return data.wallets.find(choice => walletNameKey(choice.name) === walletNameKey(name)) ?? null;
+      const found = data.wallets.find(choice => walletNameKey(choice.name) === walletNameKey(name));
+      if (found) invalidateWalletOverview();
+      return found ?? null;
     }} onClose={() => { setCreating(false); refresh(); }} />;
 
   return { assignment, validationError, control, managementDialog, refresh, creating, loading: !overview && loadError == null };

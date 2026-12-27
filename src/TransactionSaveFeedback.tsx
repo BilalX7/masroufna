@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Expense, Language } from "../shared/expenses.ts";
-import { api, failureCode } from "./api.ts";
+import { api, failureCode, invalidateWalletOverview } from "./api.ts";
 import type { Income } from "../shared/income.ts";
 import { copy, errorMessage, readableDate } from "./copy.ts";
 import { ActionErrorDialog } from "./components/ActionFeedback.tsx";
@@ -47,7 +47,12 @@ function RecordSaveFeedback<T extends Expense | Income>({ lang, kind, failure, o
     try {
       try {
         const saved = await lookup(failure.submissionId, controller.signal);
-        if (!controller.signal.aborted) { setConfirmed(saved); setRecords([saved]); }
+        if (!controller.signal.aborted) {
+          setConfirmed(saved);
+          setRecords([saved]);
+          const wallet = "payment" in saved ? saved.payment.wallet : saved.wallet;
+          if (wallet && !wallet.includedInOpeningBalance) invalidateWalletOverview();
+        }
         return;
       } catch (error) {
         if (failureCode(error) !== "not-found") throw error;
