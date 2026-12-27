@@ -92,3 +92,8 @@ export function asIncome({ recorderId, recorderName, recorderNameAr, createdAt, 
   return withUsdEquivalent({ ...entry, recorder: { id: recorderId, name: recorderName, nameAr: recorderNameAr },
     ...(walletId && walletName !== null && { wallet: { id: walletId, name: walletName, includedInOpeningBalance: includedInOpeningBalance === 1 } }) });
 }
+// Resolve previous Wallet links by their stable ID while retaining their historical inclusion flag.
+export const correctionValuesWithCurrentWalletName = `COALESCE((
+  SELECT json_set(c.previous_values, '$.wallet.name', w.name) FROM wallets w
+  WHERE w.id = json_extract(c.previous_values, '$.wallet.id') AND w.workspace_id = ?
+), c.previous_values)`;

@@ -48,29 +48,31 @@ function previousNote(note: string | null | undefined, none: string) {
 
 type HistoryEntry = Pick<Correction, "id" | "correctedBy" | "correctedAt"> & {
   values: { label: string; value: ReactNode }[];
+  note?: string;
 };
 
-function HistoryPanel({ entries, recorder, lang }: { entries: HistoryEntry[]; recorder?: Parent; lang: Language }) {
+export function HistoryPanel({ entries, recorder, lang, title }: { entries: HistoryEntry[]; recorder?: Parent; lang: Language; title?: string }) {
   if (entries.length === 0 && !recorder) return null;
   const t = copy[lang];
   return <details className="mt-4 rounded-xl border border-border px-4">
-    <summary className="cursor-pointer py-3 font-semibold">{recorder ? `${t.recorder} · ${t.correctionHistory}` : t.correctionHistory}</summary>
+    <summary className="cursor-pointer py-3 font-semibold">{title ?? (recorder ? `${t.recorder} · ${t.correctionHistory}` : t.correctionHistory)}</summary>
     {recorder && <dl className="flex justify-between gap-3 border-t border-border py-3 text-sm">
       <dt className="font-semibold text-muted-foreground">{t.recorder}</dt><dd>{parentName(recorder, lang)}</dd>
     </dl>}
     {entries.length > 0 && <ol className="divide-y divide-border border-t border-border">
-      {entries.map(({ id, correctedBy, correctedAt, values }) =>
+      {entries.map(({ id, correctedBy, correctedAt, values, note }) =>
         <li key={id} className="py-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <p dir="auto" className="font-semibold">{parentName(correctedBy, lang)}</p>
             <time dateTime={correctedAt} dir="ltr" className="money text-sm text-muted-foreground"><bdi>{readableDateTime(correctedAt, lang)}</bdi></time>
           </div>
-          <p className="mt-2 text-sm font-semibold">{t.previousValues}</p>
+          {!title && <p className="mt-2 text-sm font-semibold">{t.previousValues}</p>}
           <dl className="mt-1 grid gap-1 text-sm">
             {values.map(field => <div key={field.label} className="flex flex-wrap justify-between gap-x-3">
               <dt className="font-semibold text-muted-foreground">{field.label}</dt><dd className="ms-auto min-w-0 text-end">{field.value}</dd>
             </div>)}
           </dl>
+          {note && <p dir="auto" className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{note}</p>}
         </li>
       )}
     </ol>}

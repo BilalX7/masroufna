@@ -10,17 +10,24 @@ const applicablePayments = `(SELECT json_group_array(original_amount) FROM (
   SELECT p.original_amount FROM payments p JOIN expenses e ON e.id = p.expense_id
   WHERE p.wallet_id = w.id AND e.household_id = w.workspace_id AND p.included_in_opening_balance = 0
     AND NOT EXISTS (SELECT 1 FROM expense_voids v WHERE v.expense_id = e.id) ORDER BY p.id))`;
+export const walletMovementGuard = `${applicableIncome} = ? AND ${applicablePayments} = ?`;
+
+export const walletHasFinancialReferences = `(EXISTS (SELECT 1 FROM income WHERE wallet_id = w.id)
+  OR EXISTS (SELECT 1 FROM payments WHERE wallet_id = w.id)
+  OR EXISTS (SELECT 1 FROM income_corrections c WHERE json_extract(c.previous_values, '$.wallet.id') = w.id)
+  OR EXISTS (SELECT 1 FROM expense_corrections c WHERE json_extract(c.previous_values, '$.wallet.id') = w.id))`;
 
 export const walletProjection = `w.id, w.name, w.currency, w.type, w.opening_balance AS openingBalance,
-  w.opening_date AS openingDate, w.is_default AS isDefault, w.archived, ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments`;
+  w.opening_date AS openingDate, w.is_default AS isDefault, w.archived, w.revision,
+  ${walletHasFinancialReferences} AS hasFinancialReferences, ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments`;
 
-export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "income" | "expenses"> & {
-  isDefault: number; archived: number; applicableIncome: string; applicablePayments: string;
+export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "income" | "expenses" | "openingBalanceCorrections"> & {
+  isDefault: number; archived: number; hasFinancialReferences: number; applicableIncome: string; applicablePayments: string;
 };
 
 export function walletFromRow({ applicableIncome, applicablePayments, ...row }: WalletRow): Wallet {
   return { ...row, balance: sumNativeAmounts([row.openingBalance, ...JSON.parse(applicableIncome) as string[], ...(JSON.parse(applicablePayments) as string[]).map(amount => `-${amount}`)]),
-    isDefault: row.isDefault === 1, archived: row.archived === 1 };
+    isDefault: row.isDefault === 1, archived: row.archived === 1, hasFinancialReferences: row.hasFinancialReferences === 1 };
 }
 
 export class NegativeWalletBalance extends RequestError {
@@ -29,6 +36,12 @@ export class NegativeWalletBalance extends RequestError {
     super("wallet-negative-balance", 409);
     this.balances = balances;
   }
+}
+
+export function requireBalanceConfirmation(warnings: ProjectedWalletBalance[], confirmed: unknown) {
+  if (warnings.length && (!Array.isArray(confirmed) || confirmed.length !== warnings.length ||
+    !warnings.every(warning => confirmed.some(value => value && value.id === warning.id && value.name === warning.name &&
+      value.currency === warning.currency && value.balance === warning.balance)))) throw new NegativeWalletBalance(warnings);
 }
 
 type IncomeImpact = Pick<Income, "wallet" | "originalAmount" | "currency" | "receivedOn">;
@@ -79,15 +92,12 @@ export async function reviewMovementWallets(db: D1Database, workspaceId: string,
   });
   const worsensNegative = projected.some(({ wallet, balance }) => compareAmounts(balance, "0") < 0 && compareAmounts(balance, wallet.balance) < 0);
   const warnings = worsensNegative ? projected.map(({ wallet, balance }) => ({ id: wallet.id, name: wallet.name, currency: wallet.currency, balance })) : [];
-  const confirmed = submitted.confirmedBalances;
-  if (warnings.length && (!Array.isArray(confirmed) || confirmed.length !== warnings.length ||
-    !warnings.every(warning => confirmed.some(value => value && value.id === warning.id && value.name === warning.name &&
-      value.currency === warning.currency && value.balance === warning.balance)))) throw new NegativeWalletBalance(warnings);
+  requireBalanceConfirmation(warnings, submitted.confirmedBalances);
 
   // Guard the reviewed tracking state and exact native amounts within the mutation itself.
   const guard = `EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND wallet_tracking_active = ?)
     ${affected.map(() => `AND EXISTS (SELECT 1 FROM wallets w WHERE w.id = ? AND w.workspace_id = ?
-      AND w.currency = ? AND w.archived = ? AND w.opening_balance = ? AND w.opening_date = ? AND ${applicableIncome} = ? AND ${applicablePayments} = ?)`).join(" ")}`;
+      AND w.currency = ? AND w.archived = ? AND w.opening_balance = ? AND w.opening_date = ? AND ${walletMovementGuard})`).join(" ")}`;
   const values = [workspaceId, Number(active), ...affected.flatMap(row => [
     row.id, workspaceId, row.currency, row.archived, row.openingBalance, row.openingDate, row.applicableIncome, row.applicablePayments,
   ])];

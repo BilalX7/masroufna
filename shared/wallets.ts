@@ -1,4 +1,4 @@
-import type { Currency, Expense } from "./expenses.ts";
+import type { Currency, Expense, Member } from "./expenses.ts";
 import { parseOpeningBalance, sumNativeAmounts, sumPayments } from "./money.ts";
 import type { Income } from "./income.ts";
 
@@ -15,7 +15,20 @@ export type WalletInput = {
   isDefault: boolean;
 };
 
-export type Wallet = WalletInput & { id: string; openingDate: string; balance: string; archived: boolean; income?: Income[]; expenses?: Expense[] };
+export type OpeningBalanceCorrection = {
+  id: string; correctedBy: Member; correctedAt: string; reason: string;
+  previousCurrency: Currency; previousBalance: string; currency: Currency; balance: string;
+};
+
+export type Wallet = WalletInput & {
+  id: string; openingDate: string; balance: string; archived: boolean; revision: number; hasFinancialReferences: boolean;
+  income?: Income[]; expenses?: Expense[]; openingBalanceCorrections?: OpeningBalanceCorrection[];
+};
+
+export const walletCorrectionReasonMaxLength = 500;
+export type WalletEditInput = WalletInput & {
+  revision: number; reason?: string; reviewedCurrency?: boolean; confirmedBalances?: ProjectedWalletBalance[];
+};
 
 export type WalletLink = { id: string; name: string; includedInOpeningBalance: boolean };
 export type WalletAssignment = { walletId?: string; includedInOpeningBalance?: boolean };

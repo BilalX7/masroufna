@@ -1,7 +1,7 @@
 import { Banknote, Landmark, Smartphone, Wallet as WalletIcon, Plus, Pencil, X, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Language } from "../shared/expenses.ts";
-import { validateWalletInput, walletNameKey, walletTotals, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
+import { validateWalletInput, walletNameKey, walletTotals, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview } from "../shared/wallets.ts";
 import { api, ApiError, failureCode } from "./api.ts";
 import { copy, errorMessage, parentName } from "./copy.ts";
 import { CategoryLabel } from "./components/CategoryMark.tsx";
@@ -11,6 +11,7 @@ import { Button } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { HistoryDate } from "./HistoryLedger.tsx";
 import { WalletForm } from "./WalletForm.tsx";
+import { HistoryPanel } from "./CorrectionHistory.tsx";
 
 const icons = { cash: Banknote, bank: Landmark, electronic: Smartphone, other: WalletIcon };
 
@@ -68,6 +69,16 @@ function WalletDetails({ id, lang, onClose, onOpenIncome, onOpenExpense }: { id:
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money font-semibold" /></dd></div>
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingDate}</dt><dd className="font-semibold"><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
       </dl>
+      {!!wallet.openingBalanceCorrections?.length && <HistoryPanel lang={lang} title={t.walletOpeningCorrections}
+        entries={wallet.openingBalanceCorrections.map(({ previousBalance, previousCurrency, balance, currency, reason, ...entry }) => ({
+          ...entry,
+          values: [{ label: t.openingBalance, value: <span className="inline-flex flex-wrap items-center justify-end gap-2">
+            <Amount value={previousBalance} currency={previousCurrency} className="money" />
+            <ChevronRight size={16} className="rtl:rotate-180" aria-hidden />
+            <Amount value={balance} currency={currency} className="money font-semibold" />
+          </span> }],
+          ...(reason && { note: reason }),
+        }))} />}
       <section className="grid gap-2">
         <h3 className="font-semibold">{t.walletHistory}</h3>
         {!wallet.income?.length ? <p className="text-sm text-muted-foreground">{t.walletHistoryEmpty}</p> :
@@ -123,7 +134,7 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [prepared, setPrepared] = useState(() => loadPrepared(storageKey));
-  const [form, setForm] = useState<{ index?: number } | null>(null);
+  const [form, setForm] = useState<{ index?: number; wallet?: Wallet } | null>(null);
   const [confirmActivation, setConfirmActivation] = useState(false);
   const [activationError, setActivationError] = useState<unknown>(null);
   const [activating, setActivating] = useState(false);
@@ -167,16 +178,21 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
     } finally { activationPending.current = false; setActivating(false); }
   }
 
-  async function save(input: WalletInput, submissionId: string) {
+  async function save(input: WalletInput, submissionId: string, edit?: Omit<WalletEditInput, keyof WalletInput>) {
     if (active) {
-      const saved = await api.createWallet(input, submissionId);
+      const saved = form?.wallet && edit
+        ? await api.editWallet(form.wallet.id, { ...input, ...edit }, submissionId)
+        : await api.createWallet(input, submissionId);
       setData(current => {
         if (!current) return current;
-        const wallets = [...current.wallets.filter(wallet => wallet.id !== saved.id), saved];
+        const wallets = [...current.wallets.filter(wallet => wallet.id !== saved.id).map(wallet =>
+          saved.isDefault && wallet.currency === saved.currency && wallet.isDefault
+            ? { ...wallet, isDefault: false }
+            : wallet), saved];
         return { ...current, wallets, ...walletTotals(wallets, current.rate) };
       });
       setAttempt(previous => previous + 1);
-      showSuccess({ title: t.walletCreated, detail: <bdi>{saved.name}</bdi> });
+      showSuccess({ title: edit ? t.walletUpdated : t.walletCreated, detail: <bdi>{saved.name}</bdi> });
     } else {
       const index = form?.index;
       const others = prepared.filter((_, i) => i !== index);
@@ -190,7 +206,7 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
   async function review(name: string) {
     const next = await api.wallets();
     setData(next);
-    return next.wallets.find(wallet => walletNameKey(wallet.name) === walletNameKey(name)) ?? null;
+    return next.wallets.find(wallet => form?.wallet ? wallet.id === form.wallet.id : walletNameKey(wallet.name) === walletNameKey(name)) ?? null;
   }
 
   function card(wallet: WalletInput, balance: string, actions: React.ReactNode, key: string) {
@@ -229,6 +245,9 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
             <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money" /></dd></div>
           </dl>
           <Button variant="outline" className="rounded-full justify-between" onClick={() => onDetails(wallet.id)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
+          {isOwner && <Button variant="ghost" className="rounded-full justify-self-start" onClick={() => setForm({ wallet })}>
+            <Pencil size={16} aria-hidden />{t.walletEdit}
+          </Button>}
         </>, wallet.id))}</div>}
     </> : isOwner ? <>
       <div className="history-card grid gap-2 p-5">
@@ -248,7 +267,7 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
       <span className="history-empty-icon grid size-14 place-items-center rounded-2xl"><WalletIcon size={24} aria-hidden /></span>
       <p>{t.walletInactive}</p>
     </div>)}
-    {form && isOwner && data && <WalletForm lang={lang} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
+    {form && isOwner && data && <WalletForm lang={lang} editing={form.wallet} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
     {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} onOpenExpense={onOpenExpense} />}
     {confirmActivation && <ActionFeedbackDialog lang={lang} warning={activationError == null}
       title={activationError == null ? t.walletActivate : t.walletActivationFailed}

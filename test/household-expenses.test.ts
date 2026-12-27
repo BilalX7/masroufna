@@ -90,6 +90,93 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("Owner manages Wallet details and defaults with revision and submission protection", async t => {
+  const request = localRequests(await testHousehold(t));
+  const wallet = { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true };
+  const activation = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [wallet] });
+  assert.equal(activation.status, 200);
+  const { wallets: [cash] } = await activation.json() as import("../shared/wallets.ts").WalletOverview;
+  const created = await request("wallets", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: { ...wallet, name: "Spare", isDefault: false } });
+  assert.equal(created.status, 201);
+  const spare = await created.json() as import("../shared/wallets.ts").Wallet;
+  const submissionId = crypto.randomUUID();
+  const body = { ...wallet, name: "  Bank  ", type: "bank", revision: 0 };
+  const edit = (member = "mom", input = body, key = submissionId) =>
+    request(`wallets/${spare.id}`, { member, method: "PATCH", body: input, submissionId: key });
+  assert.equal((await edit("dad")).status, 403);
+  assert.equal((await edit("viewer")).status, 403);
+  assert.equal((await edit("mom", { ...body, name: " cash " }, crypto.randomUUID())).status, 409);
+  const responses = await Promise.all([edit(), edit()]);
+  for (const response of responses) assert.equal(response.status, 200);
+  assert.equal((await edit("mom", { ...body, name: "Changed" })).status, 409);
+  assert.equal((await edit("mom", { ...body, name: "Changed" }, crypto.randomUUID())).status, 409);
+  const overview = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.deepEqual(overview.wallets.map(({ id, name, type, isDefault }) => ({ id, name, type, isDefault })), [
+    { id: spare.id, name: "Bank", type: "bank", isDefault: true },
+    { id: cash.id, name: "Cash", type: "cash", isDefault: false },
+  ]);
+  assert.equal(overview.wallets[0].openingDate, spare.openingDate);
+});
+
+test("Wallet currency respects Correction references and Opening Balance Corrections preserve reporting", async t => {
+  const request = localRequests(await testHousehold(t));
+  const opening = { currency: "USD", type: "cash", openingBalance: "100", isDefault: false };
+  const activation = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(),
+    body: ["Cash", "Spare", "Unused"].map(name => ({ ...opening, name })) });
+  assert.equal(activation.status, 200);
+  const { wallets: [cash, spare, unused] } = await activation.json() as import("../shared/wallets.ts").WalletOverview;
+  const edit = (id: string, body: object, submissionId = crypto.randomUUID()) =>
+    request(`wallets/${id}`, { member: "mom", method: "PATCH", body, submissionId });
+  const problem = async (response: Response) => await response.json() as {
+    error: string; balances: import("../shared/wallets.ts").ProjectedWalletBalance[];
+  };
+  const currencyEdit = { ...opening, name: unused.name, currency: "LBP", revision: 0 };
+  assert.equal((await problem(await edit(unused.id, currencyEdit))).error, "wallet-currency-review");
+  const changed = await edit(unused.id, { ...currencyEdit, reviewedCurrency: true });
+  assert.equal(changed.status, 200);
+  assert.equal((await changed.json() as import("../shared/wallets.ts").Wallet).currency, "LBP");
+
+  const payment = { amount: "80", currency: "USD", category: "groceries", payerId: "dad",
+    paidOn: cash.openingDate, walletId: cash.id, includedInOpeningBalance: false };
+  const record = (body: object) => request("expenses", { member: "dad", method: "POST", body, submissionId: crypto.randomUUID() });
+  const recorded = await record(payment);
+  assert.equal(recorded.status, 201);
+  const { id } = await recorded.json() as Expense;
+  assert.equal((await request(`expenses/${id}`, { member: "dad", method: "PATCH", body: { ...payment, walletId: spare.id, revision: 0 } })).status, 200);
+  assert.equal((await problem(await edit(cash.id, { ...currencyEdit, name: cash.name, reviewedCurrency: true }))).error, "wallet-currency-referenced");
+  assert.equal((await problem(await edit(spare.id, { ...currencyEdit, name: spare.name, reviewedCurrency: true }))).error, "wallet-currency-referenced");
+  assert.equal((await edit(cash.id, { ...opening, name: "Renamed cash", revision: 0 })).status, 200);
+  const expense = await (await request(`expenses/${id}`, { member: "viewer" })).json() as ExpenseDetails;
+  assert.equal(expense.corrections[0].previousValues.wallet?.name, "Renamed cash");
+
+  const input = { ...opening, name: spare.name, openingBalance: "50", revision: 0 };
+  assert.equal((await problem(await edit(spare.id, input))).error, "wallet-opening-reason");
+  const key = crypto.randomUUID();
+  const correction = { ...input, reason: "Recounted opening cash" };
+  const projected = await problem(await edit(spare.id, correction, key));
+  assert.equal(projected.error, "wallet-negative-balance");
+  assert.equal(projected.balances[0].balance, "-30");
+  assert.equal((await record({ ...payment, amount: "5", walletId: spare.id })).status, 201);
+  const renewed = await problem(await edit(spare.id, { ...correction, confirmedBalances: projected.balances }, key));
+  assert.equal(renewed.balances[0].balance, "-35");
+  const report = async () => (await (await request(`transactions?month=${cash.openingDate.slice(0, 7)}`, { member: "viewer" })).json() as TransactionHistoryPage).summary;
+  const before = await report();
+  assert.equal(before.netCashFlow, "-85.00");
+  const confirmed = { ...correction, confirmedBalances: renewed.balances };
+  assert.equal((await edit(spare.id, confirmed, key)).status, 200);
+  assert.equal((await edit(spare.id, confirmed, key)).status, 200);
+  assert.deepEqual(await report(), before);
+  const result = await (await request(`wallets/${spare.id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  assert.equal(result.balance, "-35");
+  assert.equal(result.openingBalanceCorrections?.length, 1);
+  const [history] = result.openingBalanceCorrections!;
+  assert.equal(history.previousBalance, "100");
+  assert.equal(history.balance, "50");
+  assert.equal(history.reason, correction.reason);
+  assert.equal(history.correctedBy.id, "mom");
+  assert.ok(Number.isFinite(Date.parse(history.correctedAt)));
+});
+
 test("an uncertain Workspace Invitation creation can be reviewed without issuing another link", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);

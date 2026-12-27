@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { walletsPath, validateWalletInput, sameWalletInput, type Wallet, type WalletInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
+import { walletsPath, validateWalletInput, sameWalletInput, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
@@ -103,6 +103,7 @@ async function reviewInvitation(path: string, token: string, signal: AbortSignal
 
 function isWallet(wallet: Wallet): boolean {
   if (!wallet || typeof wallet.id !== "string" || !isCalendarDate(wallet.openingDate)
+    || !Number.isSafeInteger(wallet.revision) || wallet.revision < 0 || typeof wallet.hasFinancialReferences !== "boolean"
     || typeof wallet.archived !== "boolean" || typeof wallet.balance !== "string" || !/^-?\d+(?:\.\d{1,2})?$/.test(wallet.balance)) return false;
   const { name, currency, type, openingBalance, isDefault } = wallet;
   return "wallet" in validateWalletInput({ name, currency, type, openingBalance, isDefault });
@@ -138,6 +139,11 @@ export const api = {
   createWallet: async (input: WalletInput, submissionId: string) => {
     const wallet = await request<Wallet>(walletsPath, input, "POST", undefined, submissionId);
     if (!isWallet(wallet) || !sameWalletInput(wallet, input)) throw new ApiError("unavailable");
+    return wallet;
+  },
+  editWallet: async (id: string, input: WalletEditInput, submissionId: string) => {
+    const wallet = await request<Wallet>(`${walletsPath}/${encodeURIComponent(id)}`, input, "PATCH", undefined, submissionId);
+    if (!isWallet(wallet) || wallet.id !== id || wallet.revision <= input.revision) throw new ApiError("unavailable");
     return wallet;
   },
   activateWallets: async (input: WalletInput[], submissionId: string) => {

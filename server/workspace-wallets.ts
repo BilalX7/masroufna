@@ -1,15 +1,18 @@
 import { dateToday } from "../shared/calendar.ts";
-import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, type Wallet, type WalletOverview, type WalletInput } from "../shared/wallets.ts";
+import { compareAmounts } from "../shared/money.ts";
+import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, walletCorrectionReasonMaxLength,
+  type Wallet, type WalletOverview, type WalletInput, type OpeningBalanceCorrection } from "../shared/wallets.ts";
 import { RequestError } from "./request-error.ts";
+import { requireReviewedRevision } from "./request-revision.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
-import { walletProjection, walletFromRow, type WalletRow } from "./wallet-balances.ts";
+import { walletProjection, walletFromRow, walletHasFinancialReferences, walletMovementGuard, requireBalanceConfirmation, type WalletRow } from "./wallet-balances.ts";
 import { asIncome, incomeDetails, type IncomeRow, asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 
 const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
-const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived";
-type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments">;
-const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]" });
+const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived, revision";
+type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "hasFinancialReferences">;
+const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]", hasFinancialReferences: 0 });
 
 export async function activateWallets(db: D1Database, identity: string | null, input: unknown, submissionId: string | null): Promise<WalletOverview> {
   const owner = await requireWorkspaceOwner(db, identity);
@@ -58,19 +61,102 @@ export async function listWallets(db: D1Database, identity: string | null): Prom
 
 export async function readWallet(db: D1Database, identity: string | null, id: string): Promise<Wallet> {
   const member = await requireActiveMembership(db, identity);
-  const [walletResult, entries, paymentEntries] = await db.batch([
+  const [walletResult, entries, paymentEntries, history] = await db.batch([
     db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
       .bind(member.workspaceId, id, member.workspaceId, member.id),
     db.prepare(`${incomeDetails} WHERE i.household_id = ? AND i.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
       ORDER BY i.received_on DESC, i.created_at DESC, i.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
     db.prepare(`${expenseDetails} WHERE e.household_id = ? AND p.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
       ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
+    db.prepare(`SELECT edits.id, edited_at AS correctedAt, previous_currency AS previousCurrency,
+      previous_opening_balance AS previousBalance, json_extract(input, '$.currency') AS currency,
+      json_extract(input, '$.openingBalance') AS balance, json_extract(input, '$.reason') AS reason,
+      m.id AS editorId, m.name AS editorName, m.name_ar AS editorNameAr
+      FROM wallet_edits edits JOIN wallets w ON w.id = edits.wallet_id JOIN household_members m ON m.id = edits.edited_by
+      WHERE w.workspace_id = ? AND w.id = ? AND previous_opening_balance IS NOT NULL AND EXISTS (${activeWorkspaceMember})
+      ORDER BY edits.revision DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
   ]);
   const row = walletResult.results[0] as WalletRow | undefined;
   if (!row) throw new RequestError("wallet-not-found", 404);
   const income = (entries.results as IncomeRow[]).map(asIncome);
   const expenses = (paymentEntries.results as ExpenseRow[]).map(asExpense);
-  return { ...walletFromRow(row), ...(income.length && { income }), ...(expenses.length && { expenses }) };
+  type HistoryRow = Omit<OpeningBalanceCorrection, "correctedBy"> & { editorId: string; editorName: string; editorNameAr: string };
+  const openingBalanceCorrections = (history.results as HistoryRow[]).map(({ editorId, editorName, editorNameAr, ...entry }) => ({
+    ...entry, correctedBy: { id: editorId, name: editorName, nameAr: editorNameAr },
+  }));
+  return { ...walletFromRow(row), ...(income.length && { income }), ...(expenses.length && { expenses }),
+    ...(openingBalanceCorrections.length && { openingBalanceCorrections }) };
+}
+
+export async function editWallet(db: D1Database, identity: string | null, id: string, input: unknown, submissionId: string | null): Promise<Wallet> {
+  const owner = await requireWorkspaceOwner(db, identity);
+  if (!submissionId || !input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
+  const { revision, reason, reviewedCurrency, confirmedBalances, ...details } = input as Record<string, unknown>;
+  const validated = validateWalletInput(details);
+  if ("error" in validated) throw new RequestError(validated.error);
+  if (reason !== undefined && (typeof reason !== "string" || reason.trim().length > walletCorrectionReasonMaxLength)) throw new RequestError("wallet-opening-reason");
+  if (reviewedCurrency !== undefined && typeof reviewedCurrency !== "boolean") throw new RequestError("request");
+  const next = validated.wallet;
+  const payload = JSON.stringify({ ...next, revision, reason: typeof reason === "string" ? reason.trim() : "", reviewedCurrency: reviewedCurrency === true });
+  const key = await submissionRecordId("wallet-edit", owner, submissionId);
+  const replay = async () => {
+    const saved = await db.prepare(`SELECT e.wallet_id AS walletId, e.input FROM wallet_edits e JOIN wallets w ON w.id = e.wallet_id
+      WHERE e.submission_id = ? AND w.workspace_id = ? AND ${ownerStillActive}`)
+      .bind(key, owner.workspaceId, owner.workspaceId, owner.id).first<{ walletId: string; input: string }>();
+    if (!saved) return null;
+    if (saved.walletId !== id || saved.input !== payload) throw new RequestError("wallet-submission-used", 409);
+    return readWallet(db, identity, id);
+  };
+  const existing = await replay();
+  if (existing) return existing;
+  const row = await db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE id = ? AND workspace_id = ? AND ${ownerStillActive}`)
+    .bind(id, owner.workspaceId, owner.workspaceId, owner.id).first<WalletRow>();
+  if (!row) throw new RequestError("wallet-not-found", 404);
+  const current = walletFromRow(row);
+  // A replay can commit between the lookup above and this snapshot.
+  if (revision !== current.revision) {
+    const saved = await replay();
+    if (saved) return saved;
+  }
+  requireReviewedRevision({ revision }, current.revision);
+  if (current.archived) throw new RequestError("wallet-unavailable", 409);
+  const currencyChanged = current.currency !== next.currency;
+  const openingChanged = current.openingBalance !== next.openingBalance;
+  if (currencyChanged && current.hasFinancialReferences) throw new RequestError("wallet-currency-referenced", 409);
+  if (currencyChanged && reviewedCurrency !== true) throw new RequestError("wallet-currency-review");
+  if (openingChanged && (typeof reason !== "string" || !reason.trim())) throw new RequestError("wallet-opening-reason");
+  const balance = walletFromRow({ ...row, openingBalance: next.openingBalance }).balance;
+  if (compareAmounts(balance, "0") < 0 && compareAmounts(balance, current.balance) < 0) {
+    requireBalanceConfirmation([{ id, name: next.name, currency: next.currency, balance }], confirmedBalances);
+  }
+  const nameKey = walletNameKey(next.name);
+  const editId = crypto.randomUUID();
+  // The uniquely identified edit authorizes both the default handoff and the Wallet update in this batch.
+  const [write] = await db.batch([
+    db.prepare(`INSERT INTO wallet_edits (id, submission_id, wallet_id, revision, input, edited_by, edited_at, previous_currency, previous_opening_balance)
+      SELECT ?, ?, w.id, w.revision + 1, ?, ?, ?, ?, ? FROM wallets w
+      WHERE w.id = ? AND w.workspace_id = ? AND w.revision = ? AND w.archived = 0 AND ${ownerStillActive}
+        AND NOT EXISTS (SELECT 1 FROM wallets other WHERE other.workspace_id = w.workspace_id AND other.name_key = ? AND other.id <> w.id)
+        AND (? = 0 OR NOT ${walletHasFinancialReferences})
+        AND (? = 0 OR (${walletMovementGuard}))
+      ON CONFLICT DO NOTHING`)
+      .bind(editId, key, payload, owner.id, new Date().toISOString(), openingChanged || currencyChanged ? current.currency : null,
+        openingChanged || currencyChanged ? current.openingBalance : null, id, owner.workspaceId, current.revision,
+        owner.workspaceId, owner.id, nameKey, Number(currencyChanged), Number(openingChanged), row.applicableIncome, row.applicablePayments),
+    db.prepare(`UPDATE wallets SET is_default = 0, revision = revision + 1
+      WHERE workspace_id = ? AND currency = ? AND is_default = 1 AND id <> ? AND ? = 1
+      AND EXISTS (SELECT 1 FROM wallet_edits WHERE id = ?)`).bind(owner.workspaceId, next.currency, id, Number(next.isDefault), editId),
+    db.prepare(`UPDATE wallets SET name = ?, name_key = ?, currency = ?, type = ?, opening_balance = ?, is_default = ?, revision = revision + 1
+      WHERE id = (SELECT wallet_id FROM wallet_edits WHERE id = ?)`)
+      .bind(next.name, nameKey, next.currency, next.type, next.openingBalance, Number(next.isDefault), editId),
+  ]);
+  if (write.meta.changes) return readWallet(db, identity, id);
+  assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
+  const saved = await replay();
+  if (saved) return saved;
+  const taken = await db.prepare("SELECT 1 FROM wallets WHERE workspace_id = ? AND name_key = ? AND id <> ?")
+    .bind(owner.workspaceId, nameKey, id).first();
+  throw new RequestError(taken ? "wallet-name-taken" : "conflict", 409);
 }
 
 

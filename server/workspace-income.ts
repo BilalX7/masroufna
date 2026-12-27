@@ -5,7 +5,7 @@ import { parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
-import { asIncome, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
+import { asIncome, correctionValuesWithCurrentWalletName, incomeDetails, withUsdEquivalent, type IncomeRow } from "./transaction-sources.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { reviewIncomeWallets } from "./wallet-balances.ts";
@@ -110,11 +110,11 @@ export function workspaceIncome(db: D1Database, identity: string | null) {
       const actor = await requireMembership();
       const row = await getIncome(actor.workspaceId, id);
       const { results } = await db.prepare(`
-        SELECT c.id AS correctionId, c.corrected_at AS correctedAt, c.previous_values AS previousValues,
+        SELECT c.id AS correctionId, c.corrected_at AS correctedAt, ${correctionValuesWithCurrentWalletName} AS previousValues,
           m.id, m.name, m.name_ar AS nameAr
         FROM income_corrections c JOIN household_members m ON m.id = c.corrected_by
         WHERE c.income_id = ? AND c.revision <= ?
-        ORDER BY c.revision DESC`).bind(id, row.revision)
+        ORDER BY c.revision DESC`).bind(actor.workspaceId, id, row.revision)
         .all<Member & { correctionId: string; correctedAt: string; previousValues: string }>();
       return { ...asIncome(row), revision: row.revision, corrections: results.map(({ correctionId, correctedAt, previousValues, ...correctedBy }) => ({
         id: correctionId, correctedAt, correctedBy, previousValues: JSON.parse(previousValues) as IncomeCorrection["previousValues"],
