@@ -67,3 +67,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [04 — Record and correct Wallet-linked Expenses](wallets-and-balances/04-record-and-correct-wallet-linked-expenses.md)
 - [05 — Manage Wallet details and defaults](wallets-and-balances/05-manage-wallet-details-and-defaults.md)
 - [06 — Review current balances on Home](wallets-and-balances/06-review-current-balances-on-home.md)
+- [07 — Transfer money between Wallets](wallets-and-balances/07-transfer-money-between-wallets.md)
