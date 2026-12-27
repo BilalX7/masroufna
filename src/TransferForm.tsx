@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { dateToday } from "../shared/calendar.ts";
-import { expenseNoteMaxLength, type Language } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, type Currency, type Language } from "../shared/expenses.ts";
 import { latinDigits, parseAmount } from "../shared/money.ts";
 import { transferEffects, type Transfer, type TransferInput } from "../shared/transfers.ts";
 import { balanceAfterEffects, type ProjectedWalletBalance, type Wallet } from "../shared/wallets.ts";
@@ -46,7 +46,10 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
   const [reviewError, setReviewError] = useState<unknown>(null);
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewed, setReviewed] = useState(false);
+  const [reviewedRecord, setReviewedRecord] = useState<Transfer | null>(null);
   const [recovered, setRecovered] = useState<Transfer | null>(null);
+  const [draftAmountCurrency, setDraftAmountCurrency] = useState<Currency | null>(null);
+  const [confirmedAmountCurrency, setConfirmedAmountCurrency] = useState<Currency | null>(null);
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState<ProjectedWalletBalance[] | null>(null);
   const pending = useRef(false);
@@ -66,6 +69,7 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
   const to = wallets?.find(wallet => wallet.id === draft.toWalletId);
   const openingDate = from && to && (from.openingDate > to.openingDate ? from.openingDate : to.openingDate);
   const needsOpening = openingDate && openingDate === draft.effectiveDate;
+  const needsAmountReview = from && draftAmountCurrency && draftAmountCurrency !== from.currency;
   const amount = parseAmount(draft.amount);
   const fromOptions = (wallets ?? []).filter(wallet => !wallet.archived || wallet.id === baseline?.from.id);
   const toOptions = (wallets ?? []).filter(wallet => wallet.id !== from?.id && wallet.currency === from?.currency &&
@@ -76,6 +80,7 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
 
   function set<K extends keyof Draft>(field: K, value: Draft[K]) {
     setDraft(previous => ({ ...previous, [field]: value, ...(["fromWalletId", "toWalletId", "effectiveDate"].includes(field) && { afterOpeningCounts: false }) }));
+    if (field === "amount") { setDraftAmountCurrency(null); setConfirmedAmountCurrency(null); }
     setError(null);
   }
 
@@ -91,6 +96,7 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
     if (needsReview) { setFailure("unavailable"); return; }
     if (!from || !to || from.id === to.id) { setError("transfer-pair"); return; }
     if (from.currency !== to.currency) { setError("transfer-currency"); return; }
+    if (needsAmountReview && confirmedAmountCurrency !== from.currency) return;
     if (!amount) { setError("amount"); return; }
     if (!draft.effectiveDate || (openingDate && draft.effectiveDate < openingDate) || draft.effectiveDate > dateToday()) { setError("transfer-date"); return; }
     if (needsOpening && !draft.afterOpeningCounts) { setError("transfer-opening"); return; }
@@ -109,7 +115,8 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
       else {
         setFailure(code);
         setReviewed(false);
-        setNeedsReview(!["forbidden", "sign-in", "request", "not-found", "wallet-tracking-inactive"].includes(String(code)));
+        setReviewedRecord(null);
+        setNeedsReview(!["forbidden", "sign-in", "request", "not-found", "wallet-tracking-inactive", "transfer-submission-gone"].includes(String(code)));
       }
     } finally {
       pending.current = false;
@@ -135,13 +142,17 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
       if (baseline && latest && baseline.revision !== latest.revision) {
         const before = draftFrom(baseline);
         const current = draftFrom(latest);
-        setDraft(previous => {
-          const editedImpact = previous.fromWalletId !== before.fromWalletId || previous.toWalletId !== before.toWalletId || previous.amount !== before.amount;
-          return { ...(editedImpact ? previous : current),
-            effectiveDate: previous.effectiveDate === before.effectiveDate ? current.effectiveDate : previous.effectiveDate,
-            note: previous.note === before.note ? current.note : previous.note, afterOpeningCounts: false };
-        });
+        if (draft.amount !== before.amount) setDraftAmountCurrency(draftAmountCurrency ?? from?.currency ?? baseline.currency);
+        setConfirmedAmountCurrency(null);
+        setDraft(previous => ({
+          fromWalletId: previous.fromWalletId === before.fromWalletId ? current.fromWalletId : previous.fromWalletId,
+          toWalletId: previous.toWalletId === before.toWalletId ? current.toWalletId : previous.toWalletId,
+          amount: previous.amount === before.amount ? current.amount : previous.amount,
+          effectiveDate: previous.effectiveDate === before.effectiveDate ? current.effectiveDate : previous.effectiveDate,
+          note: previous.note === before.note ? current.note : previous.note, afterOpeningCounts: false,
+        }));
         setBaseline(latest);
+        setReviewedRecord(latest);
       }
       setReviewed(true);
       setNeedsReview(false);
@@ -160,6 +171,7 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
 
   const fieldError = (...codes: string[]) => codes.includes(String(error)) && <span role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</span>;
   const title = entry ? t.editTransfer : t.addTransfer;
+  const reviewedTransfer = recovered ?? reviewedRecord;
   return <><dialog {...dialog} className="expense-dialog" aria-labelledby="transfer-form-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -176,6 +188,7 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
                 <Select aria-label={t.transferFrom} value={draft.fromWalletId} onChange={event => {
                   const id = event.target.value;
                   setDraft(previous => ({ ...previous, fromWalletId: id, afterOpeningCounts: false, toWalletId: id === to?.id || wallets.find(wallet => wallet.id === id)?.currency !== to?.currency ? "" : previous.toWalletId }));
+                  setConfirmedAmountCurrency(null);
                   setError(null);
                 }}><option value="">{t.chooseTransferWallet}</option>
                   {fromOptions.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name} · {wallet.currency}</option>)}
@@ -188,13 +201,20 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
                 </Select>
               </label>
             </div>
+            {needsAmountReview && <div className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm">
+              <p>{t.transferRecheckAmount}</p>
+              <label className="flex items-center gap-2"><input type="checkbox" className="size-5 shrink-0 accent-primary"
+                checked={confirmedAmountCurrency === from.currency} onChange={event => setConfirmedAmountCurrency(event.target.checked ? from.currency : null)} />
+                {t.transferConfirmAmount} <bdi>{from.currency}</bdi>
+              </label>
+            </div>}
             {fieldError("transfer-pair", "transfer-currency")}
             <div className="field-grid stack-narrow">
-              <label className="grid gap-1.5 text-sm font-semibold">{t.amount}
+              <label className="grid gap-1.5 text-sm font-semibold">{t.transferAmount}
                 <Input dir="ltr" className="money" inputMode="decimal" maxLength={64} value={draft.amount} onChange={event => set("amount", latinDigits(event.target.value))} />
                 {fieldError("amount")}
               </label>
-              <label className="grid gap-1.5 text-sm font-semibold">{t.date}
+              <label className="grid gap-1.5 text-sm font-semibold">{t.transferDate}
                 <Input type="date" dir="ltr" className="money" lang={displayLocale(lang)} max={dateToday()} min={openingDate || undefined}
                   value={draft.effectiveDate} onChange={event => set("effectiveDate", event.target.value)} />
                 {fieldError("transfer-date")}
@@ -226,7 +246,9 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
           <p className="text-sm text-muted-foreground">{t.transferFeeHelp}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" disabled={busy} onClick={onClose}>{t.cancel}</Button>
-            <Button type="submit" className="flex-1 rounded-full" disabled={busy}>{busy ? t.saving : needsReview ? t.refreshTransfer : entry ? t.saveCorrection : t.addTransfer}</Button>
+            <Button type="submit" className="flex-1 rounded-full" disabled={busy || Boolean(needsAmountReview && confirmedAmountCurrency !== from.currency)}>
+              {busy ? t.saving : needsReview ? t.refreshTransfer : entry ? t.saveCorrection : t.addTransfer}
+            </Button>
           </div>
         </form>}
     </div>
@@ -239,12 +261,17 @@ export function TransferForm({ lang, entry, onClose, onSaved }: {
         {recovered ? <Button onClick={() => onSaved(recovered)}>{t.viewSavedTransfer}</Button> :
           needsReview && <Button disabled={busy} onClick={() => void review()}>{t.refreshTransfer}</Button>}
       </>}>
-      {recovered && <div className="mt-3 grid gap-1 rounded-xl border border-border p-3 text-start text-sm">
-        <p><bdi>{recovered.from.name}</bdi> <span aria-hidden className="inline-block rtl:rotate-180">→</span> <bdi>{recovered.to.name}</bdi></p>
-        <Amount value={recovered.originalAmount} currency={recovered.currency} className="money font-semibold" />
-        {recovered.note && <p dir="auto" className="[overflow-wrap:anywhere]">{recovered.note}</p>}
-      </div>}
+      {reviewedTransfer && <ReviewedTransfer entry={reviewedTransfer} />}
       {reviewError != null && <p role="alert" className="mt-3 text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}
     </ActionErrorDialog>}
   </>;
+}
+
+function ReviewedTransfer({ entry }: { entry: Transfer }) {
+  return <div className="mt-3 grid gap-1 rounded-xl border border-border p-3 text-start text-sm">
+    <p><bdi>{entry.from.name}</bdi> <span aria-hidden className="inline-block rtl:rotate-180">→</span> <bdi>{entry.to.name}</bdi></p>
+    <Amount value={entry.originalAmount} currency={entry.currency} className="money font-semibold" />
+    <bdi dir="ltr" className="money">{entry.effectiveDate}</bdi>
+    {entry.note && <p dir="auto" className="[overflow-wrap:anywhere]">{entry.note}</p>}
+  </div>;
 }

@@ -18,7 +18,7 @@ export function DeleteTransferAction({ entry, lang, iconOnly, onDeleted, onRefre
   return <DeleteRecordAction lang={lang} iconOnly={iconOnly}
     labels={{ action: t.deleteTransfer, title: t.deleteTransferConfirm, effect: t.deleteTransferEffect,
       conflict: t.deleteTransferConflict, notFound: t.transferNotFound, refresh: t.refreshTransfer }}
-    summary={<><div><p className="font-semibold"><bdi>{entry.from.name}</bdi> → <bdi>{entry.to.name}</bdi></p>
+    summary={<><div><p className="font-semibold"><bdi>{entry.from.name}</bdi> <span aria-hidden className="inline-block rtl:rotate-180">→</span> <bdi>{entry.to.name}</bdi></p>
       <HistoryDate value={entry.effectiveDate} lang={lang} /></div>
       <Amount value={entry.originalAmount} currency={entry.currency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" /></>}
     note={entry.note} onConfirm={balances => api.deleteTransfer(entry.id, entry.revision, balances)}
@@ -31,8 +31,8 @@ function transferFields(entry: TransferValues, lang: Language) {
   return [
     { label: t.transferFrom, value: <bdi>{entry.from.name}</bdi> },
     { label: t.transferTo, value: <bdi>{entry.to.name}</bdi> },
-    { label: t.amount, value: <Amount value={entry.originalAmount} currency={entry.currency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" /> },
-    { label: t.date, value: <HistoryDate value={entry.effectiveDate} lang={lang} /> },
+    { label: t.transferAmount, value: <Amount value={entry.originalAmount} currency={entry.currency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" /> },
+    { label: t.transferDate, value: <HistoryDate value={entry.effectiveDate} lang={lang} /> },
     { label: t.note, value: <span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note ?? t.none}</span> },
   ];
 }
@@ -86,7 +86,7 @@ export function TransferScreen({ id, lang, canManage, editing, onBack, onEdit, o
           <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editTransfer}</Button>
           <DeleteTransferAction entry={entry} lang={lang} onDeleted={onDeleted} onRefresh={refresh} />
         </div>}
-        {editing && canManage && <TransferForm entry={entry} lang={lang} onClose={onCloseEdit} onSaved={onSaved} />}
+        {editing && canManage && <TransferForm entry={entry} lang={lang} onClose={() => { refresh(); onCloseEdit(); }} onSaved={onSaved} />}
       </>}
     </div>
   </section>;

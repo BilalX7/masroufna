@@ -119,7 +119,9 @@ function WalletDetails({ id, lang, onClose, onOpenIncome, onOpenExpense, onOpenT
           {wallet.transfers.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <button type="button" onClick={() => onOpenTransfer(entry.id)} className="text-start font-semibold hover:underline [overflow-wrap:anywhere]">
-                <bdi>{entry.from.name}</bdi> → <bdi>{entry.to.name}</bdi>
+                <span className="sr-only">{t.transferFrom} </span><bdi>{entry.from.name}</bdi>{" "}
+                <span aria-hidden className="inline-block rtl:rotate-180">→</span>{" "}
+                <span className="sr-only">{t.transferTo} </span><bdi>{entry.to.name}</bdi>
               </button>
               <Amount value={entry.from.id === wallet.id ? `-${entry.originalAmount}` : entry.originalAmount}
                 currency={entry.currency} signDisplay="always" className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" />
@@ -296,7 +298,7 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDeta
     {form && isOwner && data && <WalletForm lang={lang} editing={form.wallet} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
     {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} onOpenExpense={onOpenExpense}
       onOpenTransfer={onOpenTransfer} />}
-    {transferring && canManage && <TransferForm lang={lang} onClose={() => setTransferring(false)} onSaved={onSavedTransfer} />}
+    {transferring && canManage && <TransferForm lang={lang} onClose={() => { setTransferring(false); setAttempt(previous => previous + 1); }} onSaved={onSavedTransfer} />}
     {confirmActivation && <ActionFeedbackDialog lang={lang} warning={activationError == null}
       title={activationError == null ? t.walletActivate : t.walletActivationFailed}
       description={active ? t.walletActivationChanged : activationError == null ? t.walletActivateConfirm : errorMessage(activationError, lang)} pending={activating}

@@ -170,11 +170,12 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
     const start = firstOlder < 0 ? matches.length : firstOlder;
     const page = matches.slice(start, start + historyPageSize);
     const last = page.at(-1);
+    const activeExpenses = expenses.filter(row => !row.voided);
     return {
       transactions: page.map(project),
       nextCursor: last && start + page.length < matches.length ? JSON.stringify(keyOf(last)) : null,
-      summary: { matchCount: matches.length, ...(transfers.length && { cashFlowMatchCount: income.length + expenses.filter(row => !row.voided).length }),
-        ...summarizeCashFlow(income, expenses.filter(row => !row.voided)) },
+      summary: { matchCount: matches.length, ...(transfers.length && { cashFlowMatchCount: income.length + activeExpenses.length }),
+        ...summarizeCashFlow(income, activeExpenses) },
       months: (months.results as { month: string }[]).map(row => row.month),
       recorders: recorders.results as Member[],
     };

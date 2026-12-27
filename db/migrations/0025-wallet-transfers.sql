@@ -18,6 +18,10 @@ CREATE INDEX transfers_from_wallet ON wallet_transfers(from_wallet_id);
 CREATE INDEX transfers_to_wallet ON wallet_transfers(to_wallet_id);
 CREATE INDEX transfers_workspace_date ON wallet_transfers(workspace_id, effective_date);
 
+CREATE TABLE transfer_submissions (
+  id TEXT PRIMARY KEY NOT NULL
+);
+
 CREATE TABLE transfer_corrections (
   id TEXT PRIMARY KEY NOT NULL,
   transfer_id TEXT NOT NULL REFERENCES wallet_transfers(id) ON DELETE CASCADE,

@@ -81,10 +81,19 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
     if (!expenseWriterRoles.some(role => role === actor.role)) throw new RequestError("forbidden", 403);
     return actor;
   }
-  const get = (workspaceId: string, id: string) => db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND tr.id = ?`)
-    .bind(workspaceId, id).first<TransferRow>();
+  const selectTransfer = (workspaceId: string, id: string) => db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND tr.id = ?`)
+    .bind(workspaceId, id);
+  async function submittedTransfer(workspaceId: string, id: string) {
+    const [record, submission] = await db.batch([
+      selectTransfer(workspaceId, id),
+      db.prepare("SELECT 1 FROM transfer_submissions WHERE id = ?").bind(id),
+    ]);
+    const row = record.results[0] as TransferRow | undefined;
+    if (!row && submission.results.length) throw new RequestError("transfer-submission-gone", 410);
+    return row;
+  }
   async function requireTransfer(workspaceId: string, id: string) {
-    const row = await get(workspaceId, id);
+    const row = await selectTransfer(workspaceId, id).first<TransferRow>();
     if (!row) throw new RequestError("not-found", 404);
     return row;
   }
@@ -108,7 +117,10 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
     },
     async lookupSubmission(key: string) {
       const actor = await requireActiveMembership(db, identity);
-      return asTransfer(await requireTransfer(actor.workspaceId, await submissionRecordId("transfer", actor, key)));
+      const id = await submissionRecordId("transfer", actor, key);
+      const row = await submittedTransfer(actor.workspaceId, id);
+      if (row) return asTransfer(row);
+      throw new RequestError("not-found", 404);
     },
     async record(input: unknown, key: string | null) {
       const actor = await writer();
@@ -118,7 +130,7 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
       const payload = JSON.stringify(draft);
       const id = await submissionRecordId("transfer", actor, key);
       const replay = async () => {
-        const existing = await get(actor.workspaceId, id);
+        const existing = await submittedTransfer(actor.workspaceId, id);
         if (!existing) return null;
         if (existing.creationInput !== payload) throw new RequestError("transfer-submission-used", 409);
         return asTransfer(existing);
@@ -133,12 +145,17 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
         throw error;
       }
       const next = review.next!;
-      const inserted = await db.prepare(`INSERT INTO wallet_transfers
-        (id, workspace_id, from_wallet_id, to_wallet_id, currency, original_amount, effective_date, note, recorder_id, created_at, creation_input)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-        WHERE ${writerStillActive} AND ${review.guard} ON CONFLICT DO NOTHING`)
-        .bind(id, actor.workspaceId, next.from.id, next.to.id, next.currency, next.originalAmount, next.effectiveDate, next.note, actor.id,
-          new Date().toISOString(), payload, actor.workspaceId, actor.id, ...review.values).run();
+      // Keep only the opaque submission ID after deletion so a late retry cannot recreate the Transfer.
+      const [inserted] = await db.batch([
+        db.prepare(`INSERT INTO transfer_submissions (id) SELECT ?
+          WHERE ${writerStillActive} AND ${review.guard} ON CONFLICT DO NOTHING`)
+          .bind(id, actor.workspaceId, actor.id, ...review.values),
+        db.prepare(`INSERT INTO wallet_transfers
+          (id, workspace_id, from_wallet_id, to_wallet_id, currency, original_amount, effective_date, note, recorder_id, created_at, creation_input)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`)
+          .bind(id, actor.workspaceId, next.from.id, next.to.id, next.currency, next.originalAmount, next.effectiveDate, next.note, actor.id,
+            new Date().toISOString(), payload),
+      ]);
       if (inserted.meta.changes) return asTransfer(await requireTransfer(actor.workspaceId, id));
       assertSameMembership(actor, await writer());
       const repeated = await replay();

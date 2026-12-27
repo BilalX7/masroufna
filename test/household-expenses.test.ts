@@ -208,6 +208,9 @@ test("Transfer Corrections and deletion revalidate both Wallet effects and retai
   assert.equal((await read(cash.id)).balance, "0");
   assert.equal((await read(other.id)).balance, "-10");
   assert.equal((await request(path, { member: "viewer" })).status, 404);
+  const lateReplay = await record({ ...input, confirmedBalances: renewed });
+  assert.equal(lateReplay.status, 410);
+  assert.equal((await read(cash.id)).balance, "0");
 });
 
 test("Owner manages Wallet details and defaults with revision and submission protection", async t => {
