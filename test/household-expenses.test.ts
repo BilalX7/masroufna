@@ -90,6 +90,126 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("same-currency Transfers use one record in both Wallets and stay out of cash flow", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const base = { currency: "USD", type: "cash", openingBalance: "100", isDefault: false };
+  const setup = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
+    { ...base, name: "Bank" }, { ...base, name: "Cash", openingBalance: "0" },
+    { ...base, currency: "LBP", name: "Lira Bank", openingBalance: "100000" },
+    { ...base, currency: "LBP", name: "Lira Cash", openingBalance: "0" },
+  ] });
+  assert.equal(setup.status, 200);
+  const { wallets: [bank, cash, liraBank, liraCash] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const key = crypto.randomUUID();
+  const input = { fromWalletId: bank.id, toWalletId: cash.id, amount: "20.25", effectiveDate: bank.openingDate, afterOpeningCounts: true, note: "ATM withdrawal" };
+  const record = (body: object, member = "dad", submissionId = crypto.randomUUID()) => request("transfers", { member, method: "POST", body, submissionId });
+  assert.equal((await record(input, "viewer")).status, 403);
+  for (const body of [
+    { ...input, toWalletId: bank.id }, { ...input, toWalletId: liraBank.id },
+    { ...input, afterOpeningCounts: false }, { ...input, effectiveDate: "2000-01-01" },
+    { ...input, effectiveDate: "9999-12-31" }, { ...input, amount: "0" },
+  ]) assert.equal((await record(body)).status, 400);
+  const [saved, replay] = await Promise.all([record(input, "dad", key), record(input, "dad", key)]);
+  assert.equal(saved.status, 201);
+  const transfer = await saved.json() as { id: string };
+  assert.equal(replay.status, 201);
+  assert.equal((await replay.json() as typeof transfer).id, transfer.id);
+  assert.equal((await record({ ...input, amount: "40" }, "dad", key)).status, 409);
+  const token = "77".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  const foreignSetup = await request("wallets/activate", { member: "pilot-other", method: "POST",
+    submissionId: crypto.randomUUID(), body: [{ ...base, name: "Foreign bank" }] });
+  assert.equal(foreignSetup.status, 200);
+  const { wallets: [foreign] } = await foreignSetup.json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal((await record({ ...input, toWalletId: foreign.id })).status, 409);
+  assert.equal((await request(`transfers/${transfer.id}`, { member: "pilot-other" })).status, 404);
+  const readWallet = async (id: string) => (await (await request(`wallets/${id}`, { member: "viewer" })).json()) as {
+    balance: string; transfers: { id: string }[];
+  };
+  assert.equal((await readWallet(bank.id)).balance, "79.75");
+  assert.equal((await readWallet(cash.id)).balance, "20.25");
+  for (const wallet of [bank, cash]) assert.deepEqual((await readWallet(wallet.id)).transfers.map(entry => entry.id), [transfer.id]);
+  const lira = await record({ ...input, fromWalletId: liraBank.id, toWalletId: liraCash.id, amount: "40000" });
+  assert.equal(lira.status, 201);
+  assert.equal((await readWallet(liraBank.id)).balance, "60000");
+  assert.equal((await readWallet(liraCash.id)).balance, "40000");
+  const history = async () => (await (await request(`transactions?month=${bank.openingDate.slice(0, 7)}&status=active`, { member: "viewer" })).json()) as TransactionHistoryPage;
+  const before = await history();
+  assert.equal(before.summary.matchCount, 2);
+  assert.equal(before.summary.cashFlowMatchCount, 0);
+  assert.equal(before.summary.netCashFlow, "0.00");
+  assert.equal(before.transactions.filter(row => row.id === `transfer:${transfer.id}`).length, 1);
+  const fee = await request("expenses", { member: "dad", method: "POST", submissionId: crypto.randomUUID(), body: {
+    amount: "2", currency: "USD", category: "groceries", payerId: "dad", paidOn: bank.openingDate,
+    walletId: bank.id, includedInOpeningBalance: false,
+  } });
+  assert.equal(fee.status, 201);
+  const after = await history();
+  assert.equal(after.summary.netCashFlow, "-2.00");
+  assert.equal(after.summary.spent.convertedTotal, "2.00");
+  assert.equal((await readWallet(bank.id)).balance, "77.75");
+});
+
+test("Transfer Corrections and deletion revalidate both Wallet effects and retain the Recorder", async t => {
+  const request = localRequests(await testHousehold(t));
+  const base = { currency: "USD", type: "cash", openingBalance: "0", isDefault: false };
+  const setup = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
+    { ...base, name: "Bank", openingBalance: "25" }, { ...base, name: "Cash" }, { ...base, name: "Other" },
+  ] });
+  assert.equal(setup.status, 200);
+  const { wallets: [bank, cash, other] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const projected = async (response: Response) => {
+    assert.equal(response.status, 409);
+    const warning = await response.json() as { error: string; balances: import("../shared/wallets.ts").ProjectedWalletBalance[] };
+    assert.equal(warning.error, "wallet-negative-balance");
+    return warning.balances;
+  };
+  const input = { fromWalletId: bank.id, toWalletId: cash.id, amount: "30", effectiveDate: bank.openingDate, afterOpeningCounts: true, note: "Original note" };
+  const key = crypto.randomUUID();
+  const record = (body: object) => request("transfers", { member: "dad", method: "POST", body, submissionId: key });
+  const spend = (walletId: string, amount: string) => request("expenses", { member: "dad", method: "POST", submissionId: crypto.randomUUID(), body: {
+    amount, currency: "USD", category: "groceries", payerId: "dad", paidOn: bank.openingDate, walletId, includedInOpeningBalance: false,
+  } });
+  const read = async (id: string) => await (await request(`wallets/${id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  const first = await projected(await record(input));
+  assert.equal(first.find(wallet => wallet.id === bank.id)?.balance, "-5");
+  assert.equal((await read(bank.id)).balance, "25");
+  assert.equal((await spend(bank.id, "2")).status, 201);
+  const renewed = await projected(await record({ ...input, confirmedBalances: first }));
+  assert.equal(renewed.find(wallet => wallet.id === bank.id)?.balance, "-7");
+  const created = await record({ ...input, confirmedBalances: renewed });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as import("../shared/transfers.ts").Transfer;
+  const path = `transfers/${id}`;
+  const next = { ...input, fromWalletId: cash.id, toWalletId: other.id, amount: "10", note: "Corrected note", revision: 0 };
+  const correct = (body: object, member = "mom") => request(path, { member, method: "PATCH", body });
+  assert.equal((await correct(next, "viewer")).status, 403);
+  const correctionWarning = await projected(await correct(next));
+  assert.deepEqual(Object.fromEntries(correctionWarning.map(wallet => [wallet.name, wallet.balance])), { Bank: "23", Cash: "-10", Other: "10" });
+  assert.equal((await correct({ ...next, confirmedBalances: correctionWarning })).status, 200);
+  assert.equal((await correct({ ...next, confirmedBalances: correctionWarning })).status, 409);
+  const detail = await (await request(path, { member: "viewer" })).json() as import("../shared/transfers.ts").TransferDetails;
+  assert.equal(detail.recorder.id, "dad");
+  assert.equal(detail.revision, 1);
+  assert.equal(detail.corrections[0].correctedBy.id, "mom");
+  assert.equal(detail.corrections[0].previous.from.id, bank.id);
+  assert.equal(detail.corrections[0].previous.to.id, cash.id);
+  assert.equal(detail.corrections[0].previous.originalAmount, "30");
+  assert.equal(detail.corrections[0].previous.note, input.note);
+  assert.equal((await read(bank.id)).hasFinancialReferences, true);
+  assert.equal((await spend(other.id, "10")).status, 201);
+  const remove = (body: object, member = "dad") => request(path, { member, method: "DELETE", body });
+  assert.equal((await remove({ revision: 1 }, "viewer")).status, 403);
+  const removalWarning = await projected(await remove({ revision: 1 }));
+  assert.equal(removalWarning.find(wallet => wallet.id === other.id)?.balance, "-10");
+  assert.equal((await remove({ revision: 1, confirmedBalances: removalWarning })).status, 200);
+  assert.equal((await read(cash.id)).balance, "0");
+  assert.equal((await read(other.id)).balance, "-10");
+  assert.equal((await request(path, { member: "viewer" })).status, 404);
+});
+
 test("Owner manages Wallet details and defaults with revision and submission protection", async t => {
   const request = localRequests(await testHousehold(t));
   const wallet = { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true };

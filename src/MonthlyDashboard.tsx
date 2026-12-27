@@ -88,7 +88,7 @@ function MonthlyCashFlow({ lang, summary }: { lang: Language; summary: Transacti
         <dd className="text-sm font-semibold">{t[state]}</dd>
       </div>
     </dl>
-    {summary.matchCount === 0 && <div className="page-card flex items-center gap-3 p-4 text-muted-foreground"><CalendarDays size={20} className="shrink-0" aria-hidden /><p>{t.noActiveMonthlyTransactions}</p></div>}
+    {(summary.cashFlowMatchCount ?? summary.matchCount) === 0 && <div className="page-card flex items-center gap-3 p-4 text-muted-foreground"><CalendarDays size={20} className="shrink-0" aria-hidden /><p>{t.noActiveMonthlyTransactions}</p></div>}
   </div>;
 }
 

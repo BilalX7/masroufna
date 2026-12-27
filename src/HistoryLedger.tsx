@@ -1,16 +1,15 @@
 import { AlertCircle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, HandCoins, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Expense, Language } from "../shared/expenses.ts";
-import type { Income } from "../shared/income.ts";
-import type { Transaction, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
+import type { Language } from "../shared/expenses.ts";
+import type { ExpenseTransaction, IncomeTransaction, Transaction, TransactionHistoryPage, TransactionKind, TransferTransaction } from "../shared/transactions.ts";
 import { Amount } from "./components/Amount.tsx";
 import { CategoryChip, CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { Button } from "./components/ui.tsx";
 import { copy, errorMessage, historyResultLabel, numberText, parentName, readableDate } from "./copy.ts";
 import type { HistoryResultsState, HistorySummary as HistorySummaryData, HistoryView } from "./useHistory.ts";
 
-export type HistoryRow = Pick<Transaction, "id" | "effectiveDate" | "note" | "category" | "recorder" | "originalAmount" | "currency" | "usdEquivalent" | "voided"> &
-  ({ type: "income"; source: Income } | { type: "expense"; source: Expense });
+type LedgerFields<T extends Transaction> = Pick<T, "id" | "type" | "source" | "effectiveDate" | "note" | "category" | "recorder" | "originalAmount" | "currency" | "usdEquivalent" | "voided">;
+export type HistoryRow = LedgerFields<ExpenseTransaction> | LedgerFields<IncomeTransaction> | LedgerFields<TransferTransaction>;
 
 function historyPresentation(lang: Language, type: HistoryView) {
   const t = copy[lang];
@@ -29,6 +28,8 @@ function historyPresentation(lang: Language, type: HistoryView) {
 
 function HistoryAmounts({ row, lang }: { row: HistoryRow; lang: Language }) {
   const t = copy[lang];
+  if (row.type === "transfer") return <Amount value={row.originalAmount} currency={row.currency}
+    minimumFractionDigits={row.currency === "USD" ? 2 : 0} className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />;
   const isLbp = row.currency === "LBP";
   return <span className="grid min-w-0 justify-items-start gap-0.5">
     <span className="min-w-0 max-w-full">
@@ -53,16 +54,20 @@ function StatusBadge({ voided, lang }: { voided: boolean; lang: Language }) {
   </span>;
 }
 
-function TransactionBadge({ type, lang }: { type: TransactionType; lang: Language }) {
+function TransactionBadge({ type, lang }: { type: TransactionKind; lang: Language }) {
   const t = copy[lang];
-  const Icon = type === "income" ? ArrowDownLeft : ArrowUpRight;
-  return <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${type === "income" ? "bg-sage-soft text-primary" : "bg-coral-soft text-destructive"}`}>
-    <Icon size={14} strokeWidth={1.8} aria-hidden="true" />{type === "income" ? t.income : t.expense}
+  const Icon = type === "income" ? ArrowDownLeft : type === "expense" ? ArrowUpRight : ArrowLeftRight;
+  return <span className={`inline-flex w-fit items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${type === "transfer" ? "bg-muted text-primary" : type === "income" ? "bg-sage-soft text-primary" : "bg-coral-soft text-destructive"}`}>
+    <Icon size={14} strokeWidth={1.8} aria-hidden="true" />{t[type]}
   </span>;
 }
 
 function TransactionWalletLabel({ row, lang, className }: { row: HistoryRow; lang: Language; className?: string }) {
   const t = copy[lang];
+  if (row.type === "transfer") return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
+    <span className="sr-only">{t.transferFrom} </span><bdi>{row.source.from.name}</bdi> <span aria-hidden className="inline-block rtl:rotate-180">→</span>{" "}
+    <span className="sr-only">{t.transferTo} </span><bdi>{row.source.to.name}</bdi>
+  </span>;
   const wallet = row.type === "income" ? row.source.wallet : row.source.payment.wallet;
   return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
     <bdi>{wallet?.name ?? (row.type === "income" ? t.walletUnlinked : t.walletUnlinkedExpense)}</bdi>{wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}
@@ -134,8 +139,8 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
   const columns = [labels.date, ...(combined ? [t.transactionType] : []), t.note, t.category, labels.amount, t.recorder];
   if (renderActions) columns.push(t.expenseActions);
   const actions = (row: Row) => renderActions && <div className="flex items-center gap-0.5">{renderActions(row)}</div>;
-  const detailLabel = (row: Row) => row.type === "income" ? t.incomeDetails : t.details;
-  const amountColor = (row: Row) => combined && !row.voided ? row.type === "income" ? "text-primary" : "text-destructive" : "";
+  const detailLabel = (row: Row) => row.type === "income" ? t.incomeDetails : row.type === "transfer" ? t.transferDetails : t.details;
+  const amountColor = (row: Row) => combined && !row.voided && row.type !== "transfer" ? row.type === "income" ? "text-primary" : "text-destructive" : "";
 
   return <div className="history-card min-w-0">
     <div className="hidden overflow-x-auto md:block">
@@ -146,17 +151,17 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
         <tbody className="divide-y divide-border">
           {rows.map(row => {
             const { id, effectiveDate, note, category, recorder, voided } = row;
-            const label = note || categoryName(resolve(category), lang);
+            const label = note || (category ? categoryName(resolve(category), lang) : t.transfer);
             return <tr key={id} className="history-entry hover:bg-muted/55" data-voided={Boolean(voided)}>
               <td className="whitespace-nowrap py-4"><HistoryDate value={effectiveDate} lang={lang} /></td>
               {combined && <td className="py-4"><div className="grid gap-1"><TransactionBadge type={row.type} lang={lang} />{voided && <StatusBadge voided lang={lang} />}</div></td>}
               <td className="max-w-56 py-4">
-                {note ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
-                  aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{note}</bdi></button> : "—"}
+                {note || row.type === "transfer" ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
+                  aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{label}</bdi></button> : "—"}
                 {voided && !combined && <span className="sr-only">{t.voidedStatus}</span>}
                 <TransactionWalletLabel row={row} lang={lang} className="mt-1 block" />
               </td>
-              <td className="py-4">{note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
+              <td className="py-4">{category === null ? "—" : note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
                 <button type="button" className="rounded-full hover:underline" aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>
                   <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} />
                 </button>}
@@ -172,15 +177,16 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
     <ul aria-label={labels.title} className="divide-y divide-border md:hidden">
       {rows.map(row => {
         const { id, effectiveDate, note, category, recorder, voided } = row;
-        const label = note || categoryName(resolve(category), lang);
+        const label = note || (category ? categoryName(resolve(category), lang) : t.transfer);
         return <li key={id} className="history-entry flex flex-wrap items-start gap-2.5 px-3 py-3" data-voided={Boolean(voided)}>
           <div className="flex min-w-0 flex-[1_1_8.5rem] items-start gap-2.5">
-            <CategoryIcon category={category} className="size-9 rounded-xl" />
+            {category === null ? <span className="history-empty-icon grid size-9 shrink-0 place-items-center rounded-xl"><ArrowLeftRight size={17} aria-hidden /></span> :
+              <CategoryIcon category={category} className="size-9 rounded-xl" />}
             <div className="grid min-w-0 flex-1 gap-0.5">
               <button type="button" dir="auto" className={`history-label ${note ? "truncate" : "whitespace-normal [overflow-wrap:anywhere]"} text-start font-semibold hover:underline`}
                 aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>{label}</button>
               {combined && <TransactionBadge type={row.type} lang={lang} />}
-              {note && <span dir="auto" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{categoryName(resolve(category), lang)}</span>}
+              {note && category && <span dir="auto" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{categoryName(resolve(category), lang)}</span>}
               <span className="text-xs text-muted-foreground">
                 <HistoryDate value={effectiveDate} lang={lang} /> · {parentName(recorder, lang)}
               </span>

@@ -1,0 +1,93 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, Pencil } from "lucide-react";
+import type { Language } from "../shared/expenses.ts";
+import type { Transfer, TransferDetails, TransferValues } from "../shared/transfers.ts";
+import { api, failureCode } from "./api.ts";
+import { copy, errorMessage, parentName } from "./copy.ts";
+import { Amount } from "./components/Amount.tsx";
+import { Button } from "./components/ui.tsx";
+import { HistoryPanel } from "./CorrectionHistory.tsx";
+import { DeleteRecordAction } from "./DeleteRecordAction.tsx";
+import { HistoryDate } from "./HistoryLedger.tsx";
+import { TransferForm } from "./TransferForm.tsx";
+
+export function DeleteTransferAction({ entry, lang, iconOnly, onDeleted, onRefresh }: {
+  entry: Transfer; lang: Language; iconOnly?: boolean; onDeleted: () => void; onRefresh: () => void;
+}) {
+  const t = copy[lang];
+  return <DeleteRecordAction lang={lang} iconOnly={iconOnly}
+    labels={{ action: t.deleteTransfer, title: t.deleteTransferConfirm, effect: t.deleteTransferEffect,
+      conflict: t.deleteTransferConflict, notFound: t.transferNotFound, refresh: t.refreshTransfer }}
+    summary={<><div><p className="font-semibold"><bdi>{entry.from.name}</bdi> → <bdi>{entry.to.name}</bdi></p>
+      <HistoryDate value={entry.effectiveDate} lang={lang} /></div>
+      <Amount value={entry.originalAmount} currency={entry.currency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" /></>}
+    note={entry.note} onConfirm={balances => api.deleteTransfer(entry.id, entry.revision, balances)}
+    feedback={{ successTitle: t.transferDeleted, revision: entry.revision, lookup: () => api.transfer(entry.id) }}
+    onDeleted={onDeleted} onRefresh={onRefresh} />;
+}
+
+function transferFields(entry: TransferValues, lang: Language) {
+  const t = copy[lang];
+  return [
+    { label: t.transferFrom, value: <bdi>{entry.from.name}</bdi> },
+    { label: t.transferTo, value: <bdi>{entry.to.name}</bdi> },
+    { label: t.amount, value: <Amount value={entry.originalAmount} currency={entry.currency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" /> },
+    { label: t.date, value: <HistoryDate value={entry.effectiveDate} lang={lang} /> },
+    { label: t.note, value: <span dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.note ?? t.none}</span> },
+  ];
+}
+
+export function TransferScreen({ id, lang, canManage, editing, onBack, onEdit, onCloseEdit, onSaved, onDeleted }: {
+  id: string; lang: Language; canManage: boolean; editing: boolean; onBack: () => void; onEdit: () => void;
+  onCloseEdit: () => void; onSaved: (entry: Transfer) => void; onDeleted: () => void;
+}) {
+  const t = copy[lang];
+  const [entry, setEntry] = useState<TransferDetails | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.transfer(id, controller.signal).then(result => {
+      if (!controller.signal.aborted) { setEntry(result); setError(null); }
+    }, cause => { if (!controller.signal.aborted) setError(failureCode(cause)); });
+    return () => controller.abort();
+  }, [id, attempt]);
+
+  function refresh() {
+    setEntry(null);
+    setError(null);
+    setAttempt(previous => previous + 1);
+  }
+
+  return <section className="mx-auto grid max-w-3xl gap-4" aria-labelledby="transfer-title">
+    <Button variant="ghost" className="justify-self-start" onClick={onBack}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>
+    <div className="page-card grid gap-4 p-5 sm:p-6">
+      <h1 id="transfer-title" className="text-2xl font-bold">{t.transferDetails}</h1>
+      {error != null ? <div className="grid gap-2"><p role="alert">{error === "not-found" ? t.transferNotFound : errorMessage(error, lang)}</p>
+        {error !== "not-found" && <Button variant="outline" className="justify-self-start" onClick={refresh}>{t.retry}</Button>}</div> :
+        !entry ? <p role="status">{t.loading}</p> : <>
+        <div className="grid gap-2 rounded-xl bg-sage-soft p-4 sm:grid-cols-2">
+          {[{ wallet: entry.from, signed: `-${entry.originalAmount}`, label: t.transferFrom },
+            { wallet: entry.to, signed: entry.originalAmount, label: t.transferTo }].map(({ wallet, signed, label }) =>
+            <div key={wallet.id} className="grid min-w-0 gap-1">
+              <span className="text-xs text-muted-foreground">{label}</span>
+              <bdi className="font-semibold [overflow-wrap:anywhere]">{wallet.name}</bdi>
+              <Amount value={signed} currency={entry.currency} signDisplay="always" className="money text-lg font-bold whitespace-normal [overflow-wrap:anywhere]" />
+            </div>)}
+        </div>
+        <dl className="grid divide-y divide-border text-sm">
+          {[...transferFields(entry, lang).slice(3), { label: t.recorder, value: parentName(entry.recorder, lang) }].map(({ label, value }) =>
+            <div key={label} className="flex flex-wrap justify-between gap-2 py-2"><dt>{label}</dt><dd className="min-w-0">{value}</dd></div>)}
+        </dl>
+        <p className="text-sm text-muted-foreground">{t.transferFeeHelp}</p>
+        <HistoryPanel lang={lang} entries={entry.corrections.map(({ previous, ...correction }) => ({ ...correction, values: transferFields(previous, lang) }))} />
+        {canManage && <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={onEdit}><Pencil size={16} aria-hidden />{t.editTransfer}</Button>
+          <DeleteTransferAction entry={entry} lang={lang} onDeleted={onDeleted} onRefresh={refresh} />
+        </div>}
+        {editing && canManage && <TransferForm entry={entry} lang={lang} onClose={onCloseEdit} onSaved={onSaved} />}
+      </>}
+    </div>
+  </section>;
+}

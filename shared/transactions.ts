@@ -1,8 +1,10 @@
 import type { Category, Currency, Expense, ExpenseHistoryFilters, ExpenseVoid, Member } from "./expenses.ts";
 import type { Income } from "./income.ts";
+import type { Transfer } from "./transfers.ts";
 
 export const transactionsPath = "/api/transactions";
 export type TransactionType = "income" | "expense";
+export type TransactionKind = TransactionType | "transfer";
 
 type TransactionFields = {
   effectiveDate: string;
@@ -32,7 +34,17 @@ export type IncomeTransaction = TransactionFields & {
   source: Income;
 };
 
-export type Transaction = ExpenseTransaction | IncomeTransaction;
+export type TransferTransaction = Omit<TransactionFields, "usdEquivalent" | "rate"> & {
+  id: `transfer:${string}`;
+  type: "transfer";
+  category: null;
+  voided: null;
+  rate: null;
+  usdEquivalent: null;
+  source: Transfer;
+};
+
+export type Transaction = ExpenseTransaction | IncomeTransaction | TransferTransaction;
 
 export type TransactionHistoryFilters = ExpenseHistoryFilters & {
   type: string;
@@ -50,6 +62,7 @@ export type TransactionHistoryPage = {
   nextCursor: string | null;
   summary: {
     matchCount: number;
+    cashFlowMatchCount?: number;
     received: ConvertedTotals;
     spent: ConvertedTotals;
     netCashFlow: string;

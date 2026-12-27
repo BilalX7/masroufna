@@ -1,6 +1,7 @@
 import { isHostedAppPath } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
+import { isTransfersPath, transfersResponse } from "./http.ts";
 import { workspaceExchangeRatePath } from "../shared/workspace-exchange-rate.ts";
 import { isCategoriesPath } from "../shared/categories.ts";
 import { accessIdentity } from "./access-identity.ts";
@@ -39,6 +40,7 @@ export default {
     }
     if (isIncomePath(url.pathname)) return incomeResponse(request, url, env.DB, identity);
     if (url.pathname === transactionsPath) return transactionsResponse(request, url, env.DB, identity);
+    if (isTransfersPath(url.pathname)) return transfersResponse(request, url, env.DB, identity);
     if (isWalletsPath(url.pathname)) return walletsResponse(request, env.DB, identity);
     if (url.pathname === workspaceExchangeRatePath) return workspaceExchangeRateResponse(request, env.DB, identity);
     if (isCategoriesPath(url.pathname)) return categoriesResponse(request, env.DB, identity);

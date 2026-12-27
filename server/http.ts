@@ -1,6 +1,8 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
 import { activateWallets, createWallet, editWallet, listWallets, readWallet } from "./workspace-wallets.ts";
 import { walletsPath } from "../shared/wallets.ts";
+import { transfersPath } from "../shared/transfers.ts";
+import { workspaceTransfers } from "./workspace-transfers.ts";
 import { dateToday } from "../shared/calendar.ts";
 import { incomePath } from "../shared/income.ts";
 import { workspaceIncome } from "./workspace-income.ts";
@@ -162,6 +164,31 @@ export async function transactionsResponse(request: Request, url: URL, db: D1Dat
 
 export function isWalletsPath(path: string) {
   return path === walletsPath || path.startsWith(`${walletsPath}/`);
+}
+
+export function isTransfersPath(path: string) {
+  return path === transfersPath || path.startsWith(`${transfersPath}/`);
+}
+
+export async function transfersResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
+  const transfers = workspaceTransfers(db, identity);
+  try {
+    if (request.method !== "GET" && !sameOrigin(request, url)) return problem("forbidden", 403);
+    if (url.pathname === transfersPath && request.method === "POST") {
+      return json(await transfers.record(await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
+    }
+    const submission = /^\/api\/transfers\/submissions\/([0-9a-f-]{36})$/i.exec(url.pathname);
+    if (submission && request.method === "GET") return json(await transfers.lookupSubmission(submission[1]));
+    const id = url.pathname.slice(transfersPath.length + 1);
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return problem("not-found", 404);
+    if (request.method === "GET") return json(await transfers.read(id));
+    if (request.method === "PATCH") return json(await transfers.correct(id, await jsonBody(request)));
+    if (request.method === "DELETE") return json(await transfers.remove(id, await jsonBody(request)));
+    return problem("request", 405);
+  } catch (error) {
+    if (error instanceof NegativeWalletBalance) return json({ error: error.code, balances: error.balances }, error.status);
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
 }
 
 export async function walletsResponse(request: Request, db: D1Database, identity: string | null) {

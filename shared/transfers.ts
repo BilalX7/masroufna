@@ -1,0 +1,35 @@
+import type { Currency, Member } from "./expenses.ts";
+import type { ProjectedWalletBalance, WalletEffect } from "./wallets.ts";
+
+export const transfersPath = "/api/transfers";
+
+export type TransferInput = {
+  fromWalletId: string;
+  toWalletId: string;
+  amount: string;
+  effectiveDate: string;
+  afterOpeningCounts?: boolean;
+  note: string | null;
+  confirmedBalances?: ProjectedWalletBalance[];
+};
+
+type TransferWallet = { id: string; name: string };
+
+export type TransferValues = {
+  from: TransferWallet;
+  to: TransferWallet;
+  currency: Currency;
+  originalAmount: string;
+  effectiveDate: string;
+  note: string | null;
+};
+
+export type Transfer = TransferValues & { id: string; revision: number; createdAt: string; recorder: Member };
+export type TransferCorrection = {
+  id: string; correctedBy: Member; correctedAt: string; previous: TransferValues;
+};
+export type TransferDetails = Transfer & { corrections: TransferCorrection[] };
+
+export function transferEffects(transfer?: Pick<TransferValues, "from" | "to" | "originalAmount">): WalletEffect[] {
+  return transfer ? [{ id: transfer.from.id, amount: `-${transfer.originalAmount}` }, { id: transfer.to.id, amount: transfer.originalAmount }] : [];
+}

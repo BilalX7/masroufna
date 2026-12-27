@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type MouseEventHandler } from "react";
 import { Plus } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
-import type { TransactionType } from "../shared/transactions.ts";
+import type { TransactionKind, TransactionType } from "../shared/transactions.ts";
 import { transactionTabs, type TransactionTab } from "./components/AppNavigation.tsx";
 import { Button } from "./components/ui.tsx";
 import { copy } from "./copy.ts";
@@ -12,8 +12,8 @@ import { AllTransactionsHistory } from "./AllTransactionsHistory.tsx";
 export function TransactionsScreen({ lang, tab, version, canManage, onTabChange, onOpen, onEdit, onChanged, onAddIncome }: {
   lang: Language; tab: TransactionTab; version: number; canManage: boolean;
   onTabChange: (tab: TransactionTab) => void;
-  onOpen: (type: TransactionType, id: string) => void;
-  onEdit: (type: TransactionType, id: string) => void;
+  onOpen: (type: TransactionKind, id: string) => void;
+  onEdit: (type: TransactionKind, id: string) => void;
   onChanged: () => void; onAddIncome: MouseEventHandler<HTMLButtonElement>;
 }) {
   const t = copy[lang];

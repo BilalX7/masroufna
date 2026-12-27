@@ -1,6 +1,7 @@
 import type { Currency, Expense, Member } from "./expenses.ts";
 import { parseOpeningBalance, sumNativeAmounts, sumPayments } from "./money.ts";
 import type { Income } from "./income.ts";
+import type { Transfer } from "./transfers.ts";
 
 export const walletsPath = "/api/wallets";
 export const walletTypes = ["cash", "bank", "electronic", "other"] as const;
@@ -22,7 +23,7 @@ export type OpeningBalanceCorrection = {
 
 export type Wallet = WalletInput & {
   id: string; openingDate: string; balance: string; archived: boolean; revision: number; hasFinancialReferences: boolean;
-  income?: Income[]; expenses?: Expense[]; openingBalanceCorrections?: OpeningBalanceCorrection[];
+  income?: Income[]; expenses?: Expense[]; transfers?: Transfer[]; openingBalanceCorrections?: OpeningBalanceCorrection[];
 };
 
 export const walletCorrectionReasonMaxLength = 500;
@@ -35,6 +36,19 @@ export type WalletAssignment = { walletId?: string; includedInOpeningBalance?: b
 export type ProjectedWalletBalance = { id: string; name: string; currency: Currency; balance: string };
 export type WalletMovementContext = { currency: Currency; effectiveDate: string; wallet?: WalletLink };
 type WalletImpact = { wallet?: WalletLink; signedAmount: string };
+export type WalletEffect = { id: string; amount: string };
+
+export function balanceAfterEffects(wallet: Pick<Wallet, "id" | "balance">, before: WalletEffect[], after: WalletEffect[]) {
+  return sumNativeAmounts([
+    wallet.balance,
+    ...before.filter(effect => effect.id === wallet.id).map(({ amount }) => amount.startsWith("-") ? amount.slice(1) : `-${amount}`),
+    ...after.filter(effect => effect.id === wallet.id).map(effect => effect.amount),
+  ]);
+}
+
+export function currentWalletEffects(impact?: WalletImpact): WalletEffect[] {
+  return impact?.wallet && !impact.wallet.includedInOpeningBalance ? [{ id: impact.wallet.id, amount: impact.signedAmount }] : [];
+}
 
 export function requiresWalletAssignment(current: WalletMovementContext | undefined, currency: Currency, effectiveDate: string) {
   return !current || Boolean(current.wallet) || current.currency !== currency || current.effectiveDate !== effectiveDate;
@@ -45,12 +59,7 @@ export function isHistoricalWalletMovement(effectiveDate: string, openingDate: s
 }
 
 export function projectedWalletBalance(wallet: Pick<Wallet, "id" | "balance">, previous?: WalletImpact, next?: WalletImpact) {
-  function amount(impact?: WalletImpact) {
-    return impact?.wallet?.id === wallet.id && !impact.wallet.includedInOpeningBalance ? impact.signedAmount : "0";
-  }
-  const previousAmount = amount(previous);
-  const release = previousAmount.startsWith("-") ? previousAmount.slice(1) : `-${previousAmount}`;
-  return sumNativeAmounts([wallet.balance, release, amount(next)]);
+  return balanceAfterEffects(wallet, currentWalletEffects(previous), currentWalletEffects(next));
 }
 
 export type WalletOverview = {
