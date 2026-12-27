@@ -380,7 +380,8 @@ export function App() {
         {error != null && <p role="alert" className="mb-3 text-destructive">{errorMessage(error, lang)}</p>}
         {(destination === "month" || destination === "history" || destination === "transactions" || ("transaction" in screen && screen.transaction === "expense")) && <CatalogLoadError lang={lang} />}
         {screen.type === "detail" && screen.transaction === "expense" && <Button variant="ghost" className="mb-3" onClick={() => navigate(screen.backTo)}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>}
-        {screen.type === "month" && <MonthlyDashboard lang={lang} month={month} setMonth={setMonth}
+        {screen.type === "month" && <MonthlyDashboard key={membershipScope} lang={lang} month={month} setMonth={setMonth}
+          isOwner={isOwner} onOpenWallets={() => navigate("wallets")}
           onAdd={openAddExpense} onOpen={id => openTransaction("expense", id, "month")} />}
         {isTransactionTab(destination) && <div hidden={screen.type !== destination}>
           <TransactionsScreen key={session.workspaceId} tab={destination} lang={lang} version={historyVersion} canManage={canManage}

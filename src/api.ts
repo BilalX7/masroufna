@@ -24,6 +24,7 @@ export function balanceWarning(error: unknown) {
 export const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
 export const hostedSessionExpired = "masroufna-session-expired";
 export const workspaceAccessNeedsRefresh = "masroufna-access-refresh";
+export const walletCreationCompleted = "masroufna-wallet-created";
 
 async function request<T>(path: string, body?: object, method: "POST" | "PATCH" | "DELETE" = "POST", signal?: AbortSignal, submissionId?: string): Promise<T> {
   const binary = body instanceof Blob;
@@ -139,6 +140,7 @@ export const api = {
   createWallet: async (input: WalletInput, submissionId: string) => {
     const wallet = await request<Wallet>(walletsPath, input, "POST", undefined, submissionId);
     if (!isWallet(wallet)) throw new ApiError("unavailable");
+    window.dispatchEvent(new Event(walletCreationCompleted));
     return wallet;
   },
   editWallet: async (id: string, input: WalletEditInput, submissionId: string) => {

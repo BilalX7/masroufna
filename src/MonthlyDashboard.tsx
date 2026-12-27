@@ -8,6 +8,7 @@ import { Button, Input } from "./components/ui.tsx";
 import { adjacentMonth, copy, displayLocale, errorMessage, parentName, readableDate } from "./copy.ts";
 import { CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { HomeWalletBalances } from "./HomeWalletBalances.tsx";
 
 function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Language; onOpen: (id: string) => void }) {
   const resolve = useCategoryResolver();
@@ -117,8 +118,9 @@ function MonthSpending({ lang, review, onOpen }: { lang: Language; review: Month
   </div>;
 }
 
-export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
+export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen, isOwner, onOpenWallets }: {
   lang: Language; month: string; setMonth: (month: string) => void; onAdd?: MouseEventHandler<HTMLButtonElement>; onOpen: (id: string) => void;
+  isOwner: boolean; onOpenWallets: () => void;
 }) {
   const t = copy[lang];
   return <section aria-labelledby="month-title">
@@ -131,11 +133,12 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen }: {
       <Input aria-label={t.transactionMonth} type="month" dir="ltr" lang={displayLocale(lang)} className="date-control money w-auto flex-1" value={month} min={firstMonth} max={lastMonth} onChange={e => { if (isMonth(e.target.value)) setMonth(e.target.value); }} />
       <Button variant="ghost" className="min-w-11 px-2" aria-label={t.nextMonth} disabled={month === lastMonth} onClick={() => setMonth(adjacentMonth(month, 1))}><ChevronRight className="rtl:rotate-180" size={20} aria-hidden /></Button>
     </div>
-    <div key={month} className="mt-4 grid gap-4">
-      <MonthlySection lang={lang} month={month} label={t.monthlyCashFlow} load={readCashFlow}>
+    <div className="mt-4 grid gap-4">
+      <MonthlySection key={`cash-flow-${month}`} lang={lang} month={month} label={t.monthlyCashFlow} load={readCashFlow}>
         {summary => <MonthlyCashFlow lang={lang} summary={summary} />}
       </MonthlySection>
-      <MonthlySection lang={lang} month={month} label={t.monthlyExpenseDetails} load={api.reviewMonth}>
+      <HomeWalletBalances lang={lang} isOwner={isOwner} onOpenWallets={onOpenWallets} />
+      <MonthlySection key={`spending-${month}`} lang={lang} month={month} label={t.monthlyExpenseDetails} load={api.reviewMonth}>
         {review => <MonthSpending lang={lang} review={review} onOpen={onOpen} />}
       </MonthlySection>
     </div>
