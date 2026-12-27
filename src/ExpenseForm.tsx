@@ -1,9 +1,12 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { expenseNoteMaxLength, type Currency, type Expense, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
+import { expenseNoteMaxLength, type Currency, type Expense, type ExpenseInput, type ExpenseMutation, type ExpenseDetails, type Language, type Parent } from "../shared/expenses.ts";
 import { latinDigits, parseAmount, parseExchangeRate } from "../shared/money.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
-import { api, failureCode } from "./api.ts";
+import { api, balanceWarning, failureCode } from "./api.ts";
+import { useWalletAssignment } from "./WalletSelection.tsx";
+import { WalletBalanceReview } from "./WalletBalanceReview.tsx";
+import type { ProjectedWalletBalance } from "../shared/wallets.ts";
 import { copy, dateToday, displayLocale, errorMessage, parentName } from "./copy.ts";
 import { Amount, UsdEquivalentPreview } from "./components/Amount.tsx";
 import { categoryName } from "./components/CategoryMark.tsx";
@@ -27,8 +30,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
 }
 
-export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack, onReviewCurrent }: {
-  lang: Language; parent: Parent; parents: Parent[]; expense?: ExpenseDetails;
+export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack, onReviewCurrent, isOwner }: {
+  lang: Language; parent: Parent; parents: Parent[]; expense?: ExpenseDetails; isOwner: boolean;
   audioTranscription?: boolean;
   onSaved: (expense: Expense) => void; onBack: () => void;
   onReviewCurrent?: () => void;
@@ -47,6 +50,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     note: expense?.note ?? "",
   });
   const [error, setError] = useState<unknown>(null);
+  const [warning, setWarning] = useState<{ input: ExpenseInput; balances: ProjectedWalletBalance[] } | null>(null);
   const [saveFailure, setSaveFailure] = useState<RecordSaveFailure | null>(null);
   const [correctionError, setCorrectionError] = useState<CorrectionFailure | null>(null);
   const [blockedCorrection, setBlockedCorrection] = useState<CorrectionFailure | null>(null);
@@ -70,13 +74,16 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
   const lbp = draft.currency === "LBP";
   const amount = parseAmount(draft.amount);
   const rate = lbp ? parseExchangeRate(entryRate.value) : null;
+  const wallet = useWalletAssignment({ lang, currency: draft.currency || "USD", effectiveDate: draft.paidOn, kind: "expense",
+    signedAmount: amount ? `-${amount}` : null, current: originalPayment && { currency: originalPayment.currency, effectiveDate: originalPayment.paidOn, wallet: originalPayment.wallet, signedAmount: `-${originalPayment.originalAmount}` },
+    isOwner, error, clearError: () => setError(null) });
   const originalPayer = originalPayment?.payer;
   const payerOptions = originalPayer && !parents.some(person => person.id === originalPayer.id)
     ? [...parents, originalPayer] : parents;
   const payerSelected = payerOptions.some(person => person.id === draft.payerId);
 
   function dismiss() {
-    if (submitting.current || quickCategory.creating || saveFailure || correctionError) return;
+    if (submitting.current || quickCategory.creating || wallet.creating || warning || saveFailure || correctionError) return;
     dialog.ref.current?.close();
     onBack();
   }
@@ -100,22 +107,33 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (!draft.currency) { setError("currency"); return; }
     if (lbp && !rate) { setError("rate"); return; }
     if (!draft.category || !assignableCatalogCategories(data, "expense", reviewedExpense?.category).some(category => category.id === draft.category)) { setError("category"); refresh(); return; }
-    if (!isCalendarDate(draft.paidOn)) { setError("payment-date"); return; }
+    if (!isCalendarDate(draft.paidOn) || (draft.paidOn > dateToday() && (!originalPayment || draft.paidOn !== originalPayment.paidOn || draft.currency !== originalPayment.currency || wallet.assignment.walletId))) { setError("payment-date"); return; }
     if (!payerSelected) { setError("payer"); return; }
+    if (wallet.validationError) { setError(wallet.validationError); return; }
+    await submit({ ...draft, currency: draft.currency, amount, rate: rate ?? undefined, ...wallet.assignment });
+  }
+
+  async function submit(input: ExpenseInput, confirmedBalances?: ProjectedWalletBalance[]) {
+    if (submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError(null);
     try {
-      const input = { ...draft, currency: draft.currency, category: draft.category, amount, rate: rate ?? undefined };
       const saved = reviewedExpense
-        ? await api.correct(reviewedExpense.id, { ...input, revision: reviewedExpense.revision })
-        : await api.record(input, submissionId.current ??= crypto.randomUUID());
+        ? await api.correct(reviewedExpense.id, { ...input, confirmedBalances, revision: reviewedExpense.revision })
+        : await api.record({ ...input, confirmedBalances }, submissionId.current ??= crypto.randomUUID());
       if (activeForm.current) {
         finishSave(saved);
       }
     } catch (failure) {
       if (activeForm.current) {
         const code = failureCode(failure);
+        const balances = balanceWarning(failure);
+        if (balances) { setWarning({ input, balances }); return; }
+        setWarning(null);
+        if (["wallet-required", "wallet-unavailable", "wallet-opening-inclusion", "wallet-tracking-inactive"].includes(String(code))) {
+          setError(code); wallet.refresh(); return;
+        }
         if (expense) {
           const failure = correctionFailure(code);
           setError(code);
@@ -138,10 +156,11 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     }
   }
 
-  function finishSave(saved: Expense) {
+  function finishSave(saved: ExpenseMutation) {
     if (!saved?.id || !saved.payment?.originalAmount || !saved.payment.currency) throw new Error("Unconfirmed Expense response");
     const category = data?.categories.find(entry => entry.id === saved.category) ?? saved.category;
-    showSuccess({ title: expense ? t.expenseCorrected : t.expenseAdded, detail: <><bdi>{categoryName(category, lang)}</bdi> · <Amount className="money" value={saved.payment.originalAmount} currency={saved.payment.currency} /></> });
+    showSuccess({ title: expense ? t.expenseCorrected : t.expenseAdded, detail: <><bdi>{categoryName(category, lang)}</bdi> · <Amount className="money" value={saved.payment.originalAmount} currency={saved.payment.currency} />
+      {saved.restoredWallets?.length ? <p>{t.walletRestored} · <bdi>{saved.restoredWallets.join(", ")}</bdi></p> : null}</> });
     dialog.ref.current?.close();
     onSaved(saved);
   }
@@ -182,6 +201,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
         </Select>{fieldError("payer")}</Field>
       </div>
       {dateField}
+      {draft.currency && wallet.control}
       {noteField}
     </> : <>
       <ExpenseQuickEntry lang={lang} busy={busy} audioTranscription={audioTranscription} onApply={applySuggestion} />
@@ -194,6 +214,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
         {lbp && rateField}
         {dateField}
       </div>
+      {draft.currency && wallet.control}
       <div>{categoryField}{fieldError("category")}</div>
       {noteField}
       <ChoicePills label={t.payer} name="expense-payer" value={draft.payerId} invalid={error === "payer"}
@@ -204,11 +225,13 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       </div>
     </form>
 
+  const walletDialogs = <>{wallet.managementDialog}{warning && <WalletBalanceReview lang={lang} balances={warning.balances} busy={busy}
+    onCancel={() => setWarning(null)} onConfirm={() => void submit(warning.input, warning.balances)} />}</>;
   if (expense) return <><section aria-labelledby="expense-title" className="page-card p-4 sm:p-7">
     <h1 id="expense-title" className="mb-5 text-3xl font-bold">{t.editExpense}</h1>
     {form}
     <CorrectionHistory corrections={reviewedExpense?.corrections ?? expense.corrections} recorder={expense.recorder} lang={lang} />
-  </section>{quickCategory.dialog}{correctionError && <CorrectionSaveFeedback lang={lang} kind="expense" failure={correctionError} revision={reviewedExpense?.revision ?? expense.revision}
+  </section>{quickCategory.dialog}{walletDialogs}{correctionError && <CorrectionSaveFeedback lang={lang} kind="expense" failure={correctionError} revision={reviewedExpense?.revision ?? expense.revision}
     lookup={signal => api.lookup(expense.id, signal)} onReviewCurrent={onReviewCurrent ?? onBack} onUseRevision={record => {
       if (!("payment" in record)) return;
       setReviewedExpense(record);
@@ -232,7 +255,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       </div>
       {form}
     </div>
-  </dialog>{quickCategory.dialog}{saveFailure && <ExpenseSaveFeedback lang={lang} failure={saveFailure} onSaved={finishSave} onDismiss={reviewed => {
+  </dialog>{quickCategory.dialog}{walletDialogs}{saveFailure && <ExpenseSaveFeedback lang={lang} failure={saveFailure} onSaved={finishSave} onDismiss={reviewed => {
     if (reviewed) setUnconfirmed(null);
     setSaveFailure(null);
     requestAnimationFrame(() => submitButton.current?.focus());

@@ -6,16 +6,20 @@ import { RequestError } from "./request-error.ts";
 const applicableIncome = `(SELECT json_group_array(original_amount) FROM (
   SELECT original_amount FROM income WHERE wallet_id = w.id AND household_id = w.workspace_id
     AND included_in_opening_balance = 0 ORDER BY id))`;
+const applicablePayments = `(SELECT json_group_array(original_amount) FROM (
+  SELECT p.original_amount FROM payments p JOIN expenses e ON e.id = p.expense_id
+  WHERE p.wallet_id = w.id AND e.household_id = w.workspace_id AND p.included_in_opening_balance = 0
+    AND NOT EXISTS (SELECT 1 FROM expense_voids v WHERE v.expense_id = e.id) ORDER BY p.id))`;
 
 export const walletProjection = `w.id, w.name, w.currency, w.type, w.opening_balance AS openingBalance,
-  w.opening_date AS openingDate, w.is_default AS isDefault, w.archived, ${applicableIncome} AS applicableIncome`;
+  w.opening_date AS openingDate, w.is_default AS isDefault, w.archived, ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments`;
 
-export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "income"> & {
-  isDefault: number; archived: number; applicableIncome: string;
+export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "income" | "expenses"> & {
+  isDefault: number; archived: number; applicableIncome: string; applicablePayments: string;
 };
 
-export function walletFromRow({ applicableIncome, ...row }: WalletRow): Wallet {
-  return { ...row, balance: sumNativeAmounts([row.openingBalance, ...JSON.parse(applicableIncome) as string[]]),
+export function walletFromRow({ applicableIncome, applicablePayments, ...row }: WalletRow): Wallet {
+  return { ...row, balance: sumNativeAmounts([row.openingBalance, ...JSON.parse(applicableIncome) as string[], ...(JSON.parse(applicablePayments) as string[]).map(amount => `-${amount}`)]),
     isDefault: row.isDefault === 1, archived: row.archived === 1 };
 }
 
@@ -28,8 +32,14 @@ export class NegativeWalletBalance extends RequestError {
 }
 
 type IncomeImpact = Pick<Income, "wallet" | "originalAmount" | "currency" | "receivedOn">;
+type MovementImpact = import("../shared/wallets.ts").WalletMovementContext & { signedAmount: string };
 
-export async function reviewIncomeWallets(db: D1Database, workspaceId: string, input: unknown, current?: IncomeImpact, next?: IncomeImpact) {
+export function reviewIncomeWallets(db: D1Database, workspaceId: string, input: unknown, current?: IncomeImpact, next?: IncomeImpact) {
+  const impact = (entry?: IncomeImpact) => entry && ({ ...entry, effectiveDate: entry.receivedOn, signedAmount: entry.originalAmount });
+  return reviewMovementWallets(db, workspaceId, input, impact(current), impact(next));
+}
+
+export async function reviewMovementWallets(db: D1Database, workspaceId: string, input: unknown, current?: MovementImpact, next?: MovementImpact) {
   const [workspaceResult, walletResult] = await db.batch([
     db.prepare("SELECT wallet_tracking_active AS active FROM workspaces WHERE id = ?").bind(workspaceId),
     db.prepare(`SELECT ${walletProjection} FROM wallets w WHERE w.workspace_id = ? ORDER BY w.id`).bind(workspaceId),
@@ -42,7 +52,7 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
   }
   let link: WalletLink | undefined;
   if (next && active) {
-    const needsAssignment = requiresWalletAssignment(current && { ...current, effectiveDate: current.receivedOn }, next.currency, next.receivedOn);
+    const needsAssignment = requiresWalletAssignment(current, next.currency, next.effectiveDate);
     if (needsAssignment) {
       const id = submitted.walletId ?? (current?.currency === next.currency ? current.wallet?.id : undefined);
       if (typeof id !== "string" || !id) throw new RequestError("wallet-required");
@@ -50,10 +60,10 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
       if (!wallet || wallet.currency !== next.currency || (wallet.archived && current?.wallet?.id !== id)) {
         throw new RequestError("wallet-unavailable", 409);
       }
-      const sameAssignment = current?.wallet?.id === id && current.receivedOn === next.receivedOn && current.currency === next.currency;
+      const sameAssignment = current?.wallet?.id === id && current.effectiveDate === next.effectiveDate && current.currency === next.currency;
       const included = submitted.includedInOpeningBalance ?? (sameAssignment ? current?.wallet?.includedInOpeningBalance : undefined);
-      if (next.receivedOn === wallet.openingDate && typeof included !== "boolean") throw new RequestError("wallet-opening-inclusion");
-      link = { id, name: wallet.name, includedInOpeningBalance: isHistoricalWalletMovement(next.receivedOn, wallet.openingDate, included === true) };
+      if (next.effectiveDate === wallet.openingDate && typeof included !== "boolean") throw new RequestError("wallet-opening-inclusion");
+      link = { id, name: wallet.name, includedInOpeningBalance: isHistoricalWalletMovement(next.effectiveDate, wallet.openingDate, included === true) };
     } else if (submitted.walletId !== undefined) {
       throw new RequestError("wallet-required");
     }
@@ -64,8 +74,7 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
   const affected = rows.filter(row => row.id === current?.wallet?.id || row.id === link?.id);
   const projected = affected.map(row => {
     const wallet = walletFromRow(row);
-    const balance = projectedWalletBalance(wallet, current && { wallet: current.wallet, signedAmount: current.originalAmount },
-      next && { wallet: link, signedAmount: next.originalAmount });
+    const balance = projectedWalletBalance(wallet, current, next && { wallet: link, signedAmount: next.signedAmount });
     return { wallet, balance };
   });
   const worsensNegative = projected.some(({ wallet, balance }) => compareAmounts(balance, "0") < 0 && compareAmounts(balance, wallet.balance) < 0);
@@ -78,9 +87,9 @@ export async function reviewIncomeWallets(db: D1Database, workspaceId: string, i
   // Guard the reviewed tracking state and exact native amounts within the mutation itself.
   const guard = `EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND wallet_tracking_active = ?)
     ${affected.map(() => `AND EXISTS (SELECT 1 FROM wallets w WHERE w.id = ? AND w.workspace_id = ?
-      AND w.currency = ? AND w.archived = ? AND w.opening_balance = ? AND w.opening_date = ? AND ${applicableIncome} = ?)`).join(" ")}`;
+      AND w.currency = ? AND w.archived = ? AND w.opening_balance = ? AND w.opening_date = ? AND ${applicableIncome} = ? AND ${applicablePayments} = ?)`).join(" ")}`;
   const values = [workspaceId, Number(active), ...affected.flatMap(row => [
-    row.id, workspaceId, row.currency, row.archived, row.openingBalance, row.openingDate, row.applicableIncome,
+    row.id, workspaceId, row.currency, row.archived, row.openingBalance, row.openingDate, row.applicableIncome, row.applicablePayments,
   ])];
   const restoreIds = projected.filter(({ wallet, balance }) => wallet.archived && compareAmounts(balance, "0") !== 0).map(({ wallet }) => wallet.id);
   const restore = restoreIds.length ? db.prepare(`UPDATE wallets SET archived = 0 WHERE workspace_id = ? AND id IN (${restoreIds.map(() => "?").join(",")}) AND changes() = 1`).bind(workspaceId, ...restoreIds) : null;

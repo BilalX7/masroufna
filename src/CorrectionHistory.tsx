@@ -8,13 +8,14 @@ import { CategoryLabel } from "./components/CategoryMark.tsx";
 export function CorrectionHistory({ corrections, recorder, lang }: { corrections: Correction[]; recorder?: Parent; lang: Language }) {
   const t = copy[lang];
   const entries = corrections.map(({ previousValues, ...correction }) => {
-    const { category, original, rate, payer, paidOn, note } = previousValues;
+    const { category, original, rate, payer, paidOn, note, wallet } = previousValues;
     return { ...correction, values: [
       { label: t.amount, value: original && <Amount value={original.amount} currency={original.currency} /> },
       { label: t.rate, value: previousRate(rate, t.none) },
       { label: t.category, value: category && <CategoryLabel category={category} lang={lang} /> },
       { label: t.payer, value: payer && parentName(payer, lang) },
       { label: t.date, value: paidOn && readableDate(paidOn, lang) },
+      { label: t.wallet, value: wallet === null ? t.walletUnlinkedExpense : wallet && <><bdi>{wallet.name}</bdi>{wallet.includedInOpeningBalance && <span> · {t.walletHistorical}</span>}</> },
       { label: t.note, value: previousNote(note, t.none) },
     ].filter(field => field.value !== undefined) };
   }).filter(entry => entry.values.length > 0);

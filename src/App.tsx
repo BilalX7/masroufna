@@ -120,13 +120,13 @@ function useExpenseDetails(id: string) {
   return { entry, error, refresh };
 }
 
-function EditExpense({ id, lang, parent, parents, onSaved, onBack, onReviewCurrent }: {
-  id: string; lang: Language; parent: Parent; parents: Parent[];
+function EditExpense({ id, lang, parent, parents, onSaved, onBack, onReviewCurrent, isOwner }: {
+  id: string; lang: Language; parent: Parent; parents: Parent[]; isOwner: boolean;
   onSaved: (expense: Expense) => void; onBack: () => void; onReviewCurrent: () => void;
 }) {
   const t = copy[lang];
   const { entry, error } = useExpenseDetails(id);
-  if (entry && !entry.voided) return <ExpenseForm lang={lang} parent={parent} parents={parents} expense={entry} onSaved={onSaved} onBack={onBack} onReviewCurrent={onReviewCurrent} />;
+  if (entry && !entry.voided) return <ExpenseForm lang={lang} parent={parent} parents={parents} isOwner={isOwner} expense={entry} onSaved={onSaved} onBack={onBack} onReviewCurrent={onReviewCurrent} />;
   const failure = entry?.voided ? "voided" : error;
   return <div className="page-card grid gap-3 p-5">
     {failure != null ? <p role="alert">{errorMessage(failure, lang)}</p> : <p role="status">{t.loading}</p>}
@@ -152,6 +152,7 @@ function ExpenseDetails({ id, lang, writeActions }: {
     { label: t.date, value: readableDate(payment.paidOn, lang) },
     { label: t.payer, value: parentName(payment.payer, lang) },
     { label: t.recorder, value: parentName(entry.recorder, lang) },
+    { label: t.wallet, value: <><bdi>{payment.wallet?.name ?? t.walletUnlinkedExpense}</bdi>{payment.wallet?.includedInOpeningBalance && <span> · {t.walletHistorical}</span>}</> },
   ];
   return <section className="page-card p-5 sm:p-7" aria-labelledby="details-title">
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
@@ -388,7 +389,7 @@ export function App() {
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
         {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner}
-          details={walletDetail} onDetails={setWalletDetail} onOpenIncome={id => openTransaction("income", id, "wallets")} /></Suspense>}
+          details={walletDetail} onDetails={setWalletDetail} onOpenIncome={id => openTransaction("income", id, "wallets")} onOpenExpense={id => openTransaction("expense", id, "wallets")} /></Suspense>}
         {screen.type === "settings" && <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
           <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>
           <WorkspaceExchangeRateSettings key={membershipScope} lang={lang} isOwner={isOwner} />
@@ -397,7 +398,7 @@ export function App() {
         {"transaction" in screen && screen.transaction === "income" && <IncomeDetailScreen key={`${screen.id}:${screen.type}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage} isOwner={isOwner}
           startEditing={screen.type === "edit"} onBack={() => navigate(screen.backTo)} onSaved={entry => showSavedTransaction("income", entry, screen.backTo)}
           onRefreshHistory={invalidateHistory} onReviewCurrent={reviewCurrentIncome} onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
-        {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents}
+        {screen.type === "edit" && screen.transaction === "expense" && canManage && <EditExpense key={screen.id} id={screen.id} lang={lang} parent={session.parent} parents={session.parents} isOwner={isOwner}
           onSaved={entry => showSavedTransaction("expense", entry, screen.backTo)}
           onReviewCurrent={() => { invalidateHistory(); openTransaction("expense", screen.id, screen.backTo); }}
           onBack={() => { invalidateHistory(); if (screen.fromDetail) openTransaction("expense", screen.id, screen.backTo); else navigate(screen.backTo); }} />}
@@ -407,7 +408,7 @@ export function App() {
         } : undefined} />}
       </main>
       {adding === "choose" && canManage && <TransactionChooser lang={lang} onChoose={setAdding} onClose={closeAdd} />}
-      {adding === "expense" && canManage && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} audioTranscription={session.audioTranscription}
+      {adding === "expense" && canManage && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} isOwner={isOwner} audioTranscription={session.audioTranscription}
         onSaved={entry => showSavedTransaction("expense", entry, destination)} onBack={closeAdd} />}
       {adding === "income" && canManage && <IncomeForm lang={lang} isOwner={isOwner} onSaved={entry => showSavedTransaction("income", entry, destination)} onClose={closeAdd} />}
     </div>

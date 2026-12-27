@@ -1,3 +1,5 @@
+import type { WalletLink, WalletAssignment, ProjectedWalletBalance } from "./wallets.ts";
+
 export const categories = {
   electricity: { en: "Electricity (EDL)", ar: "كهرباء لبنان" },
   water: { en: "Water", ar: "المياه" },
@@ -62,6 +64,7 @@ export type Expense = {
     currency: Currency;
     rate: string | null;
     usdEquivalent: string;
+    wallet?: WalletLink;
   };
 };
 
@@ -77,6 +80,7 @@ export type Correction = {
     rate: string | null;
     billingMonths: BillingMonths | null;
     note: string | null;
+    wallet: WalletLink | null;
   }>;
 };
 
@@ -106,7 +110,9 @@ export type MonthReview = {
   voidedExpenses: Expense[];
 };
 
-export type ExpenseInput = {
+export type ExpenseMutation = Expense & { restoredWallets?: string[] };
+
+export type ExpenseInput = WalletAssignment & {
   amount: string;
   currency: Currency;
   rate?: string;
@@ -116,6 +122,7 @@ export type ExpenseInput = {
   billingFrom?: string;
   billingThrough?: string;
   note?: string | null;
+  confirmedBalances?: ProjectedWalletBalance[];
 };
 
 export type CorrectionInput = ExpenseInput & { revision: number };

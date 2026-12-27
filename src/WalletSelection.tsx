@@ -11,8 +11,8 @@ import { WalletForm } from "./WalletForm.tsx";
 
 type ExistingAssignment = WalletMovementContext & { signedAmount: string };
 
-export function useWalletAssignment({ lang, currency, effectiveDate, signedAmount, current, isOwner, error, clearError }: {
-  lang: Language; currency: Currency; effectiveDate: string; signedAmount: string | null; current?: ExistingAssignment; isOwner: boolean; error: unknown; clearError: () => void;
+export function useWalletAssignment({ lang, currency, effectiveDate, signedAmount, current, isOwner, error, clearError, kind = "income" }: {
+  lang: Language; currency: Currency; effectiveDate: string; signedAmount: string | null; current?: ExistingAssignment; isOwner: boolean; error: unknown; clearError: () => void; kind?: "income" | "expense";
 }) {
   const t = copy[lang];
   const [overview, setOverview] = useState<WalletOverview | null>(null);
@@ -60,7 +60,7 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
   const control = loadError ? <div className="grid gap-2 text-sm"><span role="alert">{errorMessage(loadError, lang)}</span><Button variant="outline" onClick={refresh}>{t.retry}</Button></div> :
     !overview ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p> :
     !overview.trackingActive ? error === "wallet-tracking-inactive" && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p> :
-    !required ? <p className="text-sm text-muted-foreground">{t.walletUnlinked}</p> :
+    !required ? <p className="text-sm text-muted-foreground">{kind === "expense" ? t.walletUnlinkedExpense : t.walletUnlinked}</p> :
     <div className="grid gap-2">
       <label className="grid gap-1.5 text-sm font-semibold">{t.wallet}
         <Select aria-label={t.wallet} value={wallet?.id ?? ""} aria-invalid={error === "wallet-required" || error === "wallet-unavailable"} className="expense-control font-normal"
@@ -81,10 +81,10 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
         {([true, false] as const).map(value => <label key={String(value)} className="flex items-center gap-2">
           <input type="radio" name="wallet-opening-inclusion" className="size-5 accent-primary" checked={included === value}
             onChange={() => { setInclusion({ id: wallet.id, date: effectiveDate, included: value }); clearError(); }} />
-          {value ? t.walletAlreadyCounted : t.walletAfterOpening}
+          {value ? t.walletAlreadyCounted : kind === "expense" ? t.walletAfterOpeningPayment : t.walletAfterOpening}
         </label>)}
       </fieldset>}
-      {historical && <p className="rounded-xl bg-sage-soft p-3 text-sm">{t.walletHistoricalHelp}</p>}
+      {historical && <p className="rounded-xl bg-sage-soft p-3 text-sm">{kind === "expense" ? t.walletPaymentHistoricalHelp : t.walletHistoricalHelp}</p>}
       {affectedWallets.length > 0 && <section className="grid gap-2 rounded-xl bg-muted p-3 text-sm" aria-label={t.walletProjectedBalances}>
         <h3 className="font-semibold">{t.walletProjectedBalances}</h3>
         {affectedWallets.map(({ wallet: affected, balance }) => <div key={affected.id} className="grid gap-1">

@@ -61,10 +61,11 @@ function TransactionBadge({ type, lang }: { type: TransactionType; lang: Languag
   </span>;
 }
 
-function IncomeWalletLabel({ income, lang, className }: { income: Income; lang: Language; className?: string }) {
+function TransactionWalletLabel({ row, lang, className }: { row: HistoryRow; lang: Language; className?: string }) {
   const t = copy[lang];
+  const wallet = row.type === "income" ? row.source.wallet : row.source.payment.wallet;
   return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
-    <bdi>{income.wallet?.name ?? t.walletUnlinked}</bdi>{income.wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}
+    <bdi>{wallet?.name ?? (row.type === "income" ? t.walletUnlinked : t.walletUnlinkedExpense)}</bdi>{wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}
   </span>;
 }
 
@@ -152,7 +153,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
                 {note ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
                   aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{note}</bdi></button> : "—"}
                 {voided && !combined && <span className="sr-only">{t.voidedStatus}</span>}
-                {row.type === "income" && <IncomeWalletLabel income={row.source} lang={lang} className="mt-1 block" />}
+                <TransactionWalletLabel row={row} lang={lang} className="mt-1 block" />
               </td>
               <td className="py-4">{note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
                 <button type="button" className="rounded-full hover:underline" aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>
@@ -182,7 +183,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
               <span className="text-xs text-muted-foreground">
                 <HistoryDate value={effectiveDate} lang={lang} /> · {parentName(recorder, lang)}
               </span>
-              {row.type === "income" && <IncomeWalletLabel income={row.source} lang={lang} />}
+              <TransactionWalletLabel row={row} lang={lang} />
             </div>
           </div>
           <div className="ms-auto grid min-w-0 max-w-full justify-items-end gap-1 text-sm">

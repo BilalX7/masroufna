@@ -22,12 +22,16 @@ export type ExpenseRow = {
   currency: Currency;
   rate: string | null;
   voided: string | null;
+  walletId: string | null;
+  walletName: string | null;
+  includedInOpeningBalance: number;
 };
 
 export const expenseDetails = `
   SELECT e.id, e.created_at AS createdAt, e.revision, e.category, e.note, e.billing_from AS billingFrom, e.billing_through AS billingThrough,
     r.id AS recorderId, r.name AS recorderName, r.name_ar AS recorderNameAr,
     p.id AS paymentId, p.paid_on AS paidOn, p.original_amount AS originalAmount, p.currency, p.rate,
+    p.wallet_id AS walletId, w.name AS walletName, p.included_in_opening_balance AS includedInOpeningBalance,
     a.id AS payerId, a.name AS payerName, a.name_ar AS payerNameAr,
     CASE WHEN v.expense_id IS NOT NULL THEN json_object(
       'voidedBy', json_object('id', m.id, 'name', m.name, 'nameAr', m.name_ar),
@@ -38,7 +42,8 @@ export const expenseDetails = `
   JOIN household_members r ON r.id = e.recorder_id
   JOIN household_members a ON a.id = p.payer_id
   LEFT JOIN expense_voids v ON v.expense_id = e.id
-  LEFT JOIN household_members m ON m.id = v.voided_by`;
+  LEFT JOIN household_members m ON m.id = v.voided_by
+  LEFT JOIN wallets w ON w.id = p.wallet_id AND w.workspace_id = e.household_id`;
 
 export function asExpense(row: ExpenseRow): Expense {
   return {
@@ -57,6 +62,7 @@ export function asExpense(row: ExpenseRow): Expense {
       currency: row.currency,
       rate: row.rate,
       usdEquivalent: usdEquivalent(row.originalAmount, row.rate),
+      ...(row.walletId && row.walletName !== null && { wallet: { id: row.walletId, name: row.walletName, includedInOpeningBalance: row.includedInOpeningBalance === 1 } }),
     },
   };
 }

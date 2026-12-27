@@ -1,12 +1,12 @@
 import { Banknote, Landmark, Smartphone, Wallet as WalletIcon, Plus, Pencil, X, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Language } from "../shared/expenses.ts";
 import { validateWalletInput, walletNameKey, walletTotals, type Wallet, type WalletInput, type WalletOverview } from "../shared/wallets.ts";
 import { api, ApiError, failureCode } from "./api.ts";
 import { copy, errorMessage, parentName } from "./copy.ts";
 import { CategoryLabel } from "./components/CategoryMark.tsx";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
-import { useActionFeedback } from "./components/ActionFeedback.tsx";
+import { ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Button } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { HistoryDate } from "./HistoryLedger.tsx";
@@ -34,7 +34,7 @@ function WalletTotals({ lang, rate, originalTotals, estimatedValue, preparing }:
   </section>;
 }
 
-function WalletDetails({ id, lang, onClose, onOpenIncome }: { id: string; lang: Language; onClose: () => void; onOpenIncome: (id: string) => void }) {
+function WalletDetails({ id, lang, onClose, onOpenIncome, onOpenExpense }: { id: string; lang: Language; onClose: () => void; onOpenIncome: (id: string) => void; onOpenExpense: (id: string) => void }) {
   const t = copy[lang];
   const dialog = useModalDialog(onClose);
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -82,7 +82,22 @@ function WalletDetails({ id, lang, onClose, onOpenIncome }: { id: string; lang: 
               {entry.wallet?.includedInOpeningBalance && <p className="text-sm text-muted-foreground">{t.walletHistorical} · <Amount value="0" currency={entry.currency} className="money" /></p>}
             </li>)}
           </ul>}
-        {(wallet.income?.length ?? 0) > visibleCount && <Button variant="outline" className="justify-self-center rounded-full" onClick={() => setVisibleCount(count => count + 25)}>{t.loadMore}</Button>}
+      </section>
+      <section className="grid gap-2">
+        <h3 className="font-semibold">{t.walletExpenseHistory}</h3>
+        {!wallet.expenses?.length ? <p className="text-sm text-muted-foreground">{t.walletExpenseHistoryEmpty}</p> :
+          <ul className="divide-y divide-border rounded-xl border border-border">
+            {wallet.expenses.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <button type="button" onClick={() => onOpenExpense(entry.id)} className="text-start font-semibold hover:underline"><CategoryLabel category={entry.category} lang={lang} /></button>
+                <Amount value={`-${entry.payment.originalAmount}`} currency={entry.payment.currency} className="money font-semibold" />
+              </div>
+              <p className="text-xs text-muted-foreground"><HistoryDate value={entry.payment.paidOn} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
+              {entry.note && <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.note}</p>}
+              {(entry.voided || entry.payment.wallet?.includedInOpeningBalance) && <p className="text-sm text-muted-foreground">{entry.voided ? t.voidedExpense : t.walletHistorical} · <Amount value="0" currency={entry.payment.currency} className="money" /></p>}
+            </li>)}
+          </ul>}
+        {Math.max(wallet.income?.length ?? 0, wallet.expenses?.length ?? 0) > visibleCount && <Button variant="outline" className="justify-self-center rounded-full" onClick={() => setVisibleCount(count => count + 25)}>{t.loadMore}</Button>}
       </section></>}
     </div>
   </dialog>;
@@ -99,8 +114,8 @@ function loadPrepared(scope: string): WalletInput[] {
   } catch { return []; }
 }
 
-export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpenIncome }: {
-  lang: Language; isOwner: boolean; scope: string; details: string | null; onDetails: (id: string | null) => void; onOpenIncome: (id: string) => void;
+export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpenIncome, onOpenExpense }: {
+  lang: Language; isOwner: boolean; scope: string; details: string | null; onDetails: (id: string | null) => void; onOpenIncome: (id: string) => void; onOpenExpense: (id: string) => void;
 }) {
   const t = copy[lang];
   const storageKey = `masroufna-wallet-setup:${scope}`;
@@ -109,6 +124,11 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
   const [attempt, setAttempt] = useState(0);
   const [prepared, setPrepared] = useState(() => loadPrepared(storageKey));
   const [form, setForm] = useState<{ index?: number } | null>(null);
+  const [confirmActivation, setConfirmActivation] = useState(false);
+  const [activationError, setActivationError] = useState<unknown>(null);
+  const [activating, setActivating] = useState(false);
+  const activationSubmission = useRef<{ draft: string; id: string } | null>(null);
+  const activationPending = useRef(false);
   const { showSuccess } = useActionFeedback();
   const active = data?.trackingActive === true;
 
@@ -123,6 +143,29 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
   function storeDraft(next: WalletInput[]) {
     setPrepared(next);
     try { sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Keep the current setup in memory if storage is unavailable. */ }
+  }
+
+  async function activate() {
+    if (activationPending.current || !prepared.length) return;
+    activationPending.current = true;
+    setActivating(true);
+    setActivationError(null);
+    const draft = JSON.stringify(prepared);
+    if (activationSubmission.current?.draft !== draft) activationSubmission.current = { draft, id: crypto.randomUUID() };
+    try {
+      const next = await api.activateWallets(prepared, activationSubmission.current.id);
+      setData(next);
+      storeDraft([]);
+      setConfirmActivation(false);
+      showSuccess({ title: t.walletActivated, detail: t.wallets });
+    } catch (failure) {
+      setActivationError(failureCode(failure));
+      try {
+        const next = await api.wallets();
+        setData(next);
+        if (next.trackingActive) { storeDraft([]); setConfirmActivation(false); }
+      } catch { /* Keep the draft and submission key for a reviewed retry. */ }
+    } finally { activationPending.current = false; setActivating(false); }
   }
 
   async function save(input: WalletInput, submissionId: string) {
@@ -195,6 +238,7 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
         <p className="text-sm text-muted-foreground">{t.walletActivationPending}</p>
       </div>
       <WalletTotals lang={lang} rate={data.rate} {...walletTotals(prepared.map(wallet => ({ currency: wallet.currency, balance: wallet.openingBalance })), data.rate)} preparing />
+      {prepared.length > 0 && <Button className="rounded-full justify-self-start" onClick={() => { setActivationError(null); setConfirmActivation(true); }}>{t.walletActivate}</Button>}
       {prepared.length === 0 ? <p className="history-card p-8 text-center text-muted-foreground">{t.walletSetupEmpty}</p> :
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{prepared.map((wallet, index) => card(wallet, wallet.openingBalance,
           <div className="flex flex-wrap gap-2">
@@ -206,6 +250,11 @@ export function WalletsScreen({ lang, isOwner, scope, details, onDetails, onOpen
       <p>{t.walletInactive}</p>
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
-    {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} />}
+    {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} onOpenExpense={onOpenExpense} />}
+    {confirmActivation && <ActionFeedbackDialog lang={lang} warning title={t.walletActivate} description={t.walletActivateConfirm} pending={activating}
+      onDismiss={() => setConfirmActivation(false)} actions={<><Button variant="outline" disabled={activating} onClick={() => setConfirmActivation(false)}>{t.cancel}</Button>
+        <Button disabled={activating} onClick={() => void activate()}>{activating ? t.saving : t.walletActivate}</Button></>}>
+      {activationError != null && <p role="alert" className="text-sm text-destructive">{errorMessage(activationError, lang)}</p>}
+    </ActionFeedbackDialog>}
   </section>;
 }

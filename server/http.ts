@@ -1,5 +1,5 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
-import { createWallet, listWallets, readWallet } from "./workspace-wallets.ts";
+import { activateWallets, createWallet, listWallets, readWallet } from "./workspace-wallets.ts";
 import { walletsPath } from "../shared/wallets.ts";
 import { dateToday } from "../shared/calendar.ts";
 import { incomePath } from "../shared/income.ts";
@@ -167,6 +167,10 @@ export function isWalletsPath(path: string) {
 export async function walletsResponse(request: Request, db: D1Database, identity: string | null) {
   const url = new URL(request.url);
   try {
+    if (url.pathname === `${walletsPath}/activate` && request.method === "POST") {
+      if (!sameOrigin(request, url)) return problem("forbidden", 403);
+      return json(await activateWallets(db, identity, await jsonBody(request), request.headers.get("Idempotency-Key")));
+    }
     if (url.pathname === walletsPath) {
       if (request.method === "GET") return json(await listWallets(db, identity));
       if (request.method === "POST") {
@@ -270,11 +274,11 @@ export async function expenseResponse(request: Request, domain: ReturnType<typeo
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
       const input = await jsonBody(request);
       if (request.method === "PATCH") return json(await domain.correct(expenseId, input));
-      await domain.delete(expenseId, input);
-      return json({ deleted: true });
+      return json(await domain.delete(expenseId, input));
     }
     return problem("not-found", 404);
   } catch (error) {
+    if (error instanceof NegativeWalletBalance) return json({ error: error.code, balances: error.balances }, error.status);
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

@@ -140,6 +140,11 @@ export const api = {
     if (!isWallet(wallet) || !sameWalletInput(wallet, input)) throw new ApiError("unavailable");
     return wallet;
   },
+  activateWallets: async (input: WalletInput[], submissionId: string) => {
+    const overview = await request<WalletOverview>(`${walletsPath}/activate`, input, "POST", undefined, submissionId);
+    if (!overview?.trackingActive || !Array.isArray(overview.wallets) || !overview.wallets.every(isWallet)) throw new ApiError("unavailable");
+    return overview;
+  },
   workspaceExchangeRate: async (signal: AbortSignal) => {
     const setting = await request<WorkspaceExchangeRate>(workspaceExchangeRatePath, undefined, undefined, signal);
     if (typeof setting?.rate !== "string" || parseExchangeRate(setting.rate) !== setting.rate) throw new ApiError("unavailable");
@@ -199,8 +204,8 @@ export const api = {
   record: (expense: ExpenseInput, submissionId: string = crypto.randomUUID()) => request<Expense>("/api/expenses", expense, "POST", undefined, submissionId),
   lookup: (id: string, signal?: AbortSignal) => request<ExpenseDetails>(`/api/expenses/${encodeURIComponent(id)}`, undefined, undefined, signal),
   lookupExpenseSubmission: (id: string, signal?: AbortSignal) => request<Expense>(`/api/expenses/submissions/${encodeURIComponent(id)}`, undefined, undefined, signal),
-  correct: (id: string, correction: CorrectionInput) => request<Expense>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
-  deleteExpense: (id: string, revision: number) => deleteTransaction(`/api/expenses/${encodeURIComponent(id)}`, revision),
+  correct: (id: string, correction: CorrectionInput) => request<import("../shared/expenses.ts").ExpenseMutation>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
+  deleteExpense: (id: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) => deleteTransaction(`/api/expenses/${encodeURIComponent(id)}`, revision, confirmedBalances),
   reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {
     const params = historyParams(after, filters);

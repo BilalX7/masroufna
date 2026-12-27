@@ -1,13 +1,15 @@
-import { canManageExpenses, expenseNoteMaxLength, isMonth, type Category, type Correction, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member, type MonthReview } from "../shared/expenses.ts";
+import { canManageExpenses, expenseNoteMaxLength, isMonth, type Category, type Correction, type Currency, type Expense, type ExpenseDetails, type ExpenseHistoryFilters, type ExpenseHistoryPage, type ExpenseMutation, type Member, type MonthReview } from "../shared/expenses.ts";
 import { compareAmounts, parseAmount, parseExchangeRate, sumPayments } from "../shared/money.ts";
 import { RequestError as ExpenseError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
-import { isCalendarDate } from "../shared/calendar.ts";
+import { dateToday, isCalendarDate } from "../shared/calendar.ts";
 import { asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 import { workspaceTransactions } from "./workspace-transactions.ts";
 import { activeCategory, requireActiveCategory, retainedOrActiveCategory } from "./workspace-categories.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
+import { reviewMovementWallets } from "./wallet-balances.ts";
+import type { WalletLink } from "../shared/wallets.ts";
 
 const activeExpenseCategory = activeCategory("expense");
 
@@ -21,6 +23,7 @@ function validateExpense(input: unknown, current?: Expense) {
   if (typeof category !== "string" || !category) throw new ExpenseError("category");
   if (currency !== "USD" && currency !== "LBP") throw new ExpenseError("currency");
   if (!isCalendarDate(paidOn)) throw new ExpenseError("payment-date");
+  if (paidOn > dateToday() && (!current || current.payment.paidOn !== paidOn || current.payment.currency !== currency || data.walletId !== undefined)) throw new ExpenseError("payment-date");
   if (typeof payerId !== "string" || !payerId) throw new ExpenseError("payer");
   const amount = parseAmount(data.amount);
   if (amount === null) throw new ExpenseError("amount");
@@ -40,10 +43,10 @@ function validateExpense(input: unknown, current?: Expense) {
     throw new ExpenseError("note");
   }
   const note = noteText?.trim() || null;
-  return { category, currency, paidOn, payerId, amount, rate, billingFrom: from as string | null, billingThrough: through as string | null, note };
+  return { category, currency: currency as Currency, paidOn, payerId, amount, rate, billingFrom: from as string | null, billingThrough: through as string | null, note };
 }
 
-function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof validateExpense>): Correction["previousValues"] {
+function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof validateExpense>, wallet?: WalletLink): Correction["previousValues"] {
   const { payment, billingMonths } = current;
   const previous: Correction["previousValues"] = {};
   if (current.category !== next.category) previous.category = current.category;
@@ -54,6 +57,7 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
     previous.original = { amount: payment.originalAmount, currency: payment.currency };
   }
   if (payment.rate !== next.rate) previous.rate = payment.rate;
+  if (payment.wallet?.id !== wallet?.id || payment.wallet?.includedInOpeningBalance !== wallet?.includedInOpeningBalance) previous.wallet = payment.wallet ?? null;
   if ((billingMonths?.from ?? null) !== next.billingFrom || (billingMonths?.through ?? null) !== next.billingThrough) {
     previous.billingMonths = billingMonths;
   }
@@ -61,6 +65,14 @@ function previousValuesOfCorrection(current: Expense, next: ReturnType<typeof va
 }
 
 const payerStillActive = `EXISTS (${activeWorkspaceMember})`;
+
+const paymentImpact = (expense: Expense) => expense.voided ? undefined : {
+  wallet: expense.payment.wallet, currency: expense.payment.currency, effectiveDate: expense.payment.paidOn,
+  signedAmount: `-${expense.payment.originalAmount}`,
+};
+const nextImpact = (expense: ReturnType<typeof validateExpense>) => ({
+  currency: expense.currency, effectiveDate: expense.paidOn, signedAmount: `-${expense.amount}`,
+});
 
 
 export function householdExpenses(db: D1Database, verifiedIdentity: string | null) {
@@ -102,15 +114,16 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const expense = validateExpense(input);
       await requireActiveCategory(db, actor.workspaceId, expense.category, "expense");
       await requirePayer(actor.workspaceId, expense.payerId);
+      const wallet = await reviewMovementWallets(db, actor.workspaceId, input, undefined, nextImpact(expense));
       // Check active access in the same batch as the write, including any new Payer.
       const [created] = await db.batch([
         db.prepare(`INSERT INTO expenses (id, household_id, category, recorder_id, billing_from, billing_through, note, created_at)
-          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${payerStillActive} AND ${activeExpenseCategory}`)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${payerStillActive} AND ${activeExpenseCategory} AND ${wallet.guard}`)
           .bind(expenseId, actor.workspaceId, expense.category, actor.id, expense.billingFrom, expense.billingThrough,
-            expense.note, new Date().toISOString(), actor.workspaceId, actor.id, actor.workspaceId, expense.payerId, actor.workspaceId, expense.category),
-        db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate)
-          SELECT ?, id, ?, ?, ?, ?, ? FROM expenses WHERE id = ?`)
-          .bind(crypto.randomUUID(), expense.payerId, expense.paidOn, expense.amount, expense.currency, expense.rate, expenseId),
+            expense.note, new Date().toISOString(), actor.workspaceId, actor.id, actor.workspaceId, expense.payerId, actor.workspaceId, expense.category, ...wallet.values),
+        db.prepare(`INSERT INTO payments (id, expense_id, payer_id, paid_on, original_amount, currency, rate, wallet_id, included_in_opening_balance)
+          SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM expenses WHERE id = ?`)
+          .bind(crypto.randomUUID(), expense.payerId, expense.paidOn, expense.amount, expense.currency, expense.rate, wallet.link?.id ?? null, Number(wallet.link?.includedInOpeningBalance ?? false), expenseId),
         // Retain only the opaque submission key after deletion, so an old delivery cannot recreate the Expense.
         ...(submissionId ? [db.prepare("INSERT INTO expense_submission_keys (id) SELECT id FROM expenses WHERE id = ?").bind(expenseId)] : []),
       ]).catch(async error => {
@@ -139,7 +152,7 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
         id: correctionId, correctedAt, correctedBy, previousValues: JSON.parse(previousValues) as Correction["previousValues"],
       })) };
     },
-    async correct(id: string, input: unknown): Promise<Expense> {
+    async correct(id: string, input: unknown): Promise<ExpenseMutation> {
       const actor = await requireWriter();
       const current = await getExpense(actor.workspaceId, id);
       const next = validateExpense(input, current);
@@ -149,44 +162,54 @@ export function householdExpenses(db: D1Database, verifiedIdentity: string | nul
       const revision = requireReviewedRevision(input, current.revision);
       const payerChanged = current.payment.payer.id !== next.payerId;
       if (payerChanged) await requirePayer(actor.workspaceId, next.payerId);
-      const previousValues = previousValuesOfCorrection(current, next);
-      if (Object.keys(previousValues).length === 0) return current;
+      const wallet = await reviewMovementWallets(db, actor.workspaceId, input, paymentImpact(current), nextImpact(next));
+      const previousValues = previousValuesOfCorrection(current, next, wallet.link);
+      const target = `id = ? AND household_id = ? AND revision = ?
+        AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)
+        AND ${writerStillActive} AND (? = 0 OR ${payerStillActive}) AND ${retainedOrActiveCategory("expense")} AND ${wallet.guard}`;
+      const values = [id, actor.workspaceId, revision, actor.workspaceId, actor.id, Number(payerChanged), actor.workspaceId, next.payerId, next.category, actor.workspaceId, next.category, ...wallet.values];
+      if (Object.keys(previousValues).length === 0) {
+        if (await db.prepare(`SELECT 1 FROM expenses WHERE ${target}`).bind(...values).first()) return current;
+        return explainRejectedWrite(actor);
+      }
 
       // Only the batch that appends a Correction for this revision can update its Expense and Payment.
       const correctionId = crypto.randomUUID();
-      const [history, , , updated] = await db.batch<ExpenseRow>([
+      const [history, , , ...results] = await db.batch<ExpenseRow>([
         db.prepare(`INSERT INTO expense_corrections (id, expense_id, revision, corrected_by, corrected_at, previous_values)
           SELECT ?, id, revision + 1, ?, ?, ? FROM expenses
-          WHERE id = ? AND household_id = ? AND revision = ?
-            AND NOT EXISTS (SELECT 1 FROM expense_voids WHERE expense_id = expenses.id)
-            AND ${writerStillActive} AND (? = 0 OR ${payerStillActive}) AND ${retainedOrActiveCategory("expense")}`)
-          .bind(correctionId, actor.id, new Date().toISOString(), JSON.stringify(previousValues), id, actor.workspaceId, revision,
-            actor.workspaceId, actor.id, Number(payerChanged), actor.workspaceId, next.payerId, next.category, actor.workspaceId, next.category),
+          WHERE ${target}`)
+          .bind(correctionId, actor.id, new Date().toISOString(), JSON.stringify(previousValues), ...values),
         db.prepare(`UPDATE expenses SET category = ?, billing_from = ?, billing_through = ?, note = ?, revision = revision + 1
           WHERE id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
           .bind(next.category, next.billingFrom, next.billingThrough, next.note, correctionId),
-        db.prepare(`UPDATE payments SET payer_id = ?, paid_on = ?, original_amount = ?, currency = ?, rate = ?
+        db.prepare(`UPDATE payments SET payer_id = ?, paid_on = ?, original_amount = ?, currency = ?, rate = ?, wallet_id = ?, included_in_opening_balance = ?
           WHERE expense_id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`)
-          .bind(next.payerId, next.paidOn, next.amount, next.currency, next.rate, correctionId),
+          .bind(next.payerId, next.paidOn, next.amount, next.currency, next.rate, wallet.link?.id ?? null, Number(wallet.link?.includedInOpeningBalance ?? false), correctionId),
+        ...(wallet.restore ? [wallet.restore] : []),
         db.prepare(`${expenseDetails} WHERE e.id = (SELECT expense_id FROM expense_corrections WHERE id = ?)`).bind(correctionId),
       ]);
       if (history.meta.changes === 0) return explainRejectedWrite(actor, payerChanged ? next.payerId : undefined, categoryChanged ? next.category : undefined);
-      return asExpense(updated.results[0]);
+      return { ...asExpense(results.at(-1)!.results[0]), ...(wallet.restoredWallets.length && { restoredWallets: wallet.restoredWallets }) };
     },
-    async delete(id: string, input: unknown): Promise<void> {
+    async delete(id: string, input: unknown): Promise<{ deleted: true; restoredWallets?: string[] }> {
       const actor = await requireWriter();
       const current = await getExpense(actor.workspaceId, id);
       const revision = requireReviewedRevision(input, current.revision);
+      const wallet = await reviewMovementWallets(db, actor.workspaceId, input, paymentImpact(current));
       const target = `id = ? AND household_id = ? AND revision = ? AND ${writerStillActive}`;
       const values = [id, actor.workspaceId, revision, actor.workspaceId, actor.id];
-      const linked = `expense_id = (SELECT id FROM expenses WHERE ${target})`;
+      const linked = `expense_id = (SELECT id FROM expenses WHERE ${target} AND ${wallet.guard})`;
+      const removedPayment = `${target} AND NOT EXISTS (SELECT 1 FROM payments WHERE expense_id = expenses.id)`;
       const [, , , deleted] = await db.batch([
-        db.prepare(`DELETE FROM expense_corrections WHERE ${linked}`).bind(...values),
-        db.prepare(`DELETE FROM expense_voids WHERE ${linked}`).bind(...values),
-        db.prepare(`DELETE FROM payments WHERE ${linked}`).bind(...values),
-        db.prepare(`DELETE FROM expenses WHERE ${target}`).bind(...values),
+        db.prepare(`DELETE FROM expense_corrections WHERE ${linked}`).bind(...values, ...wallet.values),
+        db.prepare(`DELETE FROM payments WHERE ${linked}`).bind(...values, ...wallet.values),
+        db.prepare(`DELETE FROM expense_voids WHERE expense_id = (SELECT id FROM expenses WHERE ${removedPayment})`).bind(...values),
+        db.prepare(`DELETE FROM expenses WHERE ${removedPayment}`).bind(...values),
+        ...(wallet.restore ? [wallet.restore] : []),
       ]);
       if (deleted.meta.changes === 0) await explainRejectedWrite(actor);
+      return { deleted: true, ...(wallet.restoredWallets.length && { restoredWallets: wallet.restoredWallets }) };
     },
     async history(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {
       return workspaceTransactions(db, verifiedIdentity).expenseHistory(after, filters);
