@@ -149,8 +149,8 @@ export const api = {
       || typeof overview.estimatedValue !== "string") throw new ApiError("unavailable");
     return overview;
   },
-  wallet: async (id: string, signal?: AbortSignal) => {
-    const wallet = await request<Wallet>(`${walletsPath}/${encodeURIComponent(id)}`, undefined, undefined, signal);
+  wallet: async (id: string, signal?: AbortSignal, view?: "opening") => {
+    const wallet = await request<Wallet>(`${walletsPath}/${encodeURIComponent(id)}${view ? "?view=opening" : ""}`, undefined, undefined, signal);
     if (!isWallet(wallet) || wallet.id !== id) throw new ApiError("unavailable");
     return wallet;
   },

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Member } from "../shared/expenses.ts";
-import type { TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
+import type { TransactionHistoryPage, TransactionType, TransactionWalletOption } from "../shared/transactions.ts";
 import { failureCode } from "./api.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { uncategorizedIncomeCategory } from "../shared/income.ts";
 
-export type HistoryOptions = { months: string[]; recorders: Member[] };
+export type HistoryOptions = { months: string[]; recorders: Member[]; wallets?: TransactionWalletOption[] };
 export type HistoryView = TransactionType | "all";
 export type HistoryTotals = { matchCount: number } & TransactionHistoryPage["summary"]["received"];
 export type HistorySummary = HistoryTotals | TransactionHistoryPage["summary"];
@@ -80,6 +80,7 @@ export function useHistory<Row extends { id: string }, Filters extends Record<st
         if (!isCurrent()) return;
         setOptions(previous => ({
           months: result.months,
+          wallets: result.wallets,
           recorders: result.recorders.some(recorder => recorder.id === request.filters.recorder)
             ? result.recorders
             : [...result.recorders, ...previous.recorders.filter(recorder => recorder.id === request.filters.recorder)],

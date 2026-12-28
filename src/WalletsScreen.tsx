@@ -3,20 +3,22 @@ import { useEffect, useRef, useState } from "react";
 import type { Language } from "../shared/expenses.ts";
 import { validateWalletInput, walletNameKey, walletTotals, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview } from "../shared/wallets.ts";
 import { api, ApiError, failureCode } from "./api.ts";
-import { copy, errorMessage, parentName } from "./copy.ts";
-import { CategoryLabel } from "./components/CategoryMark.tsx";
+import { copy, errorMessage } from "./copy.ts";
 import { Amount, ExchangeRate } from "./components/Amount.tsx";
 import { ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Button } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
-import { HistoryDate } from "./HistoryLedger.tsx";
+import { HistoryDate, HistoryResults, HistoryRows } from "./HistoryLedger.tsx";
 import { WalletForm } from "./WalletForm.tsx";
 import { HistoryPanel } from "./CorrectionHistory.tsx";
 import { TransferForm } from "./TransferForm.tsx";
 import type { Transfer, WalletMovementKind } from "../shared/transfers.ts";
+import type { TransactionKind } from "../shared/transactions.ts";
 import type { Adjustment } from "../shared/adjustments.ts";
 import { AdjustmentForm } from "./AdjustmentForm.tsx";
 import { WalletLifecycleActions } from "./WalletLifecycleActions.tsx";
+import { TransactionRowActions } from "./TransactionRowActions.tsx";
+import { useTransactionHistory } from "./useTransactionHistory.ts";
 
 const icons = { cash: Banknote, bank: Landmark, electronic: Smartphone, other: WalletIcon };
 
@@ -40,36 +42,38 @@ function WalletTotals({ lang, rate, originalTotals, estimatedValue, preparing }:
   </section>;
 }
 
-function WalletDetails({ id, lang, onClose, onOpenIncome, onOpenExpense, onOpenTransfer, onOpenAdjustment }: {
-  id: string; lang: Language; onClose: () => void;
-  onOpenIncome: (id: string) => void; onOpenExpense: (id: string) => void; onOpenTransfer: (id: string, kind: WalletMovementKind) => void;
-  onOpenAdjustment: (id: string) => void;
+function WalletDetails({ id, lang, canManage, onClose, onOpen, onEdit, onChanged }: {
+  id: string; lang: Language; canManage: boolean; onClose: () => void; onChanged: () => void;
+  onOpen: (type: TransactionKind, id: string) => void; onEdit: (type: TransactionKind, id: string) => void;
 }) {
   const t = copy[lang];
   const dialog = useModalDialog(onClose);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const [visibleCount, setVisibleCount] = useState(25);
+  const history = useTransactionHistory(attempt, id);
   useEffect(() => {
     const controller = new AbortController();
-    api.wallet(id, controller.signal).then(next => {
-      if (!controller.signal.aborted) setWallet(next);
+    api.wallet(id, controller.signal, "opening").then(next => {
+      if (!controller.signal.aborted) { setWallet(next); setError(null); }
     }, cause => { if (!controller.signal.aborted) setError(failureCode(cause)); });
     return () => controller.abort();
   }, [id, attempt]);
-  const movements = wallet?.transfers ?? [];
-  const groups = [
-    { kind: "transfer", title: t.transferHistory, entries: movements.filter(entry => !entry.exchange) },
-    { kind: "exchange", title: t.exchangeHistory, entries: movements.filter(entry => entry.exchange) },
-  ] as const;
+  function refresh() {
+    setError(null);
+    setAttempt(previous => previous + 1);
+  }
+  function afterChange() {
+    refresh();
+    onChanged();
+  }
   return <dialog {...dialog} className="expense-dialog" aria-labelledby="wallet-details-title">
     <div className="expense-dialog-body grid gap-4">
       <div className="flex items-center justify-between gap-3">
         <h2 id="wallet-details-title" className="text-xl font-semibold">{t.walletDetails}</h2>
         <Button variant="ghost" className="expense-dialog-close" aria-label={t.close} onClick={onClose}><X size={18} aria-hidden /></Button>
       </div>
-      {error != null ? <div className="grid gap-3"><p role="alert">{errorMessage(error, lang)}</p><Button variant="outline" onClick={() => { setError(null); setAttempt(previous => previous + 1); }}>{t.retry}</Button></div> :
+      {error != null ? <div className="grid gap-3"><p role="alert">{errorMessage(error, lang)}</p><Button variant="outline" onClick={refresh}>{t.retry}</Button></div> :
         !wallet ? <p role="status">{t.loading}</p> : <>
       <div className="money-entry grid gap-2">
         <h3 dir="auto" className="text-lg font-semibold [overflow-wrap:anywhere]">{wallet.name}</h3>
@@ -78,6 +82,7 @@ function WalletDetails({ id, lang, onClose, onOpenIncome, onOpenExpense, onOpenT
         <Amount value={wallet.balance} currency={wallet.currency} className={`money text-2xl font-bold whitespace-normal [overflow-wrap:anywhere] ${wallet.balance.startsWith("-") ? "text-destructive" : ""}`} />
         {wallet.balance.startsWith("-") && <p className="text-sm text-destructive">{t.walletNegative}</p>}
         {wallet.isDefault && <span className="w-fit rounded-full bg-sage-soft px-3 py-1 text-sm font-semibold text-primary">{t.defaultWallet}</span>}
+        {wallet.archived && <span className="w-fit rounded-full bg-muted px-3 py-1 text-sm font-semibold">{t.walletArchivedStatus}</span>}
       </div>
       <dl className="grid divide-y divide-border">
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money font-semibold" /></dd></div>
@@ -93,69 +98,14 @@ function WalletDetails({ id, lang, onClose, onOpenIncome, onOpenExpense, onOpenT
           </span> }],
           ...(reason && { note: reason }),
         }))} />}
-      <section className="grid gap-2">
-        <h3 className="font-semibold">{t.walletHistory}</h3>
-        {!wallet.income?.length ? <p className="text-sm text-muted-foreground">{t.walletHistoryEmpty}</p> :
-          <ul className="divide-y divide-border rounded-xl border border-border">
-            {wallet.income.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <button type="button" onClick={() => onOpenIncome(entry.id)} className="text-start font-semibold hover:underline"><CategoryLabel category={entry.category} lang={lang} /></button>
-                <Amount value={entry.originalAmount} currency={entry.currency} signDisplay="always" className="money font-semibold" />
-              </div>
-              <p className="text-xs text-muted-foreground"><HistoryDate value={entry.receivedOn} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
-              {entry.note && <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.note}</p>}
-              {entry.wallet?.includedInOpeningBalance && <p className="text-sm text-muted-foreground">{t.walletHistorical} · <Amount value="0" currency={entry.currency} className="money" /></p>}
-            </li>)}
-          </ul>}
+      <section className="grid gap-2" aria-labelledby="wallet-history-title">
+        <h3 id="wallet-history-title" className="font-semibold">{t.walletHistory}</h3>
+        <HistoryResults history={history} lang={lang} type="all" walletHistory renderRows={rows =>
+          <HistoryRows rows={rows} lang={lang} type="all" wallet={wallet} onOpen={row => onOpen(row.type, row.source.id)}
+            renderActions={canManage ? row =>
+              <TransactionRowActions record={row} lang={lang} onEdit={() => onEdit(row.type, row.source.id)} onChanged={afterChange} /> : undefined} />}
+        />
       </section>
-      <section className="grid gap-2">
-        <h3 className="font-semibold">{t.walletExpenseHistory}</h3>
-        {!wallet.expenses?.length ? <p className="text-sm text-muted-foreground">{t.walletExpenseHistoryEmpty}</p> :
-          <ul className="divide-y divide-border rounded-xl border border-border">
-            {wallet.expenses.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <button type="button" onClick={() => onOpenExpense(entry.id)} className="text-start font-semibold hover:underline"><CategoryLabel category={entry.category} lang={lang} /></button>
-                <Amount value={`-${entry.payment.originalAmount}`} currency={entry.payment.currency} className="money font-semibold" />
-              </div>
-              <p className="text-xs text-muted-foreground"><HistoryDate value={entry.payment.paidOn} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
-              {entry.note && <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.note}</p>}
-              {(entry.voided || entry.payment.wallet?.includedInOpeningBalance) && <p className="text-sm text-muted-foreground">{entry.voided ? t.voidedExpense : t.walletHistorical} · <Amount value="0" currency={entry.payment.currency} className="money" /></p>}
-            </li>)}
-          </ul>}
-      </section>
-      {groups.map(({ kind, title, entries }) => entries.length > 0 && <section className="grid gap-2" key={kind}>
-        <h3 className="font-semibold">{title}</h3>
-        <ul className="divide-y divide-border rounded-xl border border-border">
-          {entries.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <button type="button" onClick={() => onOpenTransfer(entry.id, kind)} className="text-start font-semibold hover:underline [overflow-wrap:anywhere]">
-                <span className="sr-only">{t.transferFrom} </span><bdi>{entry.from.name}</bdi>{" "}
-                <span aria-hidden className="inline-block rtl:rotate-180">→</span>{" "}
-                <span className="sr-only">{t.transferTo} </span><bdi>{entry.to.name}</bdi>
-              </button>
-              <Amount value={entry.from.id === wallet.id ? `-${entry.originalAmount}` : entry.exchange?.receivedAmount ?? entry.originalAmount}
-                currency={wallet.currency} signDisplay="always" className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" />
-            </div>
-            <p className="text-xs text-muted-foreground"><HistoryDate value={entry.effectiveDate} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
-            {entry.note && <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.note}</p>}
-          </li>)}
-        </ul>
-      </section>)}
-      {!!wallet.adjustments?.length && <section className="grid gap-2">
-        <h3 className="font-semibold">{t.adjustmentHistory}</h3>
-        <ul className="divide-y divide-border rounded-xl border border-border">
-          {wallet.adjustments.slice(0, visibleCount).map(entry => <li key={entry.id} className="grid gap-1 p-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <button type="button" className="text-start font-semibold hover:underline" onClick={() => onOpenAdjustment(entry.id)}>{t.adjustmentDetails}</button>
-              <Amount value={entry.originalAmount} currency={entry.currency} signDisplay="always" className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" />
-            </div>
-            <p className="text-xs text-muted-foreground"><HistoryDate value={entry.effectiveDate} lang={lang} /> · {parentName(entry.recorder, lang)}</p>
-            <p dir="auto" className="text-sm [overflow-wrap:anywhere]">{entry.reason}</p>
-          </li>)}
-        </ul>
-      </section>}
-      {Math.max(wallet.income?.length ?? 0, wallet.expenses?.length ?? 0, wallet.adjustments?.length ?? 0, ...groups.map(group => group.entries.length)) > visibleCount &&
-        <Button variant="outline" className="justify-self-center rounded-full" onClick={() => setVisibleCount(count => count + 25)}>{t.loadMore}</Button>}
       </>}
     </div>
   </dialog>;
@@ -172,13 +122,12 @@ function loadPrepared(scope: string): WalletInput[] {
   } catch { return []; }
 }
 
-export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDetails, onChanged, onOpenIncome, onOpenExpense,
-  onOpenTransfer, onSavedTransfer, onOpenAdjustment, onSavedAdjustment }: {
+export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDetails, onChanged, onOpen, onEdit,
+  onSavedTransfer, onSavedAdjustment }: {
   lang: Language; isOwner: boolean; canManage: boolean; scope: string; details: string | null; onDetails: (id: string | null) => void;
   onChanged: () => void;
-  onOpenIncome: (id: string) => void; onOpenExpense: (id: string) => void;
-  onOpenTransfer: (id: string, kind: WalletMovementKind) => void; onSavedTransfer: (entry: Transfer) => void;
-  onOpenAdjustment: (id: string) => void; onSavedAdjustment: (entry: Adjustment) => void;
+  onOpen: (type: TransactionKind, id: string) => void; onEdit: (type: TransactionKind, id: string) => void;
+  onSavedTransfer: (entry: Transfer) => void; onSavedAdjustment: (entry: Adjustment) => void;
 }) {
   const t = copy[lang];
   const storageKey = `masroufna-wallet-setup:${scope}`;
@@ -346,8 +295,8 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDeta
       <p>{t.walletInactive}</p>
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} editing={form.wallet} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
-    {details && <WalletDetails id={details} lang={lang} onClose={() => onDetails(null)} onOpenIncome={onOpenIncome} onOpenExpense={onOpenExpense}
-      onOpenTransfer={onOpenTransfer} onOpenAdjustment={onOpenAdjustment} />}
+    {details && <WalletDetails key={details} id={details} lang={lang} canManage={canManage} onClose={() => onDetails(null)}
+      onOpen={onOpen} onEdit={onEdit} onChanged={refreshWallets} />}
     {reconciling && canManage && <AdjustmentForm lang={lang} source={{ wallet: reconciling }}
       onClose={() => { setReconciling(null); setAttempt(previous => previous + 1); }} onSaved={onSavedAdjustment} />}
     {movementKind && canManage && <TransferForm lang={lang} kind={movementKind}

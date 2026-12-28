@@ -158,6 +158,7 @@ export async function transactionsResponse(request: Request, url: URL, db: D1Dat
     return json(await workspaceTransactions(db, identity).history(params.get("after"), {
       ...historyFilters(params),
       type: params.get("type") ?? undefined,
+      wallet: params.get("wallet") ?? undefined,
     }));
   } catch (error) {
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
@@ -227,7 +228,7 @@ export async function walletsResponse(request: Request, db: D1Database, identity
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         return json(await editWallet(db, identity, id, await jsonBody(request), request.headers.get("Idempotency-Key")));
       }
-      if (request.method === "GET") return json(await readWallet(db, identity, id));
+      if (request.method === "GET") return json(await readWallet(db, identity, id, url.searchParams.get("view") !== "opening"));
     }
     return problem("request", 405);
   } catch (error) {

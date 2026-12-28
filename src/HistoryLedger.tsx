@@ -2,6 +2,7 @@ import { AlertCircle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, HandCoins, Wa
 import type { ReactNode } from "react";
 import type { Language } from "../shared/expenses.ts";
 import type { AdjustmentTransaction, ExpenseTransaction, IncomeTransaction, Transaction, TransactionHistoryPage, TransactionKind, TransferTransaction } from "../shared/transactions.ts";
+import type { Wallet as WalletData } from "../shared/wallets.ts";
 import { Amount, EffectiveExchangeRate } from "./components/Amount.tsx";
 import { CategoryChip, CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { Button } from "./components/ui.tsx";
@@ -26,8 +27,18 @@ function historyPresentation(lang: Language, type: HistoryView) {
   };
 }
 
-function HistoryAmounts({ row, lang }: { row: HistoryRow; lang: Language }) {
+type WalletContext = Pick<WalletData, "id" | "currency">;
+
+function walletHistoryAmount(row: HistoryRow, id: string) {
+  if (row.type === "expense") return `-${row.originalAmount}`;
+  if (row.category !== null || row.type === "adjustment") return row.originalAmount;
+  return row.source.from.id === id ? `-${row.originalAmount}` : row.source.exchange?.receivedAmount ?? row.originalAmount;
+}
+
+function HistoryAmounts({ row, lang, wallet }: { row: HistoryRow; lang: Language; wallet?: WalletContext }) {
   const t = copy[lang];
+  if (wallet) return <Amount value={walletHistoryAmount(row, wallet.id)} currency={wallet.currency} signDisplay="always"
+    className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />;
   if (row.category === null) {
     const exchange = row.type === "adjustment" ? undefined : row.source.exchange;
     return <span className="grid gap-0.5">
@@ -75,17 +86,26 @@ function TransactionBadge({ type, lang }: { type: TransactionKind; lang: Languag
   </span>;
 }
 
-function TransactionWalletLabel({ row, lang, className }: { row: HistoryRow; lang: Language; className?: string }) {
+function TransactionWalletLabel({ row, lang, className, walletContext, archivedWallets }: {
+  row: HistoryRow; lang: Language; className?: string; walletContext?: WalletContext; archivedWallets?: ReadonlySet<string>;
+}) {
   const t = copy[lang];
-  if (row.type === "adjustment") return <bdi className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>{row.source.wallet.name}</bdi>;
-  if (row.category === null) return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
-    <span className="sr-only">{t.transferFrom} </span><bdi>{row.source.from.name}</bdi> <span aria-hidden className="inline-block rtl:rotate-180">→</span>{" "}
-    <span className="sr-only">{t.transferTo} </span><bdi>{row.source.to.name}</bdi>
+  const styles = `text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`;
+  const name = (wallet: { id: string; name: string }) =>
+    <><bdi>{wallet.name}</bdi>{archivedWallets?.has(wallet.id) && <> · {t.walletArchivedStatus}</>}</>;
+  if (row.type === "adjustment") return !walletContext && <span className={styles}>{name(row.source.wallet)}</span>;
+  if (row.category === null) return <span className={styles}>
+    <span className="sr-only">{t.transferFrom} </span>{name(row.source.from)} <span aria-hidden className="inline-block rtl:rotate-180">→</span>{" "}
+    <span className="sr-only">{t.transferTo} </span>{name(row.source.to)}
   </span>;
   const wallet = row.type === "income" ? row.source.wallet : row.source.payment.wallet;
-  return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
-    <bdi>{wallet?.name ?? (row.type === "income" ? t.walletUnlinked : t.walletUnlinkedExpense)}</bdi>{wallet?.includedInOpeningBalance && <> · {t.walletHistorical}</>}
-    {wallet && row.type === "expense" && <span className="block">{t.walletEffect} <Amount value={row.voided || wallet.includedInOpeningBalance ? "0" : `-${row.originalAmount}`} currency={row.currency} className="money" /></span>}
+  const excluded = row.voided || wallet?.includedInOpeningBalance;
+  if (walletContext && !excluded) return null;
+  return <span className={styles}>
+    {!walletContext && (wallet ? name(wallet) : row.type === "income" ? t.walletUnlinked : t.walletUnlinkedExpense)}
+    {wallet?.includedInOpeningBalance && <>{!walletContext && " · "}{t.walletHistorical}</>}
+    {wallet && (excluded || !walletContext && row.type === "expense") &&
+      <span className="block">{t.walletEffect} <Amount value={excluded ? "0" : `-${row.originalAmount}`} currency={row.currency} className="money" /></span>}
   </span>;
 }
 
@@ -143,8 +163,9 @@ function HistorySummary({ summary, lang, type, onClear }: {
   </div>;
 }
 
-export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, renderActions }: {
+export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, wallet, archivedWallets, onOpen, renderActions }: {
   rows: Row[]; lang: Language; type: HistoryView; onOpen: (row: Row) => void; renderActions?: (row: Row) => ReactNode;
+  wallet?: WalletContext; archivedWallets?: ReadonlySet<string>;
 }) {
   const t = copy[lang];
   const resolve = useCategoryResolver();
@@ -158,7 +179,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
   const amountColor = (row: Row) => combined && !row.voided && row.category !== null ? row.type === "income" ? "text-primary" : "text-destructive" : "";
 
   return <div className="history-card min-w-0">
-    <div className="hidden overflow-x-auto md:block">
+    {!wallet && <div className="hidden overflow-x-auto md:block">
       <table aria-label={labels.title} className="history-table w-full text-sm">
         <thead className="bg-muted text-xs text-muted-foreground">
           <tr>{columns.map(column => <th key={column} scope="col" className="py-3.5 font-medium">{column}</th>)}</tr>
@@ -174,7 +195,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
                 {note || category === null ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
                   aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{label}</bdi></button> : "—"}
                 {voided && !combined && <span className="sr-only">{t.voidedStatus}</span>}
-                <TransactionWalletLabel row={row} lang={lang} className="mt-1 block" />
+                <TransactionWalletLabel row={row} lang={lang} className="mt-1 block" archivedWallets={archivedWallets} />
               </td>
               <td className="py-4">{category === null ? "—" : note ? <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} /> :
                 <button type="button" className="rounded-full hover:underline" aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}>
@@ -188,8 +209,8 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
           })}
         </tbody>
       </table>
-    </div>
-    <ul aria-label={labels.title} className="divide-y divide-border md:hidden">
+    </div>}
+    <ul aria-label={wallet ? t.walletHistory : labels.title} className={`divide-y divide-border ${wallet ? "" : "md:hidden"}`}>
       {rows.map(row => {
         const { id, effectiveDate, note, category, recorder, voided } = row;
         const label = note || (category ? categoryName(resolve(category), lang) : t[row.type]);
@@ -205,11 +226,11 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
               <span className="text-xs text-muted-foreground">
                 <HistoryDate value={effectiveDate} lang={lang} /> · {parentName(recorder, lang)}
               </span>
-              <TransactionWalletLabel row={row} lang={lang} />
+              <TransactionWalletLabel row={row} lang={lang} walletContext={wallet} archivedWallets={archivedWallets} />
             </div>
           </div>
           <div className="ms-auto grid min-w-0 max-w-full justify-items-end gap-1 text-sm">
-            <span className={`history-amount min-w-0 max-w-full text-end ${amountColor(row)}`}><HistoryAmounts row={row} lang={lang} /></span>
+            <span className={`history-amount min-w-0 max-w-full text-end ${amountColor(row)}`}><HistoryAmounts row={row} lang={lang} wallet={wallet} /></span>
             {row.type === "expense" && <StatusBadge voided={Boolean(voided)} lang={lang} />}
             {actions(row)}
           </div>
@@ -219,17 +240,17 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
   </div>;
 }
 
-export function HistoryResults<Row>({ history, lang, type, renderRows }: {
-  history: HistoryResultsState<Row>; lang: Language; type: HistoryView; renderRows: (rows: Row[]) => ReactNode;
+export function HistoryResults<Row>({ history, lang, type, walletHistory = false, renderRows }: {
+  history: HistoryResultsState<Row>; lang: Language; type: HistoryView; walletHistory?: boolean; renderRows: (rows: Row[]) => ReactNode;
 }) {
   const t = copy[lang];
   const { page, error, pending, filtered, loadPage, clearFilters } = history;
   const { EmptyIcon, empty, noMatches, end } = historyPresentation(lang, type);
   return <div aria-busy={pending} className="grid min-w-0 grid-cols-1 gap-3">
-    {page && <HistorySummary summary={page.summary} lang={lang} type={type} onClear={filtered && page.summary.matchCount > 0 ? clearFilters : undefined} />}
+    {page && !walletHistory && <HistorySummary summary={page.summary} lang={lang} type={type} onClear={filtered && page.summary.matchCount > 0 ? clearFilters : undefined} />}
     {page?.summary.matchCount === 0 && <div className="history-card grid justify-items-center gap-3 px-5 py-12 text-center">
       <span className="history-empty-icon grid size-14 place-items-center rounded-2xl"><EmptyIcon size={25} strokeWidth={1.8} aria-hidden="true" /></span>
-      <p className="font-semibold">{filtered ? noMatches : empty}</p>
+      <p className="font-semibold">{walletHistory ? t.walletHistoryEmpty : filtered ? noMatches : empty}</p>
       {filtered && <Button variant="outline" className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" onClick={clearFilters}>{t.historyClearFilters}</Button>}
     </div>}
     {page && page.rows.length > 0 && renderRows(page.rows)}

@@ -2,11 +2,12 @@ import { isCalendarDate } from "../shared/calendar.ts";
 import { expenseNoteMaxLength, isMonth, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member } from "../shared/expenses.ts";
 import { uncategorizedIncomeCategory } from "../shared/income.ts";
 import { summarizeCashFlow } from "../shared/money.ts";
-import type { Transaction, TransactionHistoryFilters, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
+import { transactionKinds, unlinkedWalletFilter, type Transaction, type TransactionHistoryFilters, type TransactionHistoryPage,
+  type TransactionKind, type TransactionType, type TransactionWalletOption } from "../shared/transactions.ts";
 import type { WalletMovementKind } from "../shared/transfers.ts";
 import { RequestError } from "./request-error.ts";
 import { asExpense, asIncome, expenseDetails, incomeDetails, type ExpenseRow, type IncomeRow } from "./transaction-sources.ts";
-import { requireActiveMembership, writerRoleList } from "./workspace-memberships.ts";
+import { activeWorkspaceMember, requireActiveMembership, writerRoleList, type Membership } from "./workspace-memberships.ts";
 import { catalogCategoryType } from "./workspace-categories.ts";
 import { asTransfer, transferSource, type TransferRow } from "./workspace-transfers.ts";
 import { asAdjustment, adjustmentSource, type AdjustmentRow } from "./workspace-adjustments.ts";
@@ -84,9 +85,10 @@ function project(transaction: TransactionRow): Transaction {
 type ValidatedFilters = TransactionHistoryFilters & { categoryType: TransactionType | null };
 
 async function validateFilters(db: D1Database, workspaceId: string, filters: Partial<TransactionHistoryFilters>, expenseOnly: boolean): Promise<ValidatedFilters> {
-  const { type = "", category = "", month = "", recorder = "", status = "" } = filters;
+  const { type = "", wallet = "", category = "", month = "", recorder = "", status = "" } = filters;
   const note = filters.note?.trim().toLowerCase() ?? "";
-  if ((type && !["income", "expense", "transfer", "exchange", "adjustment"].includes(type)) ||
+  if ((type && !transactionKinds.includes(type as TransactionKind)) ||
+    (wallet && wallet !== unlinkedWalletFilter && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(wallet)) ||
     (month && !isMonth(month)) || (status && status !== "active" && status !== "voided") ||
     (filters.note?.trim().length ?? 0) > expenseNoteMaxLength) throw new RequestError("request");
   let categoryType: TransactionType | null = null;
@@ -95,7 +97,7 @@ async function validateFilters(db: D1Database, workspaceId: string, filters: Par
     if (!categoryType) throw new RequestError("request");
     if (expenseOnly && categoryType !== "expense") throw new RequestError("request");
   }
-  return { type, category, categoryType, month, recorder, status, note };
+  return { type, wallet, category, categoryType, month, recorder, status, note };
 }
 
 function movementFilter(type: string) {
@@ -112,6 +114,13 @@ function filteredSource(db: D1Database, workspaceId: string, filters: ValidatedF
   const dates = { expense: "paidOn", income: "receivedOn", transfer: "effectiveDate", adjustment: "effectiveDate" };
   const conditions: string[] = [];
   const values = [workspaceId];
+  if (filters.wallet === unlinkedWalletFilter) {
+    conditions.push(type === "expense" || type === "income" ? "walletId IS NULL" : "0");
+  } else if (filters.wallet) {
+    conditions.push(type === "transfer" ? "(fromWalletId = ? OR toWalletId = ?)" : "walletId = ?");
+    values.push(filters.wallet);
+    if (type === "transfer") values.push(filters.wallet);
+  }
   if (filters.status === "voided") conditions.push(isExpense ? "voided IS NOT NULL" : "0");
   if (filters.status === "active" && isExpense) conditions.push("voided IS NULL");
   if (filters.note) conditions.push("note IS NOT NULL");
@@ -134,7 +143,8 @@ function filteredSource(db: D1Database, workspaceId: string, filters: ValidatedF
 }
 
 export function workspaceTransactions(db: D1Database, identity: string | null) {
-  async function read(workspaceId: string, cursor: Cursor | null, input: Partial<TransactionHistoryFilters>, expenseOnly = false): Promise<TransactionHistoryPage> {
+  async function read(actor: Membership, cursor: Cursor | null, input: Partial<TransactionHistoryFilters>, expenseOnly = false): Promise<TransactionHistoryPage> {
+    const { workspaceId } = actor;
     const filters = await validateFilters(db, workspaceId, input, expenseOnly);
     const { type, note } = filters;
     const sources: SourceQuery[] = [];
@@ -167,13 +177,16 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
         historicalRecorders: "EXISTS (SELECT 1 FROM wallet_adjustments a WHERE a.workspace_id = m.household_id AND a.recorder_id = m.id)",
       });
     }
-    const [months, recorders, ...sourceResults] = await db.batch([
+    const [membership, months, recorders, ...sourceResults] = await db.batch([
+      db.prepare(activeWorkspaceMember).bind(workspaceId, actor.id),
       db.prepare(`${sources.map(source => source.months).join(" UNION ")} ORDER BY month DESC`).bind(...sources.map(() => workspaceId)),
       db.prepare(`SELECT m.id, m.name, m.name_ar AS nameAr FROM household_members m
         WHERE m.household_id = ? AND ((m.active = 1 AND m.workspace_role IN (${writerRoleList}))
           OR ${sources.map(source => source.historicalRecorders).join(" OR ")}) ORDER BY m.id`).bind(workspaceId),
       ...sources.map(source => source.rows),
+      ...(!expenseOnly ? [db.prepare("SELECT id, name, currency, archived FROM wallets WHERE workspace_id = ? ORDER BY archived, name_key, id").bind(workspaceId)] : []),
     ]);
+    if (!membership.results.length) throw new RequestError("forbidden", 403);
 
     // Unicode Note matching is shared by paging and totals, including legacy records.
     const matchesNote = (row: { note: string | null }) => !note || row.note?.toLowerCase().includes(note);
@@ -197,6 +210,7 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
     const page = matches.slice(start, start + historyPageSize);
     const last = page.at(-1);
     const activeExpenses = expenses.filter(row => !row.voided);
+    const wallets = sourceResults[sources.length]?.results as (Omit<TransactionWalletOption, "archived"> & { archived: number })[] | undefined;
     return {
       transactions: page.map(project),
       nextCursor: last && start + page.length < matches.length ? JSON.stringify(keyOf(last)) : null,
@@ -204,6 +218,7 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
         ...summarizeCashFlow(income, activeExpenses) },
       months: (months.results as { month: string }[]).map(row => row.month),
       recorders: recorders.results as Member[],
+      ...(wallets?.length && { wallets: wallets.map(wallet => ({ ...wallet, archived: wallet.archived === 1 })) }),
     };
   }
 
@@ -212,7 +227,7 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
       const actor = await requireActiveMembership(db, identity);
       const cursor = parseCursor(after);
       if (cursor && !/^(expense|income|transfer|exchange|adjustment):.+$/.test(cursor[2])) throw new RequestError("request");
-      return read(actor.workspaceId, cursor, filters);
+      return read(actor, cursor, filters);
     },
     async expenseHistory(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {
       const actor = await requireActiveMembership(db, identity);
@@ -220,7 +235,7 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
       if (status && status !== "paid" && status !== "voided") throw new RequestError("request");
       const legacyCursor = parseCursor(after);
       const cursor: Cursor | null = legacyCursor && [legacyCursor[0], legacyCursor[1], `expense:${legacyCursor[2]}`];
-      const page = await read(actor.workspaceId, cursor, { ...filters, type: "expense", status: status === "paid" ? "active" : status }, true);
+      const page = await read(actor, cursor, { ...filters, type: "expense", status: status === "paid" ? "active" : status }, true);
       const expenses = page.transactions.filter(transaction => transaction.type === "expense");
       const last = expenses.at(-1);
       return {

@@ -2,10 +2,13 @@ import type { Category, Currency, Expense, ExpenseHistoryFilters, ExpenseVoid, M
 import type { Income } from "./income.ts";
 import type { Transfer, WalletMovementKind } from "./transfers.ts";
 import type { Adjustment } from "./adjustments.ts";
+import type { Wallet } from "./wallets.ts";
 
 export const transactionsPath = "/api/transactions";
 export type TransactionType = "income" | "expense";
-export type TransactionKind = TransactionType | WalletMovementKind | "adjustment";
+export const transactionKinds = ["income", "expense", "transfer", "exchange", "adjustment"] as const;
+export type TransactionKind = typeof transactionKinds[number];
+export const unlinkedWalletFilter = "unlinked";
 
 type TransactionFields = {
   effectiveDate: string;
@@ -55,7 +58,9 @@ export type Transaction = ExpenseTransaction | IncomeTransaction | TransferTrans
 
 export type TransactionHistoryFilters = ExpenseHistoryFilters & {
   type: string;
+  wallet: string;
 };
+export type TransactionWalletOption = Pick<Wallet, "id" | "name" | "currency" | "archived">;
 
 export type IncomeHistoryFilters = Omit<ExpenseHistoryFilters, "status">;
 
@@ -76,4 +81,5 @@ export type TransactionHistoryPage = {
   };
   months: string[];
   recorders: Member[];
+  wallets?: TransactionWalletOption[];
 };

@@ -90,6 +90,102 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("All Transactions combines Wallet and movement filters with exact totals across pages", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-28T10:00:00Z") });
+  const date = "2026-12-28";
+  const member = "dad";
+  const note = "Décembre Wallet";
+  const incomeInput = { amount: "1", currency: "USD", receivedOn: date, category: "income-salary", note };
+  const record = (path: string, body: object, recorder = member) =>
+    request(path, { member: recorder, method: "POST", body, submissionId: crypto.randomUUID() });
+  const legacy = await record("income", { ...incomeInput, amount: "9" });
+  assert.equal(legacy.status, 201);
+  const setup = await record("wallets/activate", [
+    { name: "Bank", currency: "USD", type: "bank", openingBalance: "100", isDefault: false },
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "0", isDefault: false },
+    { name: "Lira", currency: "LBP", type: "cash", openingBalance: "0", isDefault: false },
+  ], "mom");
+  assert.equal(setup.status, 200);
+  const { wallets: [bank, cash, lira] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const included = { ...incomeInput, includedInOpeningBalance: true, walletId: bank.id };
+  for (let count = 0; count < 25; count++) assert.equal((await record("income", included)).status, 201);
+  t.mock.timers.setTime(Date.parse("2026-12-28T11:00:00Z"));
+  const movement = { fromWalletId: bank.id, effectiveDate: date, afterOpeningCounts: true, note };
+  const transfer = await record("transfers", { ...movement, toWalletId: cash.id, amount: "10" });
+  const exchange = await record("exchanges", { ...movement, toWalletId: lira.id, amount: "20", receivedAmount: "1790000",
+    sentCurrency: "USD", receivedCurrency: "LBP" });
+  assert.deepEqual([transfer.status, exchange.status], [201, 201]);
+  const fee = { amount: "2", currency: "USD", paidOn: date, category: "groceries", payerId: member, note, walletId: bank.id, includedInOpeningBalance: false };
+  const paidFee = await record("expenses", fee);
+  assert.equal(paidFee.status, 201);
+  const { id: feeId } = await paidFee.json() as Expense;
+  const voided = await record("expenses", { ...fee, includedInOpeningBalance: true });
+  assert.equal(voided.status, 201);
+  await seedLegacyVoid(db, (await voided.json() as Expense).id, "Legacy duplicate");
+  t.mock.timers.setTime(Date.parse("2026-12-28T12:00:00Z"));
+  assert.equal((await record("adjustments", { walletId: bank.id, currency: "USD", reviewedBalance: "68", reviewedOn: date,
+    countedAmount: "0", reason: note })).status, 201);
+  const archive = await request(`wallets/${bank.id}/archive`, { member: "mom", method: "PATCH", submissionId: crypto.randomUUID(),
+    body: { archived: true, revision: 0 } });
+  assert.equal(archive.status, 200);
+  const history = async (params: Record<string, string>, reader = "viewer") => {
+    const response = await request(`transactions?${new URLSearchParams(params)}`, { member: reader });
+    assert.equal(response.status, 200);
+    return await response.json() as TransactionHistoryPage;
+  };
+  const filters = { wallet: bank.id, month: date.slice(0, 7), recorder: member, status: "active", note: "DÉCEMBRE" };
+  const first = await history(filters);
+  assert.deepEqual(first.wallets?.map(wallet => [wallet.name, wallet.archived]), [["Cash", false], ["Lira", false], ["Bank", true]]);
+  assert.equal(first.transactions.length, 25);
+  assert.equal(first.summary.matchCount, 29);
+  assert.equal(first.summary.cashFlowMatchCount, 26);
+  assert.equal(first.summary.received.convertedTotal, "25.00");
+  assert.equal(first.summary.spent.convertedTotal, "2.00");
+  assert.equal(first.summary.netCashFlow, "23.00");
+  assert.equal(first.transactions[0].type, "adjustment");
+  assert.ok(first.nextCursor);
+  const second = await history({ ...filters, after: first.nextCursor });
+  assert.deepEqual(second.summary, first.summary);
+  assert.equal(second.nextCursor, null);
+  assert.equal(new Set([...first.transactions, ...second.transactions].map(row => row.id)).size, 29);
+  assert.ok(second.transactions.every(row => row.type === "income" && row.source.wallet?.includedInOpeningBalance));
+  assert.equal((await history({ ...filters, status: "voided" })).summary.matchCount, 1);
+  assert.equal((await history({ ...filters, type: "adjustment", category: "groceries" })).summary.matchCount, 0);
+  assert.equal((await history({ ...filters, type: "income", category: "income-salary" })).summary.matchCount, 25);
+  assert.equal((await history({ wallet: "unlinked" })).summary.received.convertedTotal, "9.00");
+  for (const [wallet, type] of [[cash, "transfer"], [lira, "exchange"]] as const) {
+    const incoming = await history({ wallet: wallet.id, type }, "mom");
+    const outgoing = await history({ wallet: bank.id, type }, "dad");
+    assert.equal(incoming.summary.netCashFlow, "0.00");
+    assert.equal(incoming.transactions.length, 1);
+    assert.equal(incoming.transactions[0].id, outgoing.transactions[0].id);
+  }
+  const metadata = await (await request(`wallets/${bank.id}?view=opening`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  assert.equal(metadata.openingBalance, "100");
+  assert.equal(metadata.archived, true);
+  assert.equal(metadata.income, undefined);
+  const changed = await request(`expenses/${feeId}`, { member, method: "PATCH", body: { ...fee, amount: "1", revision: 0 } });
+  assert.equal(changed.status, 200);
+  assert.equal((await history(filters)).summary.netCashFlow, "24.00");
+  const deleted = await request(`expenses/${feeId}`, { member, method: "DELETE", body: { revision: 1 } });
+  assert.equal(deleted.status, 200);
+  const refreshed = await history(filters);
+  assert.equal(refreshed.summary.netCashFlow, "25.00");
+  assert.equal(refreshed.summary.matchCount, 28);
+
+  const token = "7a".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test", Date.parse("2099-01-01T00:00:00Z"));
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  const foreign = await history({ wallet: bank.id }, "pilot-other");
+  assert.equal(foreign.summary.matchCount, 0);
+  assert.ok(!foreign.wallets?.some(wallet => wallet.id === bank.id));
+  const stale = await duringBatchWrite(db, delayed => delayed(`transactions?wallet=${bank.id}`, { member: "viewer" }),
+    () => request("members/viewer", { member: "mom", method: "DELETE", body: {} }));
+  assert.equal(stale.status, 403);
+});
+
 test("Wallet lifecycle requires the Owner and atomically hands off a Default Wallet before archiving", async t => {
   const request = localRequests(await testHousehold(t));
   const base = { currency: "USD", type: "cash", openingBalance: "0", isDefault: false };

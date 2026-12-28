@@ -66,15 +66,11 @@ export async function listWallets(db: D1Database, identity: string | null): Prom
     ...(archivedWallets.length && { archivedWallets }), ...walletTotals(wallets, first.rate) };
 }
 
-export async function readWallet(db: D1Database, identity: string | null, id: string): Promise<Wallet> {
+export async function readWallet(db: D1Database, identity: string | null, id: string, includeMovements = true): Promise<Wallet> {
   const member = await requireActiveMembership(db, identity);
-  const [walletResult, entries, paymentEntries, history, movements, counts] = await db.batch([
+  const [walletResult, history, entries, paymentEntries, movements, counts] = await db.batch([
     db.prepare(`SELECT ${managementProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
       .bind(member.workspaceId, id, member.workspaceId, member.id),
-    db.prepare(`${incomeDetails} WHERE i.household_id = ? AND i.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
-      ORDER BY i.received_on DESC, i.created_at DESC, i.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
-    db.prepare(`${expenseDetails} WHERE e.household_id = ? AND p.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
-      ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
     db.prepare(`SELECT edits.id, edited_at AS correctedAt, previous_currency AS previousCurrency,
       previous_opening_balance AS previousBalance, json_extract(input, '$.currency') AS currency,
       json_extract(input, '$.openingBalance') AS balance, json_extract(input, '$.reason') AS reason,
@@ -82,24 +78,32 @@ export async function readWallet(db: D1Database, identity: string | null, id: st
       FROM wallet_edits edits JOIN wallets w ON w.id = edits.wallet_id JOIN household_members m ON m.id = edits.edited_by
       WHERE w.workspace_id = ? AND w.id = ? AND previous_opening_balance IS NOT NULL AND EXISTS (${activeWorkspaceMember})
       ORDER BY edits.revision DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
-    db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND (tr.from_wallet_id = ? OR tr.to_wallet_id = ?)
-      AND EXISTS (${activeWorkspaceMember}) ORDER BY tr.effective_date DESC, tr.created_at DESC, tr.id DESC`)
-      .bind(member.workspaceId, id, id, member.workspaceId, member.id),
-    db.prepare(`${adjustmentSource} WHERE a.workspace_id = ? AND a.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
-      ORDER BY a.effective_date DESC, a.created_at DESC, a.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
+    ...(includeMovements ? [
+      db.prepare(`${incomeDetails} WHERE i.household_id = ? AND i.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
+        ORDER BY i.received_on DESC, i.created_at DESC, i.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
+      db.prepare(`${expenseDetails} WHERE e.household_id = ? AND p.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
+        ORDER BY p.paid_on DESC, e.created_at DESC, e.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
+      db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND (tr.from_wallet_id = ? OR tr.to_wallet_id = ?)
+        AND EXISTS (${activeWorkspaceMember}) ORDER BY tr.effective_date DESC, tr.created_at DESC, tr.id DESC`)
+        .bind(member.workspaceId, id, id, member.workspaceId, member.id),
+      db.prepare(`${adjustmentSource} WHERE a.workspace_id = ? AND a.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
+        ORDER BY a.effective_date DESC, a.created_at DESC, a.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
+    ] : []),
   ]);
   const row = walletResult.results[0] as WalletRow | undefined;
   if (!row) throw new RequestError("wallet-not-found", 404);
-  const income = (entries.results as IncomeRow[]).map(asIncome);
-  const expenses = (paymentEntries.results as ExpenseRow[]).map(asExpense);
   type HistoryRow = Omit<OpeningBalanceCorrection, "correctedBy"> & { editorId: string; editorName: string; editorNameAr: string };
   const openingBalanceCorrections = (history.results as HistoryRow[]).map(({ editorId, editorName, editorNameAr, ...entry }) => ({
     ...entry, correctedBy: { id: editorId, name: editorName, nameAr: editorNameAr },
   }));
+  const summary = { ...walletFromRow(row), ...(openingBalanceCorrections.length && { openingBalanceCorrections }) };
+  if (!includeMovements) return summary;
+  const income = (entries.results as IncomeRow[]).map(asIncome);
+  const expenses = (paymentEntries.results as ExpenseRow[]).map(asExpense);
   const transfers = (movements.results as TransferRow[]).map(asTransfer);
   const adjustments = (counts.results as AdjustmentRow[]).map(asAdjustment);
-  return { ...walletFromRow(row), ...(income.length && { income }), ...(expenses.length && { expenses }), ...(transfers.length && { transfers }),
-    ...(adjustments.length && { adjustments }), ...(openingBalanceCorrections.length && { openingBalanceCorrections }) };
+  return { ...summary, ...(income.length && { income }), ...(expenses.length && { expenses }), ...(transfers.length && { transfers }),
+    ...(adjustments.length && { adjustments }) };
 }
 
 export async function editWallet(db: D1Database, identity: string | null, id: string, input: unknown, submissionId: string | null): Promise<Wallet> {
