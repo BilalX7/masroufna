@@ -42,7 +42,7 @@ function HistoryAmounts({ row, lang, wallet }: { row: HistoryRow; lang: Language
     className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />;
   if (row.category === null) {
     const exchange = row.type === "adjustment" ? undefined : row.source.exchange;
-    return <span className="grid gap-0.5">
+    return <span className="grid justify-items-end gap-0.5 text-end">
       {exchange && <span className="sr-only">{t.exchangeSent}</span>}
       <Amount value={row.originalAmount} currency={row.currency} minimumFractionDigits={row.currency === "USD" ? 2 : 0} signDisplay={row.type === "adjustment" ? "always" : "auto"}
         className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />
@@ -56,7 +56,7 @@ function HistoryAmounts({ row, lang, wallet }: { row: HistoryRow; lang: Language
     </span>;
   }
   const isLbp = row.currency === "LBP";
-  return <span className="grid min-w-0 justify-items-start gap-0.5">
+  return <span className="grid min-w-0 justify-items-end gap-0.5 text-end">
     <span className="min-w-0 max-w-full">
       {isLbp && <span className="sr-only">{t.usdEquivalent} </span>}
       <Amount value={isLbp ? row.usdEquivalent : row.originalAmount} currency="USD"
@@ -73,9 +73,9 @@ export function HistoryDate({ value, lang }: { value: string; lang: Language }) 
   return <time dateTime={value} dir="ltr" className="numerals money inline-block"><bdi>{readableDate(value, lang)}</bdi></time>;
 }
 
-function StatusBadge({ voided, lang }: { voided: boolean; lang: Language }) {
-  return <span className="history-status inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-medium" data-voided={voided}>
-    {voided ? copy[lang].voidedStatus : copy[lang].paidStatus}
+function VoidedBadge({ lang }: { lang: Language }) {
+  return <span className="history-status inline-flex w-fit rounded-full px-2.5 py-1 text-xs font-medium" data-voided="true">
+    {copy[lang].voidedStatus}
   </span>;
 }
 
@@ -172,8 +172,12 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, wallet, 
   const resolve = useCategoryResolver();
   const labels = historyPresentation(lang, type);
   const combined = type === "all";
-  const columns = [labels.date, ...(combined ? [t.transactionType] : []), t.note, t.category, labels.amount, t.recorder];
-  if (renderActions) columns.push(t.expenseActions);
+  const columns = [
+    { label: labels.date }, ...(combined ? [{ label: t.transactionType }] : []),
+    { label: t.note }, { label: t.category }, { label: labels.amount, className: "history-amount-column" },
+    { label: t.recorder, className: "history-recorder-column" },
+  ];
+  if (renderActions) columns.push({ label: t.expenseActions, className: "history-actions-column" });
   const actions = (row: Row) => renderActions && <div className="flex items-center gap-0.5">{renderActions(row)}</div>;
   const detailLabel = (row: Row) => ({ income: t.incomeDetails, expense: t.details, transfer: t.transferDetails,
     exchange: t.exchangeDetails, adjustment: t.adjustmentDetails })[row.type];
@@ -183,7 +187,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, wallet, 
     {!wallet && <div className="hidden overflow-x-auto md:block">
       <table aria-label={labels.title} className="history-table w-full text-sm">
         <thead className="bg-muted text-xs text-muted-foreground">
-          <tr>{columns.map(column => <th key={column} scope="col" className="py-3.5 font-medium">{column}</th>)}</tr>
+          <tr>{columns.map(({ label, className }) => <th key={label} scope="col" className={`py-3.5 font-medium ${className ?? ""}`}>{label}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-border">
           {rows.map(row => {
@@ -191,7 +195,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, wallet, 
             const label = note || (category ? categoryName(resolve(category), lang) : t[row.type]);
             return <tr key={id} className="history-entry hover:bg-muted/55" data-voided={Boolean(voided)}>
               <td className="whitespace-nowrap py-4"><HistoryDate value={effectiveDate} lang={lang} /></td>
-              {combined && <td className="py-4"><div className="grid gap-1"><TransactionBadge type={row.type} lang={lang} />{voided && <StatusBadge voided lang={lang} />}</div></td>}
+              {combined && <td className="py-4"><div className="grid gap-1"><TransactionBadge type={row.type} lang={lang} />{voided && <VoidedBadge lang={lang} />}</div></td>}
               <td className="max-w-56 py-4">
                 {note || category === null ? <button type="button" className="history-label block w-full truncate rounded-sm text-start font-semibold hover:underline"
                   aria-label={`${detailLabel(row)} · ${label}`} onClick={() => onOpen(row)}><bdi>{label}</bdi></button> : "—"}
@@ -203,9 +207,9 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, wallet, 
                   <CategoryChip category={category} lang={lang} showIcon={row.type === "income"} />
                 </button>}
               </td>
-              <td className={`history-amount py-4 ${combined ? "min-w-32" : ""} ${amountColor(row)}`}><HistoryAmounts row={row} lang={lang} /></td>
-              <td className="whitespace-nowrap py-4">{parentName(recorder, lang)}</td>
-              {renderActions && <td>{actions(row)}</td>}
+              <td className={`history-amount history-amount-column py-4 ${combined ? "min-w-32" : ""} ${amountColor(row)}`}><HistoryAmounts row={row} lang={lang} /></td>
+              <td className="history-recorder-column whitespace-nowrap py-4">{parentName(recorder, lang)}</td>
+              {renderActions && <td className="history-actions-column">{actions(row)}</td>}
             </tr>;
           })}
         </tbody>
@@ -232,7 +236,7 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, wallet, 
           </div>
           <div className="ms-auto grid min-w-0 max-w-full justify-items-end gap-1 text-sm">
             <span className={`history-amount min-w-0 max-w-full text-end ${amountColor(row)}`}><HistoryAmounts row={row} lang={lang} wallet={wallet} /></span>
-            {row.type === "expense" && <StatusBadge voided={Boolean(voided)} lang={lang} />}
+            {voided && <VoidedBadge lang={lang} />}
             {actions(row)}
           </div>
         </li>;

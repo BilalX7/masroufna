@@ -17,6 +17,7 @@ import type { TransactionKind } from "../shared/transactions.ts";
 import type { Adjustment } from "../shared/adjustments.ts";
 import { AdjustmentForm } from "./AdjustmentForm.tsx";
 import { WalletLifecycleActions } from "./WalletLifecycleActions.tsx";
+import { WalletDeletionAction } from "./WalletDeletionAction.tsx";
 import { TransactionRowActions } from "./TransactionRowActions.tsx";
 import { useTransactionHistory } from "./useTransactionHistory.ts";
 
@@ -42,8 +43,8 @@ function WalletTotals({ lang, rate, originalTotals, estimatedValue, preparing }:
   </section>;
 }
 
-function WalletDetails({ id, lang, canManage, visible, version, onClose, onOpen, onEdit, onChanged }: {
-  id: string; lang: Language; canManage: boolean; visible: boolean; version: number; onClose: () => void; onChanged: () => void;
+function WalletDetails({ id, lang, canManage, isOwner, visible, version, onClose, onOpen, onEdit, onChanged }: {
+  id: string; lang: Language; canManage: boolean; isOwner: boolean; visible: boolean; version: number; onClose: () => void; onChanged: () => void;
   onOpen: (type: TransactionKind, id: string) => void; onEdit: (type: TransactionKind, id: string) => void;
 }) {
   const t = copy[lang];
@@ -85,6 +86,9 @@ function WalletDetails({ id, lang, canManage, visible, version, onClose, onOpen,
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money font-semibold" /></dd></div>
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingDate}</dt><dd className="font-semibold"><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
       </dl>
+      {isOwner && <div className="justify-self-start">
+        <WalletDeletionAction wallet={wallet} lang={lang} onDeleted={() => { onClose(); onChanged(); }} />
+      </div>}
       {!!wallet.openingBalanceCorrections?.length && <HistoryPanel lang={lang} title={t.walletOpeningCorrections}
         entries={wallet.openingBalanceCorrections.map(({ previousBalance, previousCurrency, balance, currency, reason, ...entry }) => ({
           ...entry,
@@ -292,7 +296,7 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, visible, versio
       <p>{t.walletInactive}</p>
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} editing={form.wallet} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
-    {details && <WalletDetails key={details} id={details} lang={lang} canManage={canManage} visible={visible} version={version}
+    {details && <WalletDetails key={details} id={details} lang={lang} canManage={canManage} isOwner={isOwner} visible={visible} version={version}
       onClose={() => onDetails(null)} onOpen={onOpen} onEdit={onEdit} onChanged={onChanged} />}
     {reconciling && canManage && <AdjustmentForm lang={lang} source={{ wallet: reconciling }}
       onClose={() => { setReconciling(null); setAttempt(previous => previous + 1); }}

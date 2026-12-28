@@ -20,7 +20,6 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
   const [loadError, setLoadError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [selection, setSelection] = useState<{ currency: Currency; id: string }>();
-  const [inclusion, setInclusion] = useState<{ id: string; date: string; included: boolean }>();
   const [creating, setCreating] = useState(false);
   const { showSuccess } = useActionFeedback();
   const currentId = current?.wallet?.id;
@@ -44,11 +43,12 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
   const selectedId = selection?.currency === currency ? selection.id : current?.currency === currency && currentId ? currentId : defaultId;
   const wallet = eligible.find(choice => choice.id === selectedId);
   const sameDay = wallet?.openingDate === effectiveDate;
-  const included = wallet && inclusion?.id === wallet.id && inclusion.date === effectiveDate ? inclusion.included :
-    current?.wallet?.id === wallet?.id && current?.effectiveDate === effectiveDate && current?.currency === currency ? current.wallet?.includedInOpeningBalance : undefined;
+  // A new same-day movement follows the opening count. An existing assignment retains its reviewed status.
+  const included = Boolean(wallet && current?.wallet?.id === wallet.id && current.effectiveDate === effectiveDate &&
+    current.currency === currency && current.wallet.includedInOpeningBalance);
   const historical = wallet && isHistoricalWalletMovement(effectiveDate, wallet.openingDate, included);
   const validationError = loadError ? "wallet-unavailable" : !overview ? "wallet-unavailable" :
-    required && !wallet ? "wallet-required" : required && sameDay && included === undefined ? "wallet-opening-inclusion" : null;
+    required && !wallet ? "wallet-required" : null;
   const assignment: WalletAssignment = required && wallet ? { walletId: wallet.id, ...(sameDay && { includedInOpeningBalance: included }) } : {};
   const affectedWallets = wallet && signedAmount !== null && !validationError
     ? [...(overview?.wallets ?? []), ...(retained ? [retained] : [])].filter(choice => choice.id === wallet.id || choice.id === currentId)
@@ -64,7 +64,7 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
     <div className="grid gap-2">
       <label className="grid gap-1.5 text-sm font-semibold">{t.wallet}
         <Select aria-label={t.wallet} value={wallet?.id ?? ""} aria-invalid={error === "wallet-required" || error === "wallet-unavailable"} className="expense-control font-normal"
-          onChange={event => { setSelection({ currency, id: event.target.value }); setInclusion(undefined); clearError(); }}>
+          onChange={event => { setSelection({ currency, id: event.target.value }); clearError(); }}>
           <option value="">{t.chooseWallet}</option>
           {eligible.map(choice => <option key={choice.id} value={choice.id}>{choice.name}{choice.isDefault ? ` · ${t.defaultWallet}` : ""}</option>)}
         </Select>
@@ -76,25 +76,17 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
         {isOwner && <Button variant="outline" className="justify-self-start rounded-full" onClick={() => setCreating(true)}>{t.walletAdd}</Button>}
         <Button variant="ghost" className="justify-self-start rounded-full" onClick={refresh}>{t.walletReview}</Button>
       </div>}
-      {wallet && sameDay && <fieldset className="grid gap-2 rounded-xl border border-border p-3 text-sm">
-        <legend className="px-1 font-semibold">{t.walletOpeningQuestion}</legend>
-        {([true, false] as const).map(value => <label key={String(value)} className="flex items-center gap-2">
-          <input type="radio" name="wallet-opening-inclusion" className="size-5 accent-primary" checked={included === value}
-            onChange={() => { setInclusion({ id: wallet.id, date: effectiveDate, included: value }); clearError(); }} />
-          {value ? t.walletAlreadyCounted : kind === "expense" ? t.walletAfterOpeningPayment : t.walletAfterOpening}
-        </label>)}
-      </fieldset>}
-      {historical && <p className="rounded-xl bg-sage-soft p-3 text-sm">{kind === "expense" ? t.walletPaymentHistoricalHelp : t.walletHistoricalHelp}</p>}
-      {affectedWallets.length > 0 && <section className="grid gap-2 rounded-xl bg-muted p-3 text-sm" aria-label={t.walletProjectedBalances}>
-        <h3 className="font-semibold">{t.walletProjectedBalances}</h3>
-        {affectedWallets.map(({ wallet: affected, balance }) => <div key={affected.id} className="grid gap-1">
-          <bdi className="font-medium [overflow-wrap:anywhere]">{affected.name}</bdi>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-muted-foreground">{t.walletBalance} <Amount value={affected.balance} currency={affected.currency} className="money" /></span>
-            <span className={balance.startsWith("-") ? "text-destructive" : "text-primary"}>{t.walletProjectedBalance} <Amount value={balance} currency={affected.currency} className="money font-semibold" /></span>
-          </div>
+      {historical && <p className="text-sm text-muted-foreground">{kind === "expense" ? t.walletPaymentHistoricalHelp : t.walletHistoricalHelp}</p>}
+      {affectedWallets.length > 0 && <dl className="grid gap-1 rounded-xl bg-muted px-3 py-2 text-sm" aria-label={t.walletProjectedBalances}>
+        {affectedWallets.map(({ wallet: affected, balance }) => <div key={affected.id} className="flex flex-wrap items-baseline justify-between gap-2">
+          <dt className="text-muted-foreground">
+            {affectedWallets.length > 1 && <><bdi className="[overflow-wrap:anywhere]">{affected.name}</bdi> · </>}{t.walletBalanceAfterSave}
+          </dt>
+          <dd className={balance.startsWith("-") ? "text-destructive" : "text-primary"}>
+            <Amount value={balance} currency={affected.currency} className="money font-semibold" />
+          </dd>
         </div>)}
-      </section>}
+      </dl>}
       {["wallet-required", "wallet-opening-inclusion", "wallet-unavailable"].includes(String(error)) && <p role="alert" className="text-sm text-destructive">{errorMessage(error, lang)}</p>}
     </div>;
 
@@ -102,7 +94,6 @@ export function useWalletAssignment({ lang, currency, effectiveDate, signedAmoun
     onSave={async (draft, submissionId) => {
       const saved = await api.createWallet(draft, submissionId);
       setSelection({ currency: saved.currency, id: saved.id });
-      setInclusion(undefined);
       clearError();
       refresh();
       showSuccess({ title: t.walletCreated, detail: <bdi>{saved.name}</bdi> });

@@ -427,7 +427,7 @@ export function App() {
         } : undefined} />}
       </main>
       {adding === "choose" && canManage && <TransactionChooser lang={lang} onChoose={setAdding} onClose={closeAdd} />}
-      {adding === "expense" && canManage && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} isOwner={isOwner} audioTranscription={session.audioTranscription}
+      {adding === "expense" && canManage && <ExpenseForm lang={lang} parent={session.parent} parents={session.parents} isOwner={isOwner}
         onSaved={entry => showSavedTransaction("expense", entry, destination)} onBack={closeAdd} />}
       {adding === "income" && canManage && <IncomeForm lang={lang} isOwner={isOwner} onSaved={entry => showSavedTransaction("income", entry, destination)} onClose={closeAdd} />}
     </div>

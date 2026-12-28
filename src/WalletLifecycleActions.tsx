@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Language } from "../shared/expenses.ts";
 import type { Wallet, WalletArchiveInput } from "../shared/wallets.ts";
@@ -7,8 +7,9 @@ import { ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeed
 import { Amount } from "./components/Amount.tsx";
 import { Button, Select } from "./components/ui.tsx";
 import { copy, errorMessage } from "./copy.ts";
+import { WalletDeletionAction } from "./WalletDeletionAction.tsx";
 
-type Action = "archive" | "restore" | "delete";
+type Action = "archive" | "restore";
 type ReviewedOutcome = { wallet: Wallet | null; replacement?: Wallet | null; applied: boolean; canRetry: boolean };
 
 export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh }: {
@@ -46,7 +47,7 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
 
   function finish(next: Action) {
     close();
-    showSuccess({ title: { archive: t.walletArchivedSuccess, restore: t.walletRestoredSuccess, delete: t.walletDeletedSuccess }[next],
+    showSuccess({ title: next === "archive" ? t.walletArchivedSuccess : t.walletRestoredSuccess,
       detail: <bdi>{wallet.name}</bdi> });
     onRefresh();
   }
@@ -61,8 +62,7 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
       input: { archived: next === "archive", revision: wallet.revision,
         ...(next === "archive" && replacement && { replacement: { id: replacement.id, revision: replacement.revision } }) } };
     try {
-      if (next === "delete") await api.deleteWallet(wallet.id, reviewed.input.revision, reviewed.key);
-      else await api.archiveWallet(wallet.id, reviewed.input, reviewed.key);
+      await api.archiveWallet(wallet.id, reviewed.input, reviewed.key);
       finish(next);
     } catch (cause) {
       setFailure(failureCode(cause));
@@ -90,7 +90,7 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
       const saved = [...overview.wallets, ...overview.archivedWallets ?? []].find(item => item.id === wallet.id) ?? null;
       const target = previous.input.replacement;
       const successor = target ? overview.wallets.find(item => item.id === target.id) ?? null : undefined;
-      if (applied && (next === "delete" ? !saved : saved?.archived === (next === "archive"))) {
+      if (applied && saved?.archived === (next === "archive")) {
         invalidateWalletOverview();
         finish(next);
       } else {
@@ -110,8 +110,7 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
     onRefresh();
   }
 
-  const blockingReason = wallet.hasFinancialReferences ? "wallet-delete-referenced" :
-    !wallet.archived && wallet.balance !== "0" ? "wallet-archive-nonzero" : null;
+  const cannotArchive = !wallet.archived && wallet.balance !== "0";
 
   return <div className="grid gap-2">
     <div className="flex flex-wrap gap-2">
@@ -120,19 +119,16 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
       </Button> : wallet.balance === "0" && <Button variant="outline" className="rounded-full" aria-haspopup="dialog" onClick={() => begin("archive")} disabled={busy}>
         <Archive size={16} aria-hidden />{t.walletArchive}
       </Button>}
-      {!wallet.hasFinancialReferences && <Button variant="ghost" className="rounded-full text-destructive" aria-haspopup="dialog" onClick={() => begin("delete")} disabled={busy}>
-        <Trash2 size={16} aria-hidden />{t.walletDelete}
-      </Button>}
+      <WalletDeletionAction wallet={wallet} lang={lang} onDeleted={onRefresh} />
     </div>
-    {blockingReason && <p className="text-sm text-muted-foreground">{errorMessage(blockingReason, lang)}</p>}
-    {action && failure == null && action !== "restore" && <ActionFeedbackDialog lang={lang} warning
-      title={action === "archive" ? t.walletArchiveConfirm : t.walletDeleteConfirm}
-      description={action === "archive" ? t.walletArchiveEffect : t.walletDeleteEffect} pending={busy} onDismiss={close}
+    {cannotArchive && <p className="text-sm text-muted-foreground">{errorMessage("wallet-archive-nonzero", lang)}</p>}
+    {action === "archive" && failure == null && <ActionFeedbackDialog lang={lang} warning
+      title={t.walletArchiveConfirm}
+      description={t.walletArchiveEffect} pending={busy} onDismiss={close}
       actions={<>
         <Button variant="outline" disabled={busy} onClick={close}>{t.cancel}</Button>
-        <Button variant={action === "delete" ? "destructive" : "default"} onClick={() => void apply(action)}
-          disabled={busy || (action === "archive" && alternatives.length > 0 && !replacement)}>
-          {busy ? t.saving : action === "archive" ? t.walletArchive : t.walletDelete}
+        <Button onClick={() => void apply(action)} disabled={busy || (alternatives.length > 0 && !replacement)}>
+          {busy ? t.saving : t.walletArchive}
         </Button>
       </>}>
       <div className="mt-3 grid gap-3 text-start">
@@ -140,7 +136,7 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
           <bdi className="font-semibold [overflow-wrap:anywhere]">{wallet.name}</bdi>
           <Amount value={wallet.balance} currency={wallet.currency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" />
         </div>
-        {action === "archive" && alternatives.length > 0 && <label className="grid gap-1.5 text-sm font-semibold">
+        {alternatives.length > 0 && <label className="grid gap-1.5 text-sm font-semibold">
           {t.walletChooseReplacement}
           <Select value={replacementId} onChange={event => setReplacementId(event.target.value)} disabled={busy}>
             <option value="">{t.walletReplacementPlaceholder}</option>

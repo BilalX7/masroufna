@@ -166,6 +166,9 @@ button, input, select { font: inherit; }
   box-shadow: 0 1px 3px oklch(0.3 0.02 200 / 0.12);
 }
 .history-table :is(th, td) { padding-inline: .75rem; text-align: start; vertical-align: middle; }
+.history-table .history-amount-column { text-align: end; }
+.history-table :is(.history-recorder-column, .history-actions-column) { text-align: center; }
+.history-table td.history-actions-column > div { justify-content: center; }
 :is(.history-empty-icon, .invitation-icon) { background: var(--navigation-selected); color: var(--navigation-primary); box-shadow: 0 2px 20px color-mix(in oklab, var(--brand-gold) 26%, transparent); }
 .home-page, .members-page, .settings-page, .wallets-page, .income-page, .transactions-page, .invitation { --primary: var(--navigation-primary); }
 .income-page, .transactions-page { --primary-soft: var(--navigation-selected); }
@@ -238,7 +241,6 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
   padding: .35rem;
   color: var(--muted-foreground);
 }
-.expense-quick-entry { background: color-mix(in oklab, var(--primary-soft) 68%, var(--background)); }
 .expense-dialog :is([data-slot="input"], .expense-category-trigger, .expense-control) {
   border-color: var(--input);
   border-radius: 9999px;
@@ -250,8 +252,6 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
 .expense-dialog [aria-invalid="true"] .expense-choices { border-color: var(--destructive); }
 .expense-dialog .expense-control { background: var(--card); }
 .expense-dialog .expense-control:is(button) { padding-inline: .75rem; }
-.expense-quick-entry .expense-control { font-size: .875rem; }
-.expense-quick-entry input:placeholder-shown { direction: inherit; }
 .expense-dialog button[type="submit"] { border-radius: 9999px; }
 .expense-dialog .expense-equivalence { background: var(--muted); border-radius: 9999px; color: var(--foreground); }
 .expense-category-menu {
@@ -297,7 +297,6 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
 @media (max-width: 400px) {
   .frame { inline-size: calc(100% - 1.5rem); }
   .field-grid { gap: .75rem; }
-  .expense-quick-entry input { padding-inline: .55rem; }
   .expense-dialog .expense-control:is(button) { padding-inline: .6rem; }
 }
 

@@ -8,7 +8,8 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
-import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletArchiveInput, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
+import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletArchiveInput, type WalletDeletionPreview,
+  type WalletDeletionResult, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
@@ -32,11 +33,10 @@ export function invalidateWalletOverview() {
 }
 
 async function request<T>(path: string, body?: object, method: "POST" | "PATCH" | "DELETE" = "POST", signal?: AbortSignal, submissionId?: string): Promise<T> {
-  const binary = body instanceof Blob;
   const headers = new Headers({ Accept: "application/json", "X-Requested-With": "XMLHttpRequest" });
-  if (body !== undefined) headers.set("Content-Type", binary ? body.type : "application/json");
+  if (body !== undefined) headers.set("Content-Type", "application/json");
   if (submissionId) headers.set("Idempotency-Key", submissionId);
-  const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
+  const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
     path === walletsPath || path.startsWith(`${walletsPath}/`) ||
@@ -187,11 +187,21 @@ export const api = {
   },
   archiveWallet: (id: string, input: WalletArchiveInput, key: string) =>
     mutateWalletLifecycle(`${walletsPath}/${encodeURIComponent(id)}/archive`, input, "PATCH", key),
-  deleteWallet: (id: string, revision: number, key: string) =>
-    mutateWalletLifecycle(`${walletsPath}/${encodeURIComponent(id)}`, { revision }, "DELETE", key),
-  reviewWalletLifecycle: async (key: string) => {
-    const outcome = await request<{ applied: true }>(`${walletsPath}/lifecycle-submissions/${encodeURIComponent(key)}`);
+  walletDeletionPreview: (id: string) =>
+    request<WalletDeletionPreview>(`${walletsPath}/${encodeURIComponent(id)}/deletion`),
+  deleteWallet: async (id: string, preview: WalletDeletionPreview, key: string) => {
+    const outcome = await request<WalletDeletionResult>(`${walletsPath}/${encodeURIComponent(id)}/deletion`, {
+      reviewToken: preview.reviewToken,
+      ...(preview.requiresNegativeConfirmation && { confirmedBalances: preview.balances }),
+    }, "DELETE", undefined, key);
     if (outcome?.applied !== true) throw new ApiError("unavailable");
+    invalidateWalletOverview();
+    return outcome;
+  },
+  reviewWalletLifecycle: async (key: string) => {
+    const outcome = await request<WalletDeletionResult>(`${walletsPath}/lifecycle-submissions/${encodeURIComponent(key)}`);
+    if (outcome?.applied !== true) throw new ApiError("unavailable");
+    return outcome;
   },
   activateWallets: async (input: WalletInput[], submissionId: string) => {
     const overview = await request<WalletOverview>(`${walletsPath}/activate`, input, "POST", undefined, submissionId);
@@ -264,5 +274,4 @@ export const api = {
     const params = historyParams(after, filters);
     return request<ExpenseHistoryPage>(`/api/expenses/history?${params}`, undefined, undefined, signal);
   },
-  transcribeExpense: (clip: Blob, signal: AbortSignal) => request<{ transcript: string }>("/api/expenses/transcription", clip, "POST", signal),
 };

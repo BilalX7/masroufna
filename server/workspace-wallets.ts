@@ -1,6 +1,6 @@
 import { dateToday } from "../shared/calendar.ts";
 import { compareAmounts } from "../shared/money.ts";
-import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, walletCorrectionReasonMaxLength,
+import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, walletCorrectionReasonMaxLength, type WalletDeletionResult,
   type Wallet, type WalletOverview, type WalletInput, type OpeningBalanceCorrection } from "../shared/wallets.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
@@ -11,7 +11,7 @@ import { asTransfer, transferSource, type TransferRow } from "./workspace-transf
 import { asAdjustment, adjustmentSource, type AdjustmentRow } from "./workspace-adjustments.ts";
 import { asIncome, incomeDetails, type IncomeRow, asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 
-const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
+export const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
 const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences`;
 const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived, revision";
 type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "applicableTransfers" | "applicableAdjustments" | "hasFinancialReferences">;
@@ -178,12 +178,17 @@ export async function editWallet(db: D1Database, identity: string | null, id: st
 }
 
 
-function lifecycleReceipt(db: D1Database, owner: Membership, key: string) {
+export function lifecycleReceipt(db: D1Database, owner: Membership, key: string) {
   return db.prepare(`SELECT wallet_id AS walletId, action, input FROM wallet_lifecycle_submissions WHERE submission_id = ? AND workspace_id = ? AND ${ownerStillActive}`)
     .bind(key, owner.workspaceId, owner.workspaceId, owner.id);
 }
 
-type LifecycleReceipt = { walletId: string; action: string; input: string };
+export type LifecycleReceipt = { walletId: string; action: string; input: string };
+
+export function walletLifecycleResult(receipt: LifecycleReceipt): WalletDeletionResult {
+  const { restoredWallets } = JSON.parse(receipt.input) as { restoredWallets?: string[] };
+  return { applied: true, ...(restoredWallets?.length && { restoredWallets }) };
+}
 
 export async function reviewWalletLifecycleSubmission(db: D1Database, identity: string | null, submissionId: string) {
   const owner = await requireWorkspaceOwner(db, identity);
@@ -193,7 +198,7 @@ export async function reviewWalletLifecycleSubmission(db: D1Database, identity: 
     assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
     throw new RequestError("not-found", 404);
   }
-  return { applied: true as const };
+  return walletLifecycleResult(saved);
 }
 
 export async function changeWalletLifecycle(db: D1Database, identity: string | null, id: string, input: unknown, submissionId: string | null, deleting = false) {

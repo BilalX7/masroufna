@@ -10,11 +10,11 @@ import { categoryName } from "./components/CategoryMark.tsx";
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 
 type Selection = { value: string; label: string };
-function Filter({ label, all, value, options, onChange, monthLanguage }: {
-  label: string; all: string; value: string; options: Selection[]; onChange: (value: string) => void; monthLanguage?: Language;
+function Filter({ label, all, value, options, onChange, monthLanguage, className = "" }: {
+  label: string; all: string; value: string; options: Selection[]; onChange: (value: string) => void; monthLanguage?: Language; className?: string;
 }) {
   const renderOption = (option: Selection) => <option key={option.value} value={option.value} dir={monthLanguage ? "ltr" : undefined}>{option.label}</option>;
-  return <div className="relative min-w-0">
+  return <div className={`relative min-w-0 ${className}`}>
     <Select aria-label={label} value={value} onChange={event => onChange(event.target.value)}
       dir={monthLanguage && value ? "ltr" : undefined}
       className={`history-filter-control appearance-none ${monthLanguage && value ? monthLanguage === "ar" ? "money ps-9 pe-3 text-end" : "money pe-9" : "pe-9"}`}>
@@ -40,18 +40,18 @@ export function HistoryFilters(props: FilterProps) {
   const view = {
     expense: {
       month: t.month,
-      noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-5", status: { value: "paid", label: t.paidStatus },
+      noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-4",
     },
     income: {
       month: t.incomeMonth,
-      noteLimit: incomeNoteMaxLength, columns: "lg:grid-cols-4", status: null,
+      noteLimit: incomeNoteMaxLength, columns: "lg:grid-cols-4",
     },
     all: {
-      month: t.transactionMonth, noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-4", status: { value: "active", label: t.activeStatus },
+      month: t.transactionMonth, noteLimit: expenseNoteMaxLength, columns: "lg:grid-cols-3 2xl:grid-cols-8",
     },
   }[type];
   return <div className={`history-card overflow-visible! grid min-w-0 grid-cols-1 gap-2 p-3 sm:grid-cols-2 ${view.columns}`}>
-    <div className={`relative min-w-0 sm:col-span-2 ${type === "all" ? "" : "lg:col-span-1"}`}>
+    <div className={`relative min-w-0 ${type === "all" ? "2xl:col-span-2" : "sm:col-span-2 lg:col-span-1"}`}>
       <Search strokeWidth={1.8} className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
       <Input type="search" aria-label={t.historySearch} placeholder={t.historySearch} value={filters.note}
         maxLength={view.noteLimit} onChange={event => onChange("note", event.target.value)} className="history-filter-control ps-9" />
@@ -62,12 +62,10 @@ export function HistoryFilters(props: FilterProps) {
       options={months.map(value => ({ value, label: readableDate(value, lang, true) }))} />
     <Filter label={t.recorder} all={t.historyAllRecorders} value={filters.recorder} onChange={value => onChange("recorder", value)}
       options={options.recorders.map(person => ({ value: person.id, label: parentName(person, lang) }))} />
-    {props.type !== "income" && view.status && <Filter label={t.expenseStatus} all={t.historyAllStatuses} value={props.filters.status} onChange={value => props.onChange("status", value)}
-      options={[view.status, { value: "voided", label: t.voidedStatus }]} />}
     {props.type === "all" && <>
       <Filter label={t.transactionType} all={t.historyAllMovementTypes} value={props.filters.type}
         onChange={value => props.onChange("type", value)} options={transactionKinds.map(value => ({ value, label: t[value] }))} />
-      <Filter label={t.wallet} all={t.historyAllWallets} value={props.filters.wallet} onChange={value => props.onChange("wallet", value)}
+      <Filter label={t.wallet} all={t.historyAllWallets} value={props.filters.wallet} onChange={value => props.onChange("wallet", value)} className="2xl:col-span-2"
         options={[
           ...(options.wallets ?? []).map(wallet => ({ value: wallet.id, label: `${wallet.name} · ${wallet.currency}${wallet.archived ? ` · ${t.walletArchivedStatus}` : ""}` })),
           { value: unlinkedWalletFilter, label: t.historyUnlinkedWallet },

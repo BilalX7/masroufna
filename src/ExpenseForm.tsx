@@ -15,9 +15,7 @@ import { CorrectionSaveFeedback, correctionFailure, type CorrectionFailure } fro
 import { CategoryPicker } from "./components/CategoryPicker.tsx";
 import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { Button, Input, Select } from "./components/ui.tsx";
-import { ExpenseQuickEntry } from "./ExpenseQuickEntry.tsx";
 import { CorrectionHistory } from "./CorrectionHistory.tsx";
-import type { ExpenseSuggestion } from "./expense-suggestions.ts";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { assignableCatalogCategories } from "../shared/categories.ts";
@@ -29,9 +27,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid min-w-0 gap-1.5"><span className="text-sm font-semibold">{label}</span>{children}</label>;
 }
 
-export function ExpenseForm({ lang, parent, parents, expense, audioTranscription, onSaved, onBack, onReviewCurrent, isOwner }: {
+export function ExpenseForm({ lang, parent, parents, expense, onSaved, onBack, onReviewCurrent, isOwner }: {
   lang: Language; parent: Parent; parents: Parent[]; expense?: ExpenseDetails; isOwner: boolean;
-  audioTranscription?: boolean;
   onSaved: (expense: Expense) => void; onBack: () => void;
   onReviewCurrent?: () => void;
 }) {
@@ -85,16 +82,6 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
     if (submitting.current || quickCategory.creating || wallet.creating || warning || saveFailure || correctionError) return;
     dialog.ref.current?.close();
     onBack();
-  }
-
-  function applySuggestion(suggestion: ExpenseSuggestion) {
-    setDraft(previous => ({
-      ...previous,
-      amount: suggestion.amount ?? previous.amount,
-      currency: suggestion.currency ?? (suggestion.amount ? "" : previous.currency),
-      category: suggestion.category ?? previous.category,
-    }));
-    setError(null);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -203,7 +190,6 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
       {draft.currency && wallet.control}
       {noteField}
     </> : <>
-      <ExpenseQuickEntry lang={lang} busy={busy} audioTranscription={audioTranscription} onApply={applySuggestion} />
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         {amountField}
         <div><CurrencyPills lang={lang} value={draft.currency} invalid={error === "currency"} onChange={value => set("currency", value)} />{fieldError("currency")}</div>
@@ -246,7 +232,7 @@ export function ExpenseForm({ lang, parent, parents, expense, audioTranscription
 
   return <><dialog {...dialog} aria-labelledby="expense-title" className="expense-dialog">
     <div className="expense-dialog-body grid gap-4">
-      <div dir="ltr" className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3">
         <h2 id="expense-title" dir="auto" className="text-xl font-semibold">{t.addExpense}</h2>
         <Button autoFocus aria-label={t.close} variant="ghost" className="expense-dialog-close" disabled={busy} onClick={dismiss}>
           <X size={17} aria-hidden />

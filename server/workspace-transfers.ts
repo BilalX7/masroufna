@@ -122,12 +122,14 @@ export function workspaceTransfers(db: D1Database, identity: string | null, kind
       const actor = await requireActiveMembership(db, identity);
       const row = await requireTransfer(actor.workspaceId, id);
       const { results } = await db.prepare(`SELECT c.id AS correctionId, c.corrected_at AS correctedAt, c.previous_values AS previousValues,
-        m.id, m.name, m.name_ar AS nameAr, fw.name AS fromName, tw.name AS toName
+        m.id, m.name, m.name_ar AS nameAr, COALESCE(fw.name, df.name) AS fromName, COALESCE(tw.name, dt.name) AS toName
         FROM transfer_corrections c JOIN household_members m ON m.id = c.corrected_by
-        JOIN wallets fw ON fw.id = json_extract(c.previous_values, '$.fromWalletId') AND fw.workspace_id = ?
-        JOIN wallets tw ON tw.id = json_extract(c.previous_values, '$.toWalletId') AND tw.workspace_id = ?
+        LEFT JOIN wallets fw ON fw.id = json_extract(c.previous_values, '$.fromWalletId') AND fw.workspace_id = ?
+        LEFT JOIN wallets tw ON tw.id = json_extract(c.previous_values, '$.toWalletId') AND tw.workspace_id = ?
+        LEFT JOIN deleted_wallet_names df ON df.id = json_extract(c.previous_values, '$.fromWalletId') AND df.workspace_id = ?
+        LEFT JOIN deleted_wallet_names dt ON dt.id = json_extract(c.previous_values, '$.toWalletId') AND dt.workspace_id = ?
         WHERE c.transfer_id = ? AND c.revision <= ? ORDER BY c.revision DESC`)
-        .bind(actor.workspaceId, actor.workspaceId, id, row.revision)
+        .bind(actor.workspaceId, actor.workspaceId, actor.workspaceId, actor.workspaceId, id, row.revision)
         .all<Member & { correctionId: string; correctedAt: string; previousValues: string; fromName: string; toName: string }>();
       const corrections: TransferCorrection[] = results.map(({ correctionId, correctedAt, previousValues, fromName, toName, ...correctedBy }) =>
         ({ id: correctionId, correctedAt, correctedBy, previous: transferValues(JSON.parse(previousValues) as TransferFields, fromName, toName) }));

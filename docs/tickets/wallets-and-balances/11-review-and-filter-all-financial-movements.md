@@ -32,6 +32,8 @@ Type checking and the production build passed.
 
 English desktop and Arabic mobile walkthroughs covered Wallet setup and archiving, the five movement types, filter combinations, returning from a detail on page two, canceling a nested deletion, signed Currency Exchange legs and Viewer access. The rendered filter bar, ledger and compact Wallet history were checked against the Lovable reference surfaces.
 
+In the follow-up, the ledger's Status filter was removed and the desktop table columns were aligned in English and Arabic. The Expense form dropped the speech and text suggestion panel. Both entry forms treat new movements on the Opening Date as occurring after the opening count. Corrections keep saved historical inclusion when the Wallet, currency and date stay the same.
+
 ## 5. Quiz
 
 1. Why can a Wallet-filtered ledger show a Currency Exchange with no change to Net Cash Flow?

@@ -23,6 +23,8 @@ If an Editor deletes the Payment that brought an Archived Wallet down to $0, the
 
 An unused Wallet with a $500 Opening Balance can be deleted after confirmation. Its balance leaves the current totals. A reference from a Historical Transaction, legacy Voided Payment or saved Correction makes the Wallet ineligible for deletion. [ADR 0008 — Opening Balances](../../adr/0008-start-wallet-tracking-with-opening-balances.md)
 
+In the follow-up, the Owner can review and delete a Wallet together with its currently linked transactions. A transaction moved to another Wallet by a Correction stays in the ledger, and the previous value retains the deleted Wallet's name. The confirmation shows the affected transactions by type and the resulting balances of other Wallets.
+
 The lifecycle receipt prevents a delayed retry from reapplying an already completed action. The same receipt also lets creation recognize that the Wallet it once created has since been deleted. Keeping only the operation identifiers and reviewed input makes that check possible (inferred).
 
 Review added a receipt lookup for uncertain saves. If the receipt confirms the requested outcome and the Wallet still reflects it, the app can confirm success. Otherwise the app presents the current Wallet status. An unconfirmed request can be retried with the same submission key after that check if its reviewed revision is still current. Referenced Wallets explain the deletion restriction in both sections.

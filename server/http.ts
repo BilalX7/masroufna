@@ -18,6 +18,7 @@ import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
 import { isRecordId } from "./request-id.ts";
+import { workspaceWalletDeletion } from "./workspace-wallet-deletion.ts";
 import { NegativeWalletBalance } from "./wallet-balances.ts";
 import { reviewInvitationAcceptance } from "./invitation-links.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, reviewWorkspaceInvitationSubmission, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
@@ -217,6 +218,17 @@ export async function walletsResponse(request: Request, db: D1Database, identity
       const path = url.pathname.slice(walletsPath.length + 1);
       const submission = /^lifecycle-submissions\/([0-9a-f-]{36})$/i.exec(path);
       if (submission && request.method === "GET") return json(await reviewWalletLifecycleSubmission(db, identity, submission[1]));
+      if (path.endsWith("/deletion")) {
+        const id = path.slice(0, -"/deletion".length);
+        if (!isRecordId(id)) return problem("wallet-not-found", 404);
+        const deletion = workspaceWalletDeletion(db, identity);
+        if (request.method === "GET") return json(await deletion.preview(id));
+        if (request.method === "DELETE") {
+          if (!sameOrigin(request, url)) return problem("forbidden", 403);
+          return json(await deletion.remove(id, await jsonBody(request), request.headers.get("Idempotency-Key")));
+        }
+        return problem("request", 405);
+      }
       const match = /^([0-9a-f-]{36})(\/archive)?$/i.exec(path);
       if (!match) return problem("wallet-not-found", 404);
       const [, id, archive] = match;

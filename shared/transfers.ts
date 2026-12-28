@@ -36,7 +36,9 @@ export type TransferCorrection = {
 };
 export type TransferDetails = Transfer & { corrections: TransferCorrection[] };
 
-export function transferEffects(transfer?: Pick<TransferValues, "from" | "to" | "originalAmount"> & { exchange?: { receivedAmount: string } }): WalletEffect[] {
+export function transferEffects(transfer?: {
+  from: Pick<TransferWallet, "id">; to: Pick<TransferWallet, "id">; originalAmount: string; exchange?: { receivedAmount: string };
+}): WalletEffect[] {
   return transfer ? [{ id: transfer.from.id, amount: `-${transfer.originalAmount}` },
     { id: transfer.to.id, amount: transfer.exchange?.receivedAmount ?? transfer.originalAmount }] : [];
 }

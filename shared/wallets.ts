@@ -3,6 +3,7 @@ import { parseOpeningBalance, sumNativeAmounts, sumPayments } from "./money.ts";
 import type { Income } from "./income.ts";
 import { exchangesPath, transfersPath, type Transfer } from "./transfers.ts";
 import { adjustmentsPath, type Adjustment } from "./adjustments.ts";
+import type { TransactionKind } from "./transactions.ts";
 
 export const walletsPath = "/api/wallets";
 export function walletMovementPath(path: string) {
@@ -44,6 +45,14 @@ export type WalletArchiveInput = {
 export type WalletLink = { id: string; name: string; includedInOpeningBalance: boolean };
 export type WalletAssignment = { walletId?: string; includedInOpeningBalance?: boolean };
 export type ProjectedWalletBalance = { id: string; name: string; currency: Currency; balance: string };
+export type WalletDeletionPreview = {
+  wallet: ProjectedWalletBalance;
+  reviewToken: string;
+  counts: Record<TransactionKind, number>;
+  balances: ProjectedWalletBalance[];
+  requiresNegativeConfirmation: boolean;
+};
+export type WalletDeletionResult = { applied: true; restoredWallets?: string[] };
 export type WalletMovementContext = { currency: Currency; effectiveDate: string; wallet?: WalletLink };
 type WalletImpact = { wallet?: WalletLink; signedAmount: string };
 export type WalletEffect = { id: string; amount: string };

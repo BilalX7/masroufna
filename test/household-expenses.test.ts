@@ -90,6 +90,117 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("Deleting a Wallet removes its current movements and preserves Wallet references in surviving Corrections", async t => {
+  const request = localRequests(await testHousehold(t));
+  const record = (path: string, body: object, member = "dad") =>
+    request(path, { member, method: "POST", body, submissionId: crypto.randomUUID() });
+  const setup = await record("wallets/activate", [
+    { name: "Bank", currency: "USD", type: "bank", openingBalance: "20", isDefault: true },
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "50", isDefault: false },
+    { name: "Lira", currency: "LBP", type: "cash", openingBalance: "0", isDefault: true },
+  ], "mom");
+  assert.equal(setup.status, 200);
+  const { wallets: [bank, cash, lira] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const date = cash.openingDate;
+  const income = { walletId: cash.id, amount: "7", currency: "USD", receivedOn: date, category: "income-salary", includedInOpeningBalance: false };
+  const surviving = await record("income", income);
+  assert.equal(surviving.status, 201);
+  const survives = await surviving.json() as Income;
+  assert.equal((await request(`income/${survives.id}`, { method: "PATCH", member: "dad",
+    body: { ...income, walletId: bank.id, revision: 0 } })).status, 200);
+  assert.equal((await record("income", income)).status, 201);
+  assert.equal((await record("expenses", { walletId: cash.id, amount: "2", currency: "USD", paidOn: date, category: "groceries",
+    payerId: "dad", includedInOpeningBalance: false })).status, 201);
+  const sent = { fromWalletId: cash.id, toWalletId: bank.id, amount: "5", effectiveDate: date, afterOpeningCounts: true, note: null };
+  const transfer = await record("transfers", sent);
+  assert.equal(transfer.status, 201);
+  const exchange = { ...sent, toWalletId: lira.id, sentCurrency: "USD", receivedCurrency: "LBP", receivedAmount: "447500" };
+  const savedExchange = await record("exchanges", exchange);
+  assert.equal(savedExchange.status, 201);
+  const survivingExchange = await record("exchanges", exchange);
+  assert.equal(survivingExchange.status, 201);
+  const survivor = await survivingExchange.json() as import("../shared/transfers.ts").Transfer;
+  assert.equal((await request(`exchanges/${survivor.id}`, { method: "PATCH", member: "dad",
+    body: { ...exchange, fromWalletId: bank.id, revision: 0 } })).status, 200);
+  assert.equal((await record("adjustments", { walletId: cash.id, currency: "USD", reviewedBalance: "45", reviewedOn: date,
+    countedAmount: "40", reason: "Counted cash" })).status, 201);
+  const path = `wallets/${cash.id}/deletion`;
+  assert.equal((await request(path, { member: "dad" })).status, 403);
+  const preview = async () => {
+    const response = await request(path, { member: "mom" });
+    assert.equal(response.status, 200);
+    return await response.json() as { reviewToken: string; counts: Record<string, number>; balances: { id: string; balance: string }[] };
+  };
+  const first = await preview();
+  assert.deepEqual(first.counts, { income: 1, expense: 1, transfer: 1, exchange: 1, adjustment: 1 });
+  assert.deepEqual(Object.fromEntries(first.balances.map(wallet => [wallet.id, wallet.balance])), { [bank.id]: "22", [lira.id]: "447500" });
+  const key = crypto.randomUUID();
+  const remove = (reviewToken: string) => request(path, { member: "mom", method: "DELETE", submissionId: key, body: { reviewToken } });
+  assert.equal((await record("income", { ...income, includedInOpeningBalance: true })).status, 201);
+  assert.equal((await remove(first.reviewToken)).status, 409);
+  const next = await preview();
+  assert.equal(next.counts.income, 2);
+  assert.equal((await remove(next.reviewToken)).status, 200);
+  assert.equal((await remove(next.reviewToken)).status, 200);
+  assert.equal((await request(`wallets/${cash.id}`, { member: "viewer" })).status, 404);
+  const incomeAfter = await (await request(`income/${survives.id}`, { member: "viewer" })).json() as IncomeDetails;
+  assert.equal(incomeAfter.wallet?.id, bank.id);
+  assert.equal(incomeAfter.corrections[0].previousValues.wallet?.name, cash.name);
+  const exchangeAfter = await (await request(`exchanges/${survivor.id}`, { member: "viewer" })).json() as import("../shared/transfers.ts").TransferDetails;
+  assert.equal(exchangeAfter.from.id, bank.id);
+  assert.equal(exchangeAfter.corrections[0].previous.from.name, cash.name);
+  const history = await (await request("transactions", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(history.summary.matchCount, 2);
+  assert.equal(history.summary.netCashFlow, "7.00");
+});
+
+test("Wallet deletion rechecks warnings and rolls back if a linked transaction arrives during confirmation", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const record = (path: string, body: object, member = "dad") =>
+    request(path, { member, method: "POST", body, submissionId: crypto.randomUUID() });
+  const setup = await record("wallets/activate", [
+    { name: "Bank", currency: "USD", type: "bank", openingBalance: "0", isDefault: false },
+    { name: "Test cash", currency: "USD", type: "cash", openingBalance: "20", isDefault: true },
+  ], "mom");
+  const { wallets: [bank, cash] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const date = cash.openingDate;
+  const move = await record("transfers", { fromWalletId: cash.id, toWalletId: bank.id, amount: "20", effectiveDate: date, afterOpeningCounts: true, note: null });
+  assert.equal(move.status, 201);
+  assert.equal((await record("expenses", { walletId: bank.id, amount: "20", currency: "USD", paidOn: date,
+    category: "groceries", payerId: "dad", includedInOpeningBalance: false })).status, 201);
+  assert.equal((await request(`wallets/${bank.id}/archive`, { member: "mom", method: "PATCH", submissionId: crypto.randomUUID(),
+    body: { archived: true, revision: 0 } })).status, 200);
+  const path = `wallets/${cash.id}/deletion`;
+  const readPreview = async () => {
+    const response = await request(path, { member: "mom" });
+    assert.equal(response.status, 200);
+    return await response.json() as import("../shared/wallets.ts").WalletDeletionPreview;
+  };
+  const first = await readPreview();
+  assert.equal(first.requiresNegativeConfirmation, true);
+  assert.deepEqual(first.balances.map(wallet => wallet.balance), ["-20"]);
+  const key = crypto.randomUUID();
+  const remove = (send: typeof request, body: object, member = "mom") =>
+    send(path, { member, method: "DELETE", submissionId: key, body });
+  assert.equal((await remove(request, { reviewToken: first.reviewToken, confirmedBalances: first.balances }, "dad")).status, 403);
+  const unconfirmed = await remove(request, { reviewToken: first.reviewToken });
+  assert.equal(unconfirmed.status, 409);
+  assert.equal((await unconfirmed.json() as { error: string }).error, "wallet-negative-balance");
+  const stale = await duringBatchWrite(db, delayed => remove(delayed, { reviewToken: first.reviewToken, confirmedBalances: first.balances }),
+    () => record("income", { walletId: cash.id, amount: "1", currency: "USD", receivedOn: date, category: "income-salary",
+      includedInOpeningBalance: true }), { changeStatus: 201 });
+  assert.equal(stale.status, 409);
+  const next = await readPreview();
+  assert.equal(next.counts.income, 1);
+  assert.equal(next.counts.transfer, 1);
+  const deleted = await remove(request, { reviewToken: next.reviewToken, confirmedBalances: next.balances });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { applied: true, restoredWallets: ["Bank"] });
+  const remaining = await (await request(`wallets/${bank.id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  assert.deepEqual([remaining.archived, remaining.balance, remaining.expenses?.length], [false, "-20", 1]);
+});
+
 test("All Transactions combines Wallet and movement filters with exact totals across pages", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);
