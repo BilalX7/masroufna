@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { transfersPath, type Transfer, type TransferDetails, type TransferInput } from "../shared/transfers.ts";
+import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
@@ -38,7 +38,8 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: binary ? body : JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
-    path === walletsPath || path.startsWith(`${walletsPath}/`) || path === transfersPath || path.startsWith(`${transfersPath}/`);
+    path === walletsPath || path.startsWith(`${walletsPath}/`) ||
+    [transfersPath, exchangesPath].some(base => path === base || path.startsWith(`${base}/`));
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
     (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
   if (response.status === 401) {
@@ -115,6 +116,8 @@ function isWallet(wallet: Wallet): boolean {
   return "wallet" in validateWalletInput({ name, currency, type, openingBalance, isDefault });
 }
 
+const movementPath = { transfer: transfersPath, exchange: exchangesPath };
+
 export const api = {
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
@@ -142,15 +145,16 @@ export const api = {
     if (!isWallet(wallet) || wallet.id !== id) throw new ApiError("unavailable");
     return wallet;
   },
-  transfer: (id: string, signal?: AbortSignal) =>
-    request<TransferDetails>(`${transfersPath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
-  lookupTransferSubmission: (key: string, signal?: AbortSignal) =>
-    request<Transfer>(`${transfersPath}/submissions/${encodeURIComponent(key)}`, undefined, undefined, signal),
-  recordTransfer: (input: TransferInput, key: string) => request<Transfer>(transfersPath, input, "POST", undefined, key),
-  correctTransfer: (id: string, input: TransferInput & { revision: number }) =>
-    request<Transfer & { restoredWallets?: string[] }>(`${transfersPath}/${encodeURIComponent(id)}`, input, "PATCH"),
-  deleteTransfer: (id: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) =>
-    deleteTransaction(`${transfersPath}/${encodeURIComponent(id)}`, revision, confirmedBalances),
+  transfer: (id: string, signal?: AbortSignal, kind: WalletMovementKind = "transfer") =>
+    request<TransferDetails>(`${movementPath[kind]}/${encodeURIComponent(id)}`, undefined, undefined, signal),
+  lookupTransferSubmission: (key: string, signal?: AbortSignal, kind: WalletMovementKind = "transfer") =>
+    request<Transfer>(`${movementPath[kind]}/submissions/${encodeURIComponent(key)}`, undefined, undefined, signal),
+  recordTransfer: (input: TransferInput, key: string, kind: WalletMovementKind = "transfer") =>
+    request<Transfer>(movementPath[kind], input, "POST", undefined, key),
+  correctTransfer: (id: string, input: TransferInput & { revision: number }, kind: WalletMovementKind = "transfer") =>
+    request<Transfer & { restoredWallets?: string[] }>(`${movementPath[kind]}/${encodeURIComponent(id)}`, input, "PATCH"),
+  deleteTransfer: (id: string, revision: number, confirmedBalances?: ProjectedWalletBalance[], kind: WalletMovementKind = "transfer") =>
+    deleteTransaction(`${movementPath[kind]}/${encodeURIComponent(id)}`, revision, confirmedBalances),
   createWallet: async (input: WalletInput, submissionId: string) => {
     const wallet = await request<Wallet>(walletsPath, input, "POST", undefined, submissionId);
     if (!isWallet(wallet)) throw new ApiError("unavailable");

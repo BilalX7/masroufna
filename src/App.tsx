@@ -363,7 +363,7 @@ export function App() {
   const isOwner = session.role === "owner";
   const membershipScope = `${session.workspaceId}:${session.parent.id}`;
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
-  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : screen.transaction === "transfer" ? "wallets" : null : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" || screen.type === "wallets" ? screen.type : screen.type === "month" ? "home" : null;
+  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : screen.transaction === "expense" ? null : "wallets" : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" || screen.type === "wallets" ? screen.type : screen.type === "month" ? "home" : null;
   return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><div className="signed-in-shell min-h-dvh" data-destination={destination}><ActionFeedbackProvider lang={lang}
     initialSuccess={acceptedInvitation ? { title: acceptedInvitation === "pilot" ? t.pilotAccepted : t.workspaceInvitationAccepted, detail: <><bdi>{parentName(session.parent, lang)}</bdi> · {t.workspaceRoles[session.role]}</> } : undefined}>
     <WorkspaceInvitationProvider scope={membershipScope} lang={lang}>
@@ -392,12 +392,13 @@ export function App() {
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
         {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
           details={walletDetail} onDetails={setWalletDetail} onOpenIncome={id => openTransaction("income", id, "wallets")} onOpenExpense={id => openTransaction("expense", id, "wallets")}
-          onOpenTransfer={id => openTransaction("transfer", id, "wallets")} onSavedTransfer={entry => showSavedTransaction("transfer", entry, "wallets")} /></Suspense>}
-        {"transaction" in screen && screen.transaction === "transfer" &&
-          <TransferScreen key={`${membershipScope}:${screen.id}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage} editing={screen.type === "edit"}
+          onOpenTransfer={(id, kind) => openTransaction(kind, id, "wallets")}
+          onSavedTransfer={entry => showSavedTransaction(entry.exchange ? "exchange" : "transfer", entry, "wallets")} /></Suspense>}
+        {"transaction" in screen && (screen.transaction === "transfer" || screen.transaction === "exchange") &&
+          <TransferScreen key={`${membershipScope}:${screen.id}:${screen.version}`} id={screen.id} lang={lang} kind={screen.transaction} canManage={canManage} editing={screen.type === "edit"}
             onBack={() => navigate(screen.backTo)} onEdit={() => setScreen({ ...screen, type: "edit", fromDetail: true })}
             onCloseEdit={() => screen.fromDetail ? setScreen({ ...screen, type: "detail" }) : navigate(screen.backTo)}
-            onSaved={entry => showSavedTransaction("transfer", entry, screen.backTo)}
+            onSaved={entry => showSavedTransaction(entry.exchange ? "exchange" : "transfer", entry, screen.backTo)}
             onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
         {screen.type === "settings" && <section className="grid gap-5 sm:gap-6" aria-labelledby="settings-title">
           <h1 id="settings-title" className="text-3xl font-bold sm:text-4xl">{t.settings}</h1>

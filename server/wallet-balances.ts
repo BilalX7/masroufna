@@ -14,7 +14,7 @@ const applicablePayments = `(SELECT json_group_array(original_amount) FROM (
 const applicableTransfers = `(SELECT json_group_array(amount) FROM (
   SELECT id, '-' || original_amount AS amount FROM wallet_transfers WHERE from_wallet_id = w.id AND workspace_id = w.workspace_id
   UNION ALL
-  SELECT id, original_amount AS amount FROM wallet_transfers WHERE to_wallet_id = w.id AND workspace_id = w.workspace_id
+  SELECT id, COALESCE(received_amount, original_amount) AS amount FROM wallet_transfers WHERE to_wallet_id = w.id AND workspace_id = w.workspace_id
   ORDER BY id))`;
 export const walletMovementGuard = `${applicableIncome} = ? AND ${applicablePayments} = ? AND ${applicableTransfers} = ?`;
 export function walletMovementValues(row: WalletRow) {

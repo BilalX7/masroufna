@@ -90,6 +90,82 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("Currency Exchanges preserve both native amounts and stay out of cash flow", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const setup = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
+    { name: "Dollar", currency: "USD", type: "cash", openingBalance: "200", isDefault: false },
+    { name: "Lira", currency: "LBP", type: "cash", openingBalance: "0", isDefault: false },
+    { name: "Spare", currency: "USD", type: "cash", openingBalance: "0", isDefault: false },
+  ] });
+  assert.equal(setup.status, 200);
+  const { wallets: [usd, lbp, spare] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const input = { fromWalletId: usd.id, toWalletId: lbp.id, amount: "100", receivedAmount: "8950000", sentCurrency: "USD",
+    effectiveDate: usd.openingDate, afterOpeningCounts: true, note: "Exchange cash" };
+  const record = (body: object, member = "dad", submissionId = crypto.randomUUID()) => request("exchanges", { member, method: "POST", body, submissionId });
+  assert.equal((await record(input, "viewer")).status, 403);
+  for (const invalid of [{ ...input, receivedAmount: "0" }, { ...input, amount: "0" }, { ...input, toWalletId: spare.id },
+    { ...input, afterOpeningCounts: false }, { ...input, effectiveDate: "2000-01-01" }, { ...input, effectiveDate: "9999-12-31" }]) {
+    assert.equal((await record(invalid)).status, 400);
+  }
+  await db.prepare("UPDATE wallets SET archived = 1 WHERE id = ?").bind(lbp.id).run();
+  assert.equal((await record(input)).status, 409);
+  await db.prepare("UPDATE wallets SET archived = 0 WHERE id = ?").bind(lbp.id).run();
+  const key = crypto.randomUUID();
+  const responses = await Promise.all([record(input, "dad", key), record(input, "dad", key)]);
+  for (const response of responses) assert.equal(response.status, 201);
+  const exchange = await responses[0].json() as import("../shared/transfers.ts").Transfer;
+  assert.equal((await responses[1].json() as typeof exchange).id, exchange.id);
+  assert.deepEqual(exchange.exchange, { receivedAmount: "8950000", receivedCurrency: "LBP", effectiveRate: "89500" });
+  assert.equal((await record({ ...input, sentCurrency: "LBP" })).status, 409);
+  const reverse = await record({ ...input, fromWalletId: lbp.id, toWalletId: usd.id, amount: "4475000", receivedAmount: "50", sentCurrency: "LBP" });
+  assert.equal(reverse.status, 201);
+  const readWallet = async (id: string) => (await (await request(`wallets/${id}`, { member: "viewer" })).json()) as import("../shared/wallets.ts").Wallet;
+  assert.equal((await readWallet(usd.id)).balance, "150");
+  assert.equal((await readWallet(lbp.id)).balance, "4475000");
+  for (const wallet of [usd, lbp]) assert.ok((await readWallet(wallet.id)).transfers?.some(entry => entry.id === exchange.id));
+  const ledger = await (await request("transactions?type=exchange", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(ledger.summary.matchCount, 2);
+  assert.equal(ledger.summary.cashFlowMatchCount, 0);
+  assert.equal(ledger.summary.netCashFlow, "0.00");
+  assert.equal(ledger.transactions.filter(row => row.id === `exchange:${exchange.id}`).length, 1);
+  assert.equal((await request("workspace-exchange-rate", { member: "mom", method: "PATCH", body: { rate: "100000" } })).status, 200);
+  const overview = await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal(overview.estimatedValue, "194.75");
+  const path = `exchanges/${exchange.id}`;
+  const afterRate = await (await request(path, { member: "viewer" })).json() as typeof exchange;
+  assert.deepEqual(afterRate.exchange, exchange.exchange);
+  assert.equal((await request(`transfers/${exchange.id}`, { member: "viewer" })).status, 404);
+  const fee = await request("expenses", { member: "dad", method: "POST", submissionId: crypto.randomUUID(), body: {
+    amount: "89500", currency: "LBP", rate: "89500", category: "groceries", payerId: "dad", paidOn: lbp.openingDate,
+    walletId: lbp.id, includedInOpeningBalance: false,
+  } });
+  assert.equal(fee.status, 201);
+  const cashFlow = await (await request("transactions", { member: "viewer" })).json() as TransactionHistoryPage;
+  assert.equal(cashFlow.summary.matchCount, 3);
+  assert.equal(cashFlow.summary.cashFlowMatchCount, 1);
+  assert.equal(cashFlow.summary.spent.convertedTotal, "1.00");
+  assert.equal(cashFlow.summary.netCashFlow, "-1.00");
+  assert.equal((await request(path, { member: "viewer", method: "PATCH", body: { ...input, revision: 0 } })).status, 403);
+  const corrected = await request(path, { member: "mom", method: "PATCH", body: { ...input, receivedAmount: "8900000", revision: 0 } });
+  assert.equal(corrected.status, 200);
+  assert.equal((await request(path, { member: "mom", method: "PATCH", body: { ...input, revision: 0 } })).status, 409);
+  const detail = await (await request(path, { member: "viewer" })).json() as import("../shared/transfers.ts").TransferDetails;
+  assert.equal(detail.exchange?.effectiveRate, "89000");
+  assert.equal(detail.corrections[0].previous.exchange?.receivedAmount, "8950000");
+  assert.equal(detail.recorder.id, "dad");
+  const remove = (body: object) => request(path, { member: "dad", method: "DELETE", body });
+  const warning = await remove({ revision: 1 });
+  assert.equal(warning.status, 409);
+  const { balances } = await warning.json() as { balances: import("../shared/wallets.ts").ProjectedWalletBalance[] };
+  assert.equal((await readWallet(lbp.id)).balance, "4335500");
+  assert.equal(balances.find(wallet => wallet.id === lbp.id)?.balance, "-4564500");
+  assert.equal((await remove({ revision: 1, confirmedBalances: balances })).status, 200);
+  assert.equal((await readWallet(lbp.id)).balance, "-4564500");
+  assert.equal((await readWallet(usd.id)).balance, "250");
+  assert.equal((await record(input, "dad", key)).status, 410);
+});
+
 test("same-currency Transfers use one record in both Wallets and stay out of cash flow", async t => {
   const db = await testHousehold(t);
   const request = localRequests(db);

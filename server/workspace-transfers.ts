@@ -1,27 +1,32 @@
 import { dateToday, isCalendarDate } from "../shared/calendar.ts";
-import { expenseNoteMaxLength, expenseWriterRoles, type Member } from "../shared/expenses.ts";
-import { parseAmount } from "../shared/money.ts";
-import { transferEffects, type Transfer, type TransferCorrection, type TransferDetails, type TransferValues } from "../shared/transfers.ts";
+import { expenseNoteMaxLength, expenseWriterRoles, type Currency, type Member } from "../shared/expenses.ts";
+import { effectiveExchangeRate, parseAmount } from "../shared/money.ts";
+import { transferEffects, type Transfer, type TransferCorrection, type TransferDetails, type TransferValues, type WalletMovementKind } from "../shared/transfers.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { assertSameMembership, requireActiveMembership, writerStillActive } from "./workspace-memberships.ts";
 import { loadWalletsForMovement, reviewWalletEffects } from "./wallet-balances.ts";
 
-type TransferFields = Omit<TransferValues, "from" | "to"> & { fromWalletId: string; toWalletId: string };
+type TransferFields = Omit<TransferValues, "from" | "to" | "exchange"> & {
+  fromWalletId: string; toWalletId: string; receivedAmount?: string | null; receivedCurrency?: Currency | null;
+};
 export type TransferRow = TransferFields & Omit<Transfer, keyof TransferValues | "recorder"> & {
   fromName: string; toName: string; recorderId: string; recorderName: string; recorderNameAr: string; creationInput: string;
 };
 
 export const transferSource = `SELECT tr.id, tr.from_wallet_id AS fromWalletId, tr.to_wallet_id AS toWalletId,
   fw.name AS fromName, tw.name AS toName, tr.currency, tr.original_amount AS originalAmount, tr.effective_date AS effectiveDate,
+  tr.received_amount AS receivedAmount, tr.received_currency AS receivedCurrency,
   tr.note, tr.revision, tr.created_at AS createdAt, tr.creation_input AS creationInput,
   m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
   FROM wallet_transfers tr JOIN wallets fw ON fw.id = tr.from_wallet_id JOIN wallets tw ON tw.id = tr.to_wallet_id
   JOIN household_members m ON m.id = tr.recorder_id`;
 
-function transferValues({ fromWalletId, toWalletId, currency, originalAmount, effectiveDate, note }: TransferFields, fromName: string, toName: string): TransferValues {
-  return { currency, originalAmount, effectiveDate, note, from: { id: fromWalletId, name: fromName }, to: { id: toWalletId, name: toName } };
+function transferValues({ fromWalletId, toWalletId, currency, originalAmount, effectiveDate, note, receivedAmount, receivedCurrency }: TransferFields, fromName: string, toName: string): TransferValues {
+  return { currency, originalAmount, effectiveDate, note, from: { id: fromWalletId, name: fromName }, to: { id: toWalletId, name: toName },
+    ...(receivedAmount && receivedCurrency && { exchange: { receivedAmount, receivedCurrency,
+      effectiveRate: effectiveExchangeRate(originalAmount, currency, receivedAmount) } }) };
 }
 
 export function asTransfer(row: TransferRow): Transfer {
@@ -34,17 +39,22 @@ function bodyOf(input: unknown) {
   return input as Record<string, unknown>;
 }
 
-function transferInput(input: Record<string, unknown>) {
+function transferInput(input: Record<string, unknown>, exchange: boolean) {
   const { fromWalletId, toWalletId, effectiveDate, note, afterOpeningCounts } = input;
   if (typeof fromWalletId !== "string" || !fromWalletId || typeof toWalletId !== "string" || !toWalletId || fromWalletId === toWalletId) {
     throw new RequestError("transfer-pair");
   }
   const amount = parseAmount(input.amount);
   if (amount === null) throw new RequestError("amount");
+  const receivedAmount = exchange ? parseAmount(input.receivedAmount) : null;
+  if (exchange && receivedAmount === null) throw new RequestError("exchange-received");
+  const sentCurrency = input.sentCurrency;
+  if (exchange && sentCurrency !== "USD" && sentCurrency !== "LBP") throw new RequestError("exchange-currency");
+  if (!exchange && (input.receivedAmount !== undefined || sentCurrency !== undefined)) throw new RequestError("request");
   if (!isCalendarDate(effectiveDate) || effectiveDate > dateToday()) throw new RequestError("transfer-date");
   if (note != null && (typeof note !== "string" || note.trim().length > expenseNoteMaxLength)) throw new RequestError("note");
   if (afterOpeningCounts !== undefined && typeof afterOpeningCounts !== "boolean") throw new RequestError("transfer-opening");
-  return { fromWalletId, toWalletId, effectiveDate, originalAmount: amount,
+  return { fromWalletId, toWalletId, effectiveDate, originalAmount: amount, ...(receivedAmount && { receivedAmount, sentCurrency }),
     note: typeof note === "string" ? note.trim() || null : null, afterOpeningCounts };
 }
 
@@ -59,14 +69,16 @@ async function reviewTransfer(db: D1Database, workspaceId: string, submitted: Re
     if (!from || !to || (from.archived && current?.fromWalletId !== from.id) || (to.archived && current?.toWalletId !== to.id)) {
       throw new RequestError("wallet-unavailable", 409);
     }
-    if (from.currency !== to.currency) throw new RequestError("transfer-currency");
+    const exchange = draft.receivedAmount !== undefined;
+    if ((from.currency !== to.currency) !== exchange) throw new RequestError(exchange ? "exchange-currency" : "transfer-currency");
+    if (exchange && from.currency !== draft.sentCurrency) throw new RequestError("exchange-currency-changed", 409);
     const openingDate = from.openingDate > to.openingDate ? from.openingDate : to.openingDate;
     if (draft.effectiveDate < openingDate) throw new RequestError("transfer-date");
     const unchangedOccurrence = current?.effectiveDate === draft.effectiveDate && current.fromWalletId === from.id && current.toWalletId === to.id;
     if (draft.effectiveDate === openingDate && draft.afterOpeningCounts !== true && (!unchangedOccurrence || draft.afterOpeningCounts === false)) {
       throw new RequestError("transfer-opening");
     }
-    next = transferValues({ ...draft, currency: from.currency }, from.name, to.name);
+    next = transferValues({ ...draft, currency: from.currency, receivedCurrency: exchange ? to.currency : null }, from.name, to.name);
   }
   const beforeEffects = transferEffects(previous);
   const afterEffects = transferEffects(next);
@@ -75,13 +87,15 @@ async function reviewTransfer(db: D1Database, workspaceId: string, submitted: Re
     beforeEffects, afterEffects, submitted.confirmedBalances) };
 }
 
-export function workspaceTransfers(db: D1Database, identity: string | null) {
+export function workspaceTransfers(db: D1Database, identity: string | null, kind: WalletMovementKind = "transfer") {
+  const exchange = kind === "exchange";
   async function writer() {
     const actor = await requireActiveMembership(db, identity);
     if (!expenseWriterRoles.some(role => role === actor.role)) throw new RequestError("forbidden", 403);
     return actor;
   }
-  const selectTransfer = (workspaceId: string, id: string) => db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND tr.id = ?`)
+  const selectTransfer = (workspaceId: string, id: string) => db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND tr.id = ?
+    AND tr.received_amount IS ${exchange ? "NOT " : ""}NULL`)
     .bind(workspaceId, id);
   async function submittedTransfer(workspaceId: string, id: string) {
     const [record, submission] = await db.batch([
@@ -117,7 +131,7 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
     },
     async lookupSubmission(key: string) {
       const actor = await requireActiveMembership(db, identity);
-      const id = await submissionRecordId("transfer", actor, key);
+      const id = await submissionRecordId(kind, actor, key);
       const row = await submittedTransfer(actor.workspaceId, id);
       if (row) return asTransfer(row);
       throw new RequestError("not-found", 404);
@@ -126,9 +140,9 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
       const actor = await writer();
       if (!key) throw new RequestError("request");
       const submitted = bodyOf(input);
-      const draft = transferInput(submitted);
+      const draft = transferInput(submitted, exchange);
       const payload = JSON.stringify(draft);
-      const id = await submissionRecordId("transfer", actor, key);
+      const id = await submissionRecordId(kind, actor, key);
       const replay = async () => {
         const existing = await submittedTransfer(actor.workspaceId, id);
         if (!existing) return null;
@@ -151,10 +165,10 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
           WHERE ${writerStillActive} AND ${review.guard} ON CONFLICT DO NOTHING`)
           .bind(id, actor.workspaceId, actor.id, ...review.values),
         db.prepare(`INSERT INTO wallet_transfers
-          (id, workspace_id, from_wallet_id, to_wallet_id, currency, original_amount, effective_date, note, recorder_id, created_at, creation_input)
-          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`)
+          (id, workspace_id, from_wallet_id, to_wallet_id, currency, original_amount, effective_date, note, recorder_id, created_at, creation_input, received_amount, received_currency)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`)
           .bind(id, actor.workspaceId, next.from.id, next.to.id, next.currency, next.originalAmount, next.effectiveDate, next.note, actor.id,
-            new Date().toISOString(), payload),
+            new Date().toISOString(), payload, next.exchange?.receivedAmount ?? null, next.exchange?.receivedCurrency ?? null),
       ]);
       if (inserted.meta.changes) return asTransfer(await requireTransfer(actor.workspaceId, id));
       assertSameMembership(actor, await writer());
@@ -167,13 +181,14 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
       const current = await requireTransfer(actor.workspaceId, id);
       const submitted = bodyOf(input);
       const revision = requireReviewedRevision(submitted, current.revision);
-      const review = await reviewTransfer(db, actor.workspaceId, submitted, transferInput(submitted), current);
+      const review = await reviewTransfer(db, actor.workspaceId, submitted, transferInput(submitted, exchange), current);
       const next = review.next!;
       const previous: TransferFields = { fromWalletId: current.fromWalletId, toWalletId: current.toWalletId,
-        currency: current.currency, originalAmount: current.originalAmount, effectiveDate: current.effectiveDate, note: current.note };
+        currency: current.currency, originalAmount: current.originalAmount, effectiveDate: current.effectiveDate, note: current.note,
+        receivedAmount: current.receivedAmount, receivedCurrency: current.receivedCurrency };
       const values = [id, actor.workspaceId, revision, actor.workspaceId, actor.id, ...review.values];
       if (next.from.id === previous.fromWalletId && next.to.id === previous.toWalletId && next.originalAmount === previous.originalAmount &&
-          next.effectiveDate === previous.effectiveDate && next.note === previous.note) {
+          (next.exchange?.receivedAmount ?? null) === previous.receivedAmount && next.effectiveDate === previous.effectiveDate && next.note === previous.note) {
         if (await db.prepare(`SELECT 1 FROM wallet_transfers WHERE ${target} AND ${review.guard}`).bind(...values).first()) return asTransfer(current);
         throw new RequestError("conflict", 409);
       }
@@ -182,9 +197,11 @@ export function workspaceTransfers(db: D1Database, identity: string | null) {
         db.prepare(`INSERT INTO transfer_corrections (id, transfer_id, revision, corrected_by, corrected_at, previous_values)
           SELECT ?, id, revision + 1, ?, ?, ? FROM wallet_transfers WHERE ${target} AND ${review.guard}`)
           .bind(correctionId, actor.id, new Date().toISOString(), JSON.stringify(previous), ...values),
-        db.prepare(`UPDATE wallet_transfers SET from_wallet_id = ?, to_wallet_id = ?, currency = ?, original_amount = ?, effective_date = ?, note = ?, revision = revision + 1
+        db.prepare(`UPDATE wallet_transfers SET from_wallet_id = ?, to_wallet_id = ?, currency = ?, original_amount = ?, effective_date = ?, note = ?,
+          received_amount = ?, received_currency = ?, revision = revision + 1
           WHERE id = (SELECT transfer_id FROM transfer_corrections WHERE id = ?)`)
-          .bind(next.from.id, next.to.id, next.currency, next.originalAmount, next.effectiveDate, next.note, correctionId),
+          .bind(next.from.id, next.to.id, next.currency, next.originalAmount, next.effectiveDate, next.note,
+            next.exchange?.receivedAmount ?? null, next.exchange?.receivedCurrency ?? null, correctionId),
         ...(review.restore ? [review.restore] : []),
       ]);
       if (!history.meta.changes) {

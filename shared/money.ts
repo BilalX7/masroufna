@@ -24,6 +24,12 @@ export const parseAmount = (value: unknown) => boundedDecimal(value, amountDecim
 export const parseOpeningBalance = (value: unknown) => boundedDecimal(value, amountDecimals, true);
 export const parseExchangeRate = (value: unknown) => boundedDecimal(value, maxExchangeRateDecimals);
 
+export function effectiveExchangeRate(sentAmount: string, sentCurrency: Expense["payment"]["currency"], receivedAmount: string) {
+  const [lbp, usd] = sentCurrency === "USD" ? [receivedAmount, sentAmount] : [sentAmount, receivedAmount];
+  const rate = new Money(lbp).dividedBy(usd);
+  return rate.toDecimalPlaces(Math.max(maxExchangeRateDecimals, 5 - rate.e)).toFixed();
+}
+
 export function usdEquivalent(amount: string, rate: string | null): string {
   const value = new Money(amount);
   return (rate === null ? value : value.dividedBy(rate)).toFixed(amountDecimals);

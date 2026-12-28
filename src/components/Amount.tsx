@@ -15,6 +15,10 @@ export function ExchangeRate({ value }: { value: string }) {
   return <bdi dir="ltr" className="numerals money">{numberText(value, { maximumFractionDigits: maxExchangeRateDecimals })}</bdi>;
 }
 
+export function EffectiveExchangeRate({ value }: { value: string }) {
+  return <bdi dir="ltr" className="money numerals">{numberText(value, { maximumFractionDigits: value.split(".")[1]?.length ?? 0 })} LBP / USD</bdi>;
+}
+
 export function UsdEquivalentPreview({ amount, rate, lang }: { amount: string; rate: string; lang: Language }) {
   return <div className="expense-equivalence flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-sage-soft px-3 py-2 text-primary" role="status">
     <span className="text-sm">{copy[lang].usdEquivalent}</span>

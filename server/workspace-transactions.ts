@@ -2,7 +2,8 @@ import { isCalendarDate } from "../shared/calendar.ts";
 import { expenseNoteMaxLength, isMonth, type ExpenseHistoryFilters, type ExpenseHistoryPage, type Member } from "../shared/expenses.ts";
 import { uncategorizedIncomeCategory } from "../shared/income.ts";
 import { summarizeCashFlow } from "../shared/money.ts";
-import type { Transaction, TransactionHistoryFilters, TransactionHistoryPage, TransactionKind, TransactionType } from "../shared/transactions.ts";
+import type { Transaction, TransactionHistoryFilters, TransactionHistoryPage, TransactionType } from "../shared/transactions.ts";
+import type { WalletMovementKind } from "../shared/transfers.ts";
 import { RequestError } from "./request-error.ts";
 import { asExpense, asIncome, expenseDetails, incomeDetails, type ExpenseRow, type IncomeRow } from "./transaction-sources.ts";
 import { requireActiveMembership, writerRoleList } from "./workspace-memberships.ts";
@@ -14,10 +15,10 @@ type Cursor = [effectiveDate: string, createdAt: string, id: string];
 type TransactionRow =
   | { type: "expense"; id: `expense:${string}`; effectiveDate: string; row: ExpenseRow }
   | { type: "income"; id: `income:${string}`; effectiveDate: string; row: IncomeRow }
-  | { type: "transfer"; id: `transfer:${string}`; effectiveDate: string; row: TransferRow };
+  | { type: WalletMovementKind; id: `${WalletMovementKind}:${string}`; effectiveDate: string; row: TransferRow };
 
 type SourceQuery = {
-  type: TransactionKind;
+  type: TransactionType | "transfer";
   rows: D1PreparedStatement;
   months: string;
   historicalRecorders: string;
@@ -60,18 +61,16 @@ function project(transaction: TransactionRow): Transaction {
       originalAmount, currency, rate, usdEquivalent, voided: expense.voided, source: expense,
     };
   }
-  if (transaction.type === "transfer") {
-    const source = asTransfer(transaction.row);
-    const { originalAmount, currency, note, recorder } = source;
+  if (transaction.type === "income") {
+    const source = asIncome(transaction.row);
+    const { category, note, recorder, originalAmount, currency, rate, usdEquivalent } = source;
     return { id: transaction.id, type: transaction.type, effectiveDate, createdAt, revision, originalAmount, currency,
-      note, recorder, category: null, rate: null, usdEquivalent: null, voided: null, source };
+      note, recorder, category, rate, usdEquivalent, voided: null, source };
   }
-  const income = asIncome(transaction.row);
-  const { category, note, recorder, originalAmount, currency, rate, usdEquivalent } = income;
-  return {
-    id: transaction.id, type: transaction.type, effectiveDate, createdAt, revision,
-    category, note, recorder, originalAmount, currency, rate, usdEquivalent, voided: null, source: income,
-  };
+  const source = asTransfer(transaction.row);
+  const { originalAmount, currency, note, recorder } = source;
+  return { id: transaction.id, type: transaction.type, effectiveDate, createdAt, revision, originalAmount, currency,
+    note, recorder, category: null, rate: source.exchange?.effectiveRate ?? null, usdEquivalent: null, voided: null, source };
 }
 
 type ValidatedFilters = TransactionHistoryFilters & { categoryType: TransactionType | null };
@@ -79,7 +78,7 @@ type ValidatedFilters = TransactionHistoryFilters & { categoryType: TransactionT
 async function validateFilters(db: D1Database, workspaceId: string, filters: Partial<TransactionHistoryFilters>, expenseOnly: boolean): Promise<ValidatedFilters> {
   const { type = "", category = "", month = "", recorder = "", status = "" } = filters;
   const note = filters.note?.trim().toLowerCase() ?? "";
-  if ((type && type !== "income" && type !== "expense" && type !== "transfer") ||
+  if ((type && type !== "income" && type !== "expense" && type !== "transfer" && type !== "exchange") ||
     (month && !isMonth(month)) || (status && status !== "active" && status !== "voided") ||
     (filters.note?.trim().length ?? 0) > expenseNoteMaxLength) throw new RequestError("request");
   let categoryType: TransactionType | null = null;
@@ -91,10 +90,16 @@ async function validateFilters(db: D1Database, workspaceId: string, filters: Par
   return { type, category, categoryType, month, recorder, status, note };
 }
 
-function filteredSource(db: D1Database, workspaceId: string, filters: ValidatedFilters, type: TransactionKind) {
+function movementFilter(type: string) {
+  if (type === "exchange") return " AND tr.received_amount IS NOT NULL";
+  if (type === "transfer") return " AND tr.received_amount IS NULL";
+  return "";
+}
+
+function filteredSource(db: D1Database, workspaceId: string, filters: ValidatedFilters, type: SourceQuery["type"]) {
   const isExpense = type === "expense";
   const sources = { expense: expenseDetails + " WHERE e.household_id = ?", income: incomeDetails + " WHERE i.household_id = ?",
-    transfer: transferSource + " WHERE tr.workspace_id = ?" };
+    transfer: transferSource + " WHERE tr.workspace_id = ?" + movementFilter(filters.type) };
   const dates = { expense: "paidOn", income: "receivedOn", transfer: "effectiveDate" };
   const conditions: string[] = [];
   const values = [workspaceId];
@@ -139,11 +144,11 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
         historicalRecorders: "EXISTS (SELECT 1 FROM income i WHERE i.household_id = m.household_id AND i.recorder_id = m.id)",
       });
     }
-    if (!expenseOnly && (!type || type === "transfer")) {
+    if (!expenseOnly && (!type || type === "transfer" || type === "exchange")) {
       sources.push({
         type: "transfer", rows: filteredSource(db, workspaceId, filters, "transfer"),
-        months: "SELECT DISTINCT substr(tr.effective_date, 1, 7) AS month FROM wallet_transfers tr WHERE tr.workspace_id = ?",
-        historicalRecorders: "EXISTS (SELECT 1 FROM wallet_transfers tr WHERE tr.workspace_id = m.household_id AND tr.recorder_id = m.id)",
+        months: "SELECT DISTINCT substr(tr.effective_date, 1, 7) AS month FROM wallet_transfers tr WHERE tr.workspace_id = ?" + movementFilter(type),
+        historicalRecorders: `EXISTS (SELECT 1 FROM wallet_transfers tr WHERE tr.workspace_id = m.household_id AND tr.recorder_id = m.id${movementFilter(type)})`,
       });
     }
     const [months, recorders, ...sourceResults] = await db.batch([
@@ -163,7 +168,10 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
     const matches: TransactionRow[] = [
       ...expenses.map((row): TransactionRow => ({ type: "expense", id: `expense:${row.id}`, effectiveDate: row.paidOn, row })),
       ...income.map((row): TransactionRow => ({ type: "income", id: `income:${row.id}`, effectiveDate: row.receivedOn, row })),
-      ...transfers.map((row): TransactionRow => ({ type: "transfer", id: `transfer:${row.id}`, effectiveDate: row.effectiveDate, row })),
+      ...transfers.map((row): TransactionRow => {
+        const type = row.receivedAmount === null ? "transfer" : "exchange";
+        return { type, id: `${type}:${row.id}`, effectiveDate: row.effectiveDate, row };
+      }),
     ];
     matches.sort((left, right) => compareKeys(keyOf(left), keyOf(right)));
     const firstOlder = cursor ? matches.findIndex(row => compareKeys(keyOf(row), cursor) > 0) : 0;
@@ -185,7 +193,7 @@ export function workspaceTransactions(db: D1Database, identity: string | null) {
     async history(after: string | null = null, filters: Partial<TransactionHistoryFilters> = {}): Promise<TransactionHistoryPage> {
       const actor = await requireActiveMembership(db, identity);
       const cursor = parseCursor(after);
-      if (cursor && !/^(expense|income|transfer):.+$/.test(cursor[2])) throw new RequestError("request");
+      if (cursor && !/^(expense|income|transfer|exchange):.+$/.test(cursor[2])) throw new RequestError("request");
       return read(actor.workspaceId, cursor, filters);
     },
     async expenseHistory(after: string | null = null, filters: Partial<ExpenseHistoryFilters> = {}): Promise<ExpenseHistoryPage> {

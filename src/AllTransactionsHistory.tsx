@@ -28,8 +28,8 @@ export function AllTransactionsHistory({ lang, version, canManage, onOpen, onEdi
     <HistoryFilters type="all" lang={lang} filters={history.filters} options={history.options} onChange={history.changeFilter} />
     <HistoryResults history={history} lang={lang} type="all" renderRows={rows =>
       <HistoryRows rows={rows} lang={lang} type="all" onOpen={row => onOpen(row.type, row.source.id)}
-        renderActions={canManage ? row => row.type === "transfer" ? <>
-          <Button variant="ghost" className="size-11 p-0" aria-label={t.editTransfer} onClick={() => onEdit(row.type, row.source.id)}><Pencil size={17} aria-hidden /></Button>
+        renderActions={canManage ? row => row.category === null ? <>
+          <Button variant="ghost" className="size-11 p-0" aria-label={row.type === "exchange" ? t.editExchange : t.editTransfer} onClick={() => onEdit(row.type, row.source.id)}><Pencil size={17} aria-hidden /></Button>
           <DeleteTransferAction entry={row.source} lang={lang} iconOnly onDeleted={onChanged} onRefresh={onChanged} />
         </> : <TransactionRowActions record={row} lang={lang} onEdit={() => onEdit(row.type, row.source.id)} onChanged={onChanged} /> : undefined} />}
     />
