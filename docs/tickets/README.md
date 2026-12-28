@@ -69,3 +69,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [06 — Review current balances on Home](wallets-and-balances/06-review-current-balances-on-home.md)
 - [07 — Transfer money between Wallets](wallets-and-balances/07-transfer-money-between-wallets.md)
 - [08 — Exchange USD and LBP](wallets-and-balances/08-exchange-usd-and-lbp.md)
+- [09 — Reconcile Wallet Balances](wallets-and-balances/09-reconcile-wallet-balances.md)
