@@ -1,7 +1,7 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
 import { activateWallets, createWallet, editWallet, listWallets, readWallet } from "./workspace-wallets.ts";
-import { walletsPath } from "../shared/wallets.ts";
-import { exchangesPath, transfersPath } from "../shared/transfers.ts";
+import { walletMovementPath, walletsPath } from "../shared/wallets.ts";
+import { exchangesPath } from "../shared/transfers.ts";
 import { workspaceTransfers } from "./workspace-transfers.ts";
 import { adjustmentsPath } from "../shared/adjustments.ts";
 import { StaleAdjustmentPreview, workspaceAdjustments } from "./workspace-adjustments.ts";
@@ -169,11 +169,11 @@ export function isWalletsPath(path: string) {
 }
 
 export function isWalletMovementPath(path: string) {
-  return [transfersPath, exchangesPath, adjustmentsPath].some(base => path === base || path.startsWith(`${base}/`));
+  return Boolean(walletMovementPath(path));
 }
 
 export async function walletMovementResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
-  const base = [transfersPath, exchangesPath, adjustmentsPath].find(path => url.pathname === path || url.pathname.startsWith(`${path}/`));
+  const base = walletMovementPath(url.pathname);
   if (!base) return problem("not-found", 404);
   const movements = base === adjustmentsPath ? workspaceAdjustments(db, identity) :
     workspaceTransfers(db, identity, base === exchangesPath ? "exchange" : "transfer");

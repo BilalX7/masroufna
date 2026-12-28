@@ -1,10 +1,14 @@
 import type { Currency, Expense, Member } from "./expenses.ts";
 import { parseOpeningBalance, sumNativeAmounts, sumPayments } from "./money.ts";
 import type { Income } from "./income.ts";
-import type { Transfer } from "./transfers.ts";
-import type { Adjustment } from "./adjustments.ts";
+import { exchangesPath, transfersPath, type Transfer } from "./transfers.ts";
+import { adjustmentsPath, type Adjustment } from "./adjustments.ts";
 
 export const walletsPath = "/api/wallets";
+export function walletMovementPath(path: string) {
+  return [transfersPath, exchangesPath, adjustmentsPath].find(base => path === base || path.startsWith(`${base}/`));
+}
+
 export const walletTypes = ["cash", "bank", "electronic", "other"] as const;
 export type WalletType = typeof walletTypes[number];
 export const walletNameMaxLength = 100;

@@ -8,7 +8,7 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
-import { walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
+import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
@@ -40,7 +40,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
     path === walletsPath || path.startsWith(`${walletsPath}/`) ||
-    [transfersPath, exchangesPath, adjustmentsPath].some(base => path === base || path.startsWith(`${base}/`));
+    walletMovementPath(path) !== undefined;
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
     (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
   if (response.status === 401) {

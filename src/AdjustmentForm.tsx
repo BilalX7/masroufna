@@ -52,7 +52,7 @@ export function AdjustmentForm({ source, lang, onClose, onSaved }: {
   const dialog = useModalDialog(() => { if (!pending.current && !failureOpen && !stale && !warning) onClose(); });
   const amount = parseOpeningBalance(count);
   const difference = amount === null ? null : adjustmentDifference(amount, preview.balance);
-  const countError = fieldError === "adjustment-count" ? fieldError : difference === "0" ? "adjustment-zero" : null;
+  const countError = fieldError === "adjustment-count" || fieldError === "adjustment-zero" ? fieldError : null;
 
   function finish(entry: Adjustment & { restoredWallets?: string[] }) {
     showSuccess({ title: initialEntry ? t.adjustmentCorrected : t.adjustmentSaved, detail: <>
@@ -66,7 +66,6 @@ export function AdjustmentForm({ source, lang, onClose, onSaved }: {
     if (pending.current || failure || stale) return;
     if (amount === null) { setFieldError("adjustment-count"); return; }
     if (!reason.trim()) { setFieldError("adjustment-reason"); return; }
-    if (difference === "0") { setFieldError("adjustment-zero"); return; }
     const draft = { countedAmount: amount, reason: reason.trim() };
     pending.current = true;
     setBusy(true);

@@ -128,19 +128,26 @@ test("Balance Adjustments record today's fixed difference once and stay out of c
 
 test("Balance Adjustment revalidation preserves the count, and later Payments preserve the fixed difference", async t => {
   const request = localRequests(await testHousehold(t));
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-27T23:30:00Z") });
   const setup = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
     { name: "Cash count", currency: "USD", type: "cash", openingBalance: "100", isDefault: true },
   ] });
   assert.equal(setup.status, 200);
   const { wallets: [wallet] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  assert.equal(wallet.openingDate, "2026-12-28");
+  t.mock.timers.setTime(Date.parse("2026-12-28T22:30:00Z"));
+  const countDate = "2026-12-29";
   const key = crypto.randomUUID();
-  const input = { walletId: wallet.id, currency: "USD", reviewedBalance: "100", reviewedOn: wallet.openingDate,
+  const input = { walletId: wallet.id, currency: "USD", reviewedBalance: "100", reviewedOn: countDate,
     countedAmount: "130", reason: "Cash count" };
   const record = (body: object, member = "dad") => request("adjustments", { member, method: "POST", body, submissionId: key });
-  const spend = (amount: string) => request("expenses", { member: "dad", method: "POST", submissionId: crypto.randomUUID(), body: {
+  const expenseInput = (amount: string) => ({
     amount, currency: "USD", category: "groceries", payerId: "dad", paidOn: wallet.openingDate,
     walletId: wallet.id, includedInOpeningBalance: false,
-  } });
+  });
+  const spend = (amount: string) => request("expenses", {
+    member: "dad", method: "POST", submissionId: crypto.randomUUID(), body: expenseInput(amount),
+  });
   assert.equal((await record(input, "viewer")).status, 403);
   assert.equal((await record(input, "unknown")).status, 401);
   for (const [body, error] of [
@@ -152,21 +159,29 @@ test("Balance Adjustment revalidation preserves the count, and later Payments pr
     assert.equal(invalid.status, 400);
     assert.deepEqual(await invalid.json(), { error });
   }
-  const previousDay = await record({ ...input, reviewedOn: "2000-01-01" });
+  const previousDay = await record({ ...input, reviewedOn: wallet.openingDate });
   assert.equal(previousDay.status, 409);
-  assert.deepEqual(await previousDay.json(), { error: "adjustment-stale", preview: { balance: "100", currency: "USD", date: wallet.openingDate } });
+  assert.deepEqual(await previousDay.json(), { error: "adjustment-stale", preview: { balance: "100", currency: "USD", date: countDate } });
   assert.equal((await spend("20")).status, 201);
-  const stale = await record(input);
+  const stale = await record({ ...input, countedAmount: input.reviewedBalance });
   assert.equal(stale.status, 409);
-  assert.deepEqual(await stale.json(), { error: "adjustment-stale", preview: { balance: "80", currency: "USD", date: wallet.openingDate } });
+  assert.deepEqual(await stale.json(), { error: "adjustment-stale", preview: { balance: "80", currency: "USD", date: countDate } });
   const recovered = await record({ ...input, reviewedBalance: "80" });
   assert.equal(recovered.status, 201);
-  const { id, originalAmount, recorder } = await recovered.json() as import("../shared/adjustments.ts").Adjustment;
+  const { id, originalAmount, recorder, effectiveDate } = await recovered.json() as import("../shared/adjustments.ts").Adjustment;
   assert.equal(originalAmount, "50");
   assert.equal(recorder.id, "dad");
+  assert.equal(effectiveDate, countDate);
   assert.equal((await request(`adjustments/submissions/${key}`, { member: "dad" })).status, 200);
-  assert.equal((await spend("110")).status, 201);
+  const missedPayment = await spend("111");
+  assert.equal(missedPayment.status, 201);
+  const expense = await missedPayment.json() as Expense;
   const readWallet = async () => await (await request(`wallets/${wallet.id}`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
+  assert.equal((await readWallet()).balance, "19");
+  const correctedPayment = await request(`expenses/${expense.id}`, {
+    member: "dad", method: "PATCH", body: { ...expenseInput("110"), revision: expense.revision },
+  });
+  assert.equal(correctedPayment.status, 200);
   assert.equal((await readWallet()).balance, "20");
   const path = `adjustments/${id}`;
   const readAdjustment = async () => await (await request(path, { member: "viewer" })).json() as import("../shared/adjustments.ts").AdjustmentDetails;
@@ -1770,7 +1785,7 @@ test("mixed Transaction history combines filters, stable ordering, pagination an
   assert.deepEqual(old.summary, { matchCount: 13, ...expenseOther.summary.spent });
   assert.deepEqual(old.paymentMonths, ["2026-11"]);
   const invalidFilters: Record<string, string>[] = [
-    { type: "transfer" }, { status: "paid" }, { category: "invalid" }, { month: "2026-13" }, { after: "invalid" },
+    { type: "unknown" }, { status: "paid" }, { category: "invalid" }, { month: "2026-13" }, { after: "invalid" },
     { after: JSON.stringify(["2026-11-30", "2026-12-01T10:00:00Z", "unqualified"]) },
   ];
   for (const invalid of invalidFilters) {

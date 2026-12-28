@@ -64,7 +64,7 @@ export function AdjustmentScreen({ id, lang, canManage, editing, onBack, onEdit,
 
   return <section className="mx-auto grid max-w-3xl gap-4" aria-labelledby="adjustment-title">
     <Button variant="ghost" className="justify-self-start" onClick={onBack}><ArrowLeft size={17} className="rtl:rotate-180" aria-hidden />{t.back}</Button>
-    <div className="page-card grid gap-4 p-5 sm:p-6">
+    <div className="history-card grid gap-4 p-5 sm:p-6">
       <h1 id="adjustment-title" className="text-2xl font-bold">{t.adjustmentDetails}</h1>
       {error != null ? <div className="grid gap-2">
         <p role="alert">{error === "not-found" ? t.adjustmentNotFound : errorMessage(error, lang)}</p>
