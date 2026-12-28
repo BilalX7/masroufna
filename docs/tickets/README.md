@@ -71,3 +71,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [08 — Exchange USD and LBP](wallets-and-balances/08-exchange-usd-and-lbp.md)
 - [09 — Reconcile Wallet Balances](wallets-and-balances/09-reconcile-wallet-balances.md)
 - [10 — Archive, restore and delete Wallets](wallets-and-balances/10-archive-restore-and-delete-wallets.md)
+- [11 — Review and filter all financial movements](wallets-and-balances/11-review-and-filter-all-financial-movements.md)
