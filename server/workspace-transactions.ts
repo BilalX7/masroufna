@@ -6,6 +6,7 @@ import { transactionKinds, unlinkedWalletFilter, type Transaction, type Transact
   type TransactionKind, type TransactionType, type TransactionWalletOption } from "../shared/transactions.ts";
 import type { WalletMovementKind } from "../shared/transfers.ts";
 import { RequestError } from "./request-error.ts";
+import { isRecordId } from "./request-id.ts";
 import { asExpense, asIncome, expenseDetails, incomeDetails, type ExpenseRow, type IncomeRow } from "./transaction-sources.ts";
 import { activeWorkspaceMember, requireActiveMembership, writerRoleList, type Membership } from "./workspace-memberships.ts";
 import { catalogCategoryType } from "./workspace-categories.ts";
@@ -88,7 +89,7 @@ async function validateFilters(db: D1Database, workspaceId: string, filters: Par
   const { type = "", wallet = "", category = "", month = "", recorder = "", status = "" } = filters;
   const note = filters.note?.trim().toLowerCase() ?? "";
   if ((type && !transactionKinds.includes(type as TransactionKind)) ||
-    (wallet && wallet !== unlinkedWalletFilter && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(wallet)) ||
+    (wallet && wallet !== unlinkedWalletFilter && !isRecordId(wallet)) ||
     (month && !isMonth(month)) || (status && status !== "active" && status !== "voided") ||
     (filters.note?.trim().length ?? 0) > expenseNoteMaxLength) throw new RequestError("request");
   let categoryType: TransactionType | null = null;

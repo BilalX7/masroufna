@@ -17,6 +17,7 @@ import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { RequestError } from "./request-error.ts";
+import { isRecordId } from "./request-id.ts";
 import { NegativeWalletBalance } from "./wallet-balances.ts";
 import { reviewInvitationAcceptance } from "./invitation-links.ts";
 import { acceptWorkspaceInvitation, createWorkspaceInvitation, listWorkspaceMembers, reviewWorkspaceInvitationSubmission, withdrawWorkspaceInvitation } from "./workspace-invitations.ts";
@@ -136,7 +137,7 @@ export async function incomeResponse(request: Request, url: URL, db: D1Database,
     const submission = /^\/api\/income\/submissions\/([0-9a-f-]{36})$/i.exec(url.pathname);
     if (submission && request.method === "GET") return json(await income.lookupSubmission(submission[1]));
     const id = url.pathname.slice(incomePath.length + 1);
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return problem("not-found", 404);
+    if (!isRecordId(id)) return problem("not-found", 404);
     if (request.method === "GET") return json(await income.lookup(id));
     if (request.method === "PATCH" || request.method === "DELETE") {
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
@@ -187,7 +188,7 @@ export async function walletMovementResponse(request: Request, url: URL, db: D1D
     const submission = /^submissions\/([0-9a-f-]{36})$/i.exec(path);
     if (submission && request.method === "GET") return json(await movements.lookupSubmission(submission[1]));
     const id = path;
-    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return problem("not-found", 404);
+    if (!isRecordId(id)) return problem("not-found", 404);
     if (request.method === "GET") return json(await movements.read(id));
     if (request.method === "PATCH") return json(await movements.correct(id, await jsonBody(request)));
     if (request.method === "DELETE") return json(await movements.remove(id, await jsonBody(request)));

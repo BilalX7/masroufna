@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { Language } from "../shared/expenses.ts";
 import type { AdjustmentTransaction, ExpenseTransaction, IncomeTransaction, Transaction, TransactionHistoryPage, TransactionKind, TransferTransaction } from "../shared/transactions.ts";
 import type { Wallet as WalletData } from "../shared/wallets.ts";
+import { transferEffects } from "../shared/transfers.ts";
 import { Amount, EffectiveExchangeRate } from "./components/Amount.tsx";
 import { CategoryChip, CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { Button } from "./components/ui.tsx";
@@ -32,7 +33,7 @@ type WalletContext = Pick<WalletData, "id" | "currency">;
 function walletHistoryAmount(row: HistoryRow, id: string) {
   if (row.type === "expense") return `-${row.originalAmount}`;
   if (row.category !== null || row.type === "adjustment") return row.originalAmount;
-  return row.source.from.id === id ? `-${row.originalAmount}` : row.source.exchange?.receivedAmount ?? row.originalAmount;
+  return transferEffects(row.source).find(effect => effect.id === id)?.amount ?? "0";
 }
 
 function HistoryAmounts({ row, lang, wallet }: { row: HistoryRow; lang: Language; wallet?: WalletContext }) {

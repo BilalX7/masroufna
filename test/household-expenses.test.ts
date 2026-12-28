@@ -110,7 +110,7 @@ test("All Transactions combines Wallet and movement filters with exact totals ac
   assert.equal(setup.status, 200);
   const { wallets: [bank, cash, lira] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
   const included = { ...incomeInput, includedInOpeningBalance: true, walletId: bank.id };
-  for (let count = 0; count < 25; count++) assert.equal((await record("income", included)).status, 201);
+  for (let count = 0; count < 24; count++) assert.equal((await record("income", included)).status, 201);
   t.mock.timers.setTime(Date.parse("2026-12-28T11:00:00Z"));
   const movement = { fromWalletId: bank.id, effectiveDate: date, afterOpeningCounts: true, note };
   const transfer = await record("transfers", { ...movement, toWalletId: cash.id, amount: "10" });
@@ -127,6 +127,8 @@ test("All Transactions combines Wallet and movement filters with exact totals ac
   t.mock.timers.setTime(Date.parse("2026-12-28T12:00:00Z"));
   assert.equal((await record("adjustments", { walletId: bank.id, currency: "USD", reviewedBalance: "68", reviewedOn: date,
     countedAmount: "0", reason: note })).status, 201);
+  t.mock.timers.setTime(Date.parse("2026-12-28T13:00:00Z"));
+  assert.equal((await record("income", { ...included, receivedOn: "2026-12-27" })).status, 201);
   const archive = await request(`wallets/${bank.id}/archive`, { member: "mom", method: "PATCH", submissionId: crypto.randomUUID(),
     body: { archived: true, revision: 0 } });
   assert.equal(archive.status, 200);
@@ -149,6 +151,7 @@ test("All Transactions combines Wallet and movement filters with exact totals ac
   const second = await history({ ...filters, after: first.nextCursor });
   assert.deepEqual(second.summary, first.summary);
   assert.equal(second.nextCursor, null);
+  assert.equal(second.transactions.at(-1)?.effectiveDate, "2026-12-27");
   assert.equal(new Set([...first.transactions, ...second.transactions].map(row => row.id)).size, 29);
   assert.ok(second.transactions.every(row => row.type === "income" && row.source.wallet?.includedInOpeningBalance));
   assert.equal((await history({ ...filters, status: "voided" })).summary.matchCount, 1);
@@ -160,7 +163,12 @@ test("All Transactions combines Wallet and movement filters with exact totals ac
     const outgoing = await history({ wallet: bank.id, type }, "dad");
     assert.equal(incoming.summary.netCashFlow, "0.00");
     assert.equal(incoming.transactions.length, 1);
-    assert.equal(incoming.transactions[0].id, outgoing.transactions[0].id);
+    assert.deepEqual(incoming.transactions[0], outgoing.transactions[0]);
+    const row = incoming.transactions[0];
+    assert.ok(row.type === "transfer" || row.type === "exchange");
+    assert.deepEqual([row.source.from.id, row.source.to.id, row.originalAmount, row.currency],
+      [bank.id, wallet.id, type === "transfer" ? "10" : "20", "USD"]);
+    if (type === "exchange") assert.deepEqual(row.source.exchange, { receivedAmount: "1790000", receivedCurrency: "LBP", effectiveRate: "89500" });
   }
   const metadata = await (await request(`wallets/${bank.id}?view=opening`, { member: "viewer" })).json() as import("../shared/wallets.ts").Wallet;
   assert.equal(metadata.openingBalance, "100");

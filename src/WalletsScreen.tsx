@@ -42,30 +42,27 @@ function WalletTotals({ lang, rate, originalTotals, estimatedValue, preparing }:
   </section>;
 }
 
-function WalletDetails({ id, lang, canManage, onClose, onOpen, onEdit, onChanged }: {
-  id: string; lang: Language; canManage: boolean; onClose: () => void; onChanged: () => void;
+function WalletDetails({ id, lang, canManage, visible, version, onClose, onOpen, onEdit, onChanged }: {
+  id: string; lang: Language; canManage: boolean; visible: boolean; version: number; onClose: () => void; onChanged: () => void;
   onOpen: (type: TransactionKind, id: string) => void; onEdit: (type: TransactionKind, id: string) => void;
 }) {
   const t = copy[lang];
-  const dialog = useModalDialog(onClose);
+  const dialog = useModalDialog(onClose, visible);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const history = useTransactionHistory(attempt, id);
+  const history = useTransactionHistory(version, id);
+  const archivedWallets = new Set(history.options.wallets?.filter(item => item.archived).map(item => item.id));
   useEffect(() => {
     const controller = new AbortController();
     api.wallet(id, controller.signal, "opening").then(next => {
       if (!controller.signal.aborted) { setWallet(next); setError(null); }
     }, cause => { if (!controller.signal.aborted) setError(failureCode(cause)); });
     return () => controller.abort();
-  }, [id, attempt]);
+  }, [id, attempt, version]);
   function refresh() {
     setError(null);
     setAttempt(previous => previous + 1);
-  }
-  function afterChange() {
-    refresh();
-    onChanged();
   }
   return <dialog {...dialog} className="expense-dialog" aria-labelledby="wallet-details-title">
     <div className="expense-dialog-body grid gap-4">
@@ -101,9 +98,9 @@ function WalletDetails({ id, lang, canManage, onClose, onOpen, onEdit, onChanged
       <section className="grid gap-2" aria-labelledby="wallet-history-title">
         <h3 id="wallet-history-title" className="font-semibold">{t.walletHistory}</h3>
         <HistoryResults history={history} lang={lang} type="all" walletHistory renderRows={rows =>
-          <HistoryRows rows={rows} lang={lang} type="all" wallet={wallet} onOpen={row => onOpen(row.type, row.source.id)}
+          <HistoryRows rows={rows} lang={lang} type="all" wallet={wallet} archivedWallets={archivedWallets} onOpen={row => onOpen(row.type, row.source.id)}
             renderActions={canManage ? row =>
-              <TransactionRowActions record={row} lang={lang} onEdit={() => onEdit(row.type, row.source.id)} onChanged={afterChange} /> : undefined} />}
+              <TransactionRowActions record={row} lang={lang} onEdit={() => onEdit(row.type, row.source.id)} onChanged={onChanged} /> : undefined} />}
         />
       </section>
       </>}
@@ -122,9 +119,9 @@ function loadPrepared(scope: string): WalletInput[] {
   } catch { return []; }
 }
 
-export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDetails, onChanged, onOpen, onEdit,
+export function WalletsScreen({ lang, isOwner, canManage, scope, visible, version, details, onDetails, onChanged, onOpen, onEdit,
   onSavedTransfer, onSavedAdjustment }: {
-  lang: Language; isOwner: boolean; canManage: boolean; scope: string; details: string | null; onDetails: (id: string | null) => void;
+  lang: Language; isOwner: boolean; canManage: boolean; scope: string; visible: boolean; version: number; details: string | null; onDetails: (id: string | null) => void;
   onChanged: () => void;
   onOpen: (type: TransactionKind, id: string) => void; onEdit: (type: TransactionKind, id: string) => void;
   onSavedTransfer: (entry: Transfer) => void; onSavedAdjustment: (entry: Adjustment) => void;
@@ -152,7 +149,7 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDeta
       if (!controller.signal.aborted) { setData(next); setError(null); }
     }, cause => { if (!controller.signal.aborted) setError(failureCode(cause)); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, version]);
 
   function storeDraft(next: WalletInput[]) {
     setPrepared(next);
@@ -295,12 +292,14 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDeta
       <p>{t.walletInactive}</p>
     </div>)}
     {form && isOwner && data && <WalletForm lang={lang} editing={form.wallet} initial={form.index === undefined ? undefined : prepared[form.index]} preparing={!active} onSave={save} onReview={review} onClose={() => setForm(null)} />}
-    {details && <WalletDetails key={details} id={details} lang={lang} canManage={canManage} onClose={() => onDetails(null)}
-      onOpen={onOpen} onEdit={onEdit} onChanged={refreshWallets} />}
+    {details && <WalletDetails key={details} id={details} lang={lang} canManage={canManage} visible={visible} version={version}
+      onClose={() => onDetails(null)} onOpen={onOpen} onEdit={onEdit} onChanged={onChanged} />}
     {reconciling && canManage && <AdjustmentForm lang={lang} source={{ wallet: reconciling }}
-      onClose={() => { setReconciling(null); setAttempt(previous => previous + 1); }} onSaved={onSavedAdjustment} />}
+      onClose={() => { setReconciling(null); setAttempt(previous => previous + 1); }}
+      onSaved={entry => { setReconciling(null); onSavedAdjustment(entry); }} />}
     {movementKind && canManage && <TransferForm lang={lang} kind={movementKind}
-      onClose={() => { setMovementKind(null); setAttempt(previous => previous + 1); }} onSaved={onSavedTransfer} />}
+      onClose={() => { setMovementKind(null); setAttempt(previous => previous + 1); }}
+      onSaved={entry => { setMovementKind(null); onSavedTransfer(entry); }} />}
     {confirmActivation && <ActionFeedbackDialog lang={lang} warning={activationError == null}
       title={activationError == null ? t.walletActivate : t.walletActivationFailed}
       description={active ? t.walletActivationChanged : activationError == null ? t.walletActivateConfirm : errorMessage(activationError, lang)} pending={activating}

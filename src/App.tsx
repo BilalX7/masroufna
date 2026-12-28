@@ -391,12 +391,12 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
-        {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
-          onChanged={invalidateHistory}
+        {destination === "wallets" && <div hidden={screen.type !== "wallets"}><Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
+          visible={screen.type === "wallets"} version={historyVersion} onChanged={invalidateHistory}
           details={walletDetail} onDetails={setWalletDetail} onOpen={(type, id) => openTransaction(type, id, "wallets")}
           onEdit={(type, id) => openTransaction(type, id, "wallets", "edit")}
           onSavedAdjustment={entry => showSavedTransaction("adjustment", entry, "wallets")}
-          onSavedTransfer={entry => showSavedTransaction(entry.exchange ? "exchange" : "transfer", entry, "wallets")} /></Suspense>}
+          onSavedTransfer={entry => showSavedTransaction(entry.exchange ? "exchange" : "transfer", entry, "wallets")} /></Suspense></div>}
         {"transaction" in screen && screen.transaction === "adjustment" &&
           <AdjustmentScreen key={`${membershipScope}:${screen.id}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage} editing={screen.type === "edit"}
             onBack={() => navigate(screen.backTo)} onEdit={() => setScreen({ ...screen, type: "edit", fromDetail: true })}
