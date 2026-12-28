@@ -11,6 +11,7 @@ export type TransferInput = {
   amount: string;
   receivedAmount?: string;
   sentCurrency?: Currency;
+  receivedCurrency?: Currency;
   effectiveDate: string;
   afterOpeningCounts?: boolean;
   note: string | null;

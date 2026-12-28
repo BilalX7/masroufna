@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { dateToday } from "../shared/calendar.ts";
 import { expenseNoteMaxLength, type Currency, type Language } from "../shared/expenses.ts";
 import { effectiveExchangeRate, latinDigits, parseAmount } from "../shared/money.ts";
@@ -13,7 +13,7 @@ import { Button, Input, Select, Textarea } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { WalletBalanceReview } from "./WalletBalanceReview.tsx";
 
-type Draft = Omit<TransferInput, "confirmedBalances" | "note" | "afterOpeningCounts" | "receivedAmount" | "sentCurrency"> & {
+type Draft = Omit<TransferInput, "confirmedBalances" | "note" | "afterOpeningCounts" | "receivedAmount" | "sentCurrency" | "receivedCurrency"> & {
   note: string; afterOpeningCounts: boolean; receivedAmount: string;
 };
 
@@ -40,6 +40,7 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
   lang: Language; entry?: Transfer; kind?: WalletMovementKind; onClose: () => void; onSaved: (entry: Transfer) => void;
 }) {
   const t = copy[lang];
+  const amountId = useId();
   const exchange = kind === "exchange";
   const [baseline, setBaseline] = useState(entry);
   const [draft, setDraft] = useState(() => draftFrom(entry));
@@ -52,6 +53,7 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const [reviewedRecord, setReviewedRecord] = useState<Transfer | null>(null);
+  const [directionChanged, setDirectionChanged] = useState(false);
   const [recovered, setRecovered] = useState<Transfer | null>(null);
   const [draftAmountCurrency, setDraftAmountCurrency] = useState<Currency | null>(null);
   const [confirmedAmountCurrency, setConfirmedAmountCurrency] = useState<Currency | null>(null);
@@ -116,7 +118,7 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
     try {
       const input = { fromWalletId: draft.fromWalletId, toWalletId: draft.toWalletId, amount, effectiveDate: draft.effectiveDate,
         afterOpeningCounts: draft.afterOpeningCounts, note: draft.note.trim() || null, confirmedBalances,
-        ...(receivedAmount && { receivedAmount, sentCurrency: from.currency }) };
+        ...(receivedAmount && { receivedAmount, sentCurrency: from.currency, receivedCurrency: to.currency }) };
       finish(baseline ? await api.correctTransfer(baseline.id, { ...input, revision: baseline.revision }, kind) : await api.recordTransfer(input, key.current, kind));
     } catch (cause) {
       const balances = balanceWarning(cause);
@@ -158,20 +160,27 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
       if (baseline && latest && baseline.revision !== latest.revision) {
         const before = draftFrom(baseline);
         const current = draftFrom(latest);
+        const changedDirection = exchange && latest.currency !== baseline.currency &&
+          (draft.fromWalletId !== before.fromWalletId || draft.toWalletId !== before.toWalletId ||
+            draft.amount !== before.amount || draft.receivedAmount !== before.receivedAmount);
         if (draft.amount !== before.amount || draft.receivedAmount !== before.receivedAmount) {
           setDraftAmountCurrency(draftAmountCurrency ?? from?.currency ?? baseline.currency);
         }
         setConfirmedAmountCurrency(null);
         setDraft(previous => ({
-          fromWalletId: previous.fromWalletId === before.fromWalletId ? current.fromWalletId : previous.fromWalletId,
-          toWalletId: previous.toWalletId === before.toWalletId ? current.toWalletId : previous.toWalletId,
-          amount: previous.amount === before.amount ? current.amount : previous.amount,
-          receivedAmount: previous.receivedAmount === before.receivedAmount ? current.receivedAmount : previous.receivedAmount,
+          fromWalletId: changedDirection || previous.fromWalletId !== before.fromWalletId ? previous.fromWalletId : current.fromWalletId,
+          toWalletId: changedDirection || previous.toWalletId !== before.toWalletId ? previous.toWalletId : current.toWalletId,
+          amount: changedDirection || previous.amount !== before.amount ? previous.amount : current.amount,
+          receivedAmount: changedDirection || previous.receivedAmount !== before.receivedAmount ? previous.receivedAmount : current.receivedAmount,
           effectiveDate: previous.effectiveDate === before.effectiveDate ? current.effectiveDate : previous.effectiveDate,
           note: previous.note === before.note ? current.note : previous.note, afterOpeningCounts: false,
         }));
         setBaseline(latest);
         setReviewedRecord(latest);
+        if (changedDirection) {
+          setDirectionChanged(true);
+          return;
+        }
       }
       setReviewed(true);
       setNeedsReview(false);
@@ -181,6 +190,19 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
       pending.current = false;
       setBusy(false);
     }
+  }
+
+  function resolveDirection(useCurrent: boolean) {
+    if (useCurrent && reviewedRecord) {
+      const current = draftFrom(reviewedRecord);
+      setDraft(previous => ({ ...previous, fromWalletId: current.fromWalletId, toWalletId: current.toWalletId,
+        amount: current.amount, receivedAmount: current.receivedAmount }));
+      setDraftAmountCurrency(null);
+    }
+    setDirectionChanged(false);
+    setNeedsReview(false);
+    setReviewed(true);
+    setFailure(null);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -229,20 +251,22 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
               <p>{t.transferRecheckAmount}</p>
               <label className="flex items-center gap-2"><input type="checkbox" className="size-5 shrink-0 accent-primary"
                 checked={confirmedAmountCurrency === from.currency} onChange={event => setConfirmedAmountCurrency(event.target.checked ? from.currency : null)} />
-                {t.transferConfirmAmount} <bdi>{from.currency}</bdi>
+                {exchange ? t.exchangeConfirmAmounts : <>{t.transferConfirmAmount} <bdi>{from.currency}</bdi></>}
               </label>
             </div>}
             {fieldError("transfer-pair", "transfer-currency", "exchange-currency")}
             <div className="field-grid stack-narrow">
               <label className="grid gap-1.5 text-sm font-semibold">
-                <span>{exchange ? t.exchangeSent : t.transferAmount}{exchange && from && <> · <bdi>{from.currency}</bdi></>}</span>
-                <Input aria-label={exchange ? t.exchangeSent : t.transferAmount} dir="ltr" className="money" inputMode="decimal" maxLength={64}
+                <span>{exchange ? t.exchangeSent : t.transferAmount}{exchange && from && <> · <bdi id={`${amountId}-sent`}>{from.currency}</bdi></>}</span>
+                <Input aria-label={exchange ? t.exchangeSent : t.transferAmount} aria-describedby={exchange && from ? `${amountId}-sent` : undefined}
+                  dir="ltr" className="money" inputMode="decimal" maxLength={64}
                   value={draft.amount} onChange={event => set("amount", latinDigits(event.target.value))} />
                 {fieldError("amount")}
               </label>
               {exchange && <label className="grid gap-1.5 text-sm font-semibold">
-                <span>{t.exchangeReceived}{to && <> · <bdi>{to.currency}</bdi></>}</span>
-                <Input aria-label={t.exchangeReceived} dir="ltr" className="money" inputMode="decimal" maxLength={64}
+                <span>{t.exchangeReceived}{to && <> · <bdi id={`${amountId}-received`}>{to.currency}</bdi></>}</span>
+                <Input aria-label={t.exchangeReceived} aria-describedby={to ? `${amountId}-received` : undefined}
+                  dir="ltr" className="money" inputMode="decimal" maxLength={64}
                   value={draft.receivedAmount} onChange={event => set("receivedAmount", latinDigits(event.target.value))} />
                 {fieldError("exchange-received")}
               </label>}
@@ -289,10 +313,13 @@ export function TransferForm({ lang, entry, kind = "transfer", onClose, onSaved 
     {warning && <WalletBalanceReview lang={lang} balances={warning} busy={busy} onConfirm={() => void save(warning)} onCancel={() => setWarning(null)} />}
     {failure != null && <ActionErrorDialog lang={lang}
       title={recovered ? (exchange ? t.exchangeFound : t.transferFound) : (exchange ? t.exchangeSaveFailed : t.transferSaveFailed)} resolved={recovered !== null}
-      description={recovered ? (exchange ? t.exchangeReviewConfirmed : t.transferReviewConfirmed) :
+      description={directionChanged ? t.exchangeDirectionChanged : recovered ? (exchange ? t.exchangeReviewConfirmed : t.transferReviewConfirmed) :
         needsReview ? (exchange ? t.exchangeReviewHelp : t.transferReviewHelp) :
           reviewed && !baseline ? (exchange ? t.exchangeAbsent : t.transferAbsent) : errorMessage(failure, lang)}
-      pending={busy} onDismiss={() => setFailure(null)} actions={<>
+      pending={busy} onDismiss={() => setFailure(null)} actions={directionChanged ? <>
+        <Button variant="outline" onClick={() => resolveDirection(false)}>{t.exchangeKeepDraft}</Button>
+        <Button onClick={() => resolveDirection(true)}>{t.exchangeUseCurrent}</Button>
+      </> : <>
         <Button variant="outline" disabled={busy} onClick={() => setFailure(null)}>{t.backToDraft}</Button>
         {recovered ? <Button onClick={() => onSaved(recovered)}>{exchange ? t.viewSavedExchange : t.viewSavedTransfer}</Button> :
           needsReview && <Button disabled={busy} onClick={() => void review()}>{reviewLabel}</Button>}

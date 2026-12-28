@@ -48,13 +48,15 @@ function transferInput(input: Record<string, unknown>, exchange: boolean) {
   if (amount === null) throw new RequestError("amount");
   const receivedAmount = exchange ? parseAmount(input.receivedAmount) : null;
   if (exchange && receivedAmount === null) throw new RequestError("exchange-received");
-  const sentCurrency = input.sentCurrency;
-  if (exchange && sentCurrency !== "USD" && sentCurrency !== "LBP") throw new RequestError("exchange-currency");
-  if (!exchange && (input.receivedAmount !== undefined || sentCurrency !== undefined)) throw new RequestError("request");
+  const { sentCurrency, receivedCurrency } = input;
+  if (exchange && !((sentCurrency === "USD" && receivedCurrency === "LBP") ||
+    (sentCurrency === "LBP" && receivedCurrency === "USD"))) throw new RequestError("exchange-currency");
+  if (!exchange && (input.receivedAmount !== undefined || sentCurrency !== undefined || receivedCurrency !== undefined)) throw new RequestError("request");
   if (!isCalendarDate(effectiveDate) || effectiveDate > dateToday()) throw new RequestError("transfer-date");
   if (note != null && (typeof note !== "string" || note.trim().length > expenseNoteMaxLength)) throw new RequestError("note");
   if (afterOpeningCounts !== undefined && typeof afterOpeningCounts !== "boolean") throw new RequestError("transfer-opening");
-  return { fromWalletId, toWalletId, effectiveDate, originalAmount: amount, ...(receivedAmount && { receivedAmount, sentCurrency }),
+  return { fromWalletId, toWalletId, effectiveDate, originalAmount: amount, ...(receivedAmount && {
+    receivedAmount, sentCurrency, expectedReceivedCurrency: receivedCurrency }),
     note: typeof note === "string" ? note.trim() || null : null, afterOpeningCounts };
 }
 
@@ -70,8 +72,10 @@ async function reviewTransfer(db: D1Database, workspaceId: string, submitted: Re
       throw new RequestError("wallet-unavailable", 409);
     }
     const exchange = draft.receivedAmount !== undefined;
-    if ((from.currency !== to.currency) !== exchange) throw new RequestError(exchange ? "exchange-currency" : "transfer-currency");
-    if (exchange && from.currency !== draft.sentCurrency) throw new RequestError("exchange-currency-changed", 409);
+    if (exchange && (from.currency !== draft.sentCurrency || to.currency !== draft.expectedReceivedCurrency)) {
+      throw new RequestError("exchange-currency-changed", 409);
+    }
+    if (!exchange && from.currency !== to.currency) throw new RequestError("transfer-currency");
     const openingDate = from.openingDate > to.openingDate ? from.openingDate : to.openingDate;
     if (draft.effectiveDate < openingDate) throw new RequestError("transfer-date");
     const unchangedOccurrence = current?.effectiveDate === draft.effectiveDate && current.fromWalletId === from.id && current.toWalletId === to.id;

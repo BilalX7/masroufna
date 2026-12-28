@@ -100,11 +100,11 @@ test("Currency Exchanges preserve both native amounts and stay out of cash flow"
   ] });
   assert.equal(setup.status, 200);
   const { wallets: [usd, lbp, spare] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
-  const input = { fromWalletId: usd.id, toWalletId: lbp.id, amount: "100", receivedAmount: "8950000", sentCurrency: "USD",
+  const input = { fromWalletId: usd.id, toWalletId: lbp.id, amount: "100", receivedAmount: "8950000", sentCurrency: "USD", receivedCurrency: "LBP",
     effectiveDate: usd.openingDate, afterOpeningCounts: true, note: "Exchange cash" };
   const record = (body: object, member = "dad", submissionId = crypto.randomUUID()) => request("exchanges", { member, method: "POST", body, submissionId });
   assert.equal((await record(input, "viewer")).status, 403);
-  for (const invalid of [{ ...input, receivedAmount: "0" }, { ...input, amount: "0" }, { ...input, toWalletId: spare.id },
+  for (const invalid of [{ ...input, receivedAmount: "0" }, { ...input, amount: "0" }, { ...input, toWalletId: spare.id, receivedCurrency: "USD" },
     { ...input, afterOpeningCounts: false }, { ...input, effectiveDate: "2000-01-01" }, { ...input, effectiveDate: "9999-12-31" }]) {
     assert.equal((await record(invalid)).status, 400);
   }
@@ -117,8 +117,10 @@ test("Currency Exchanges preserve both native amounts and stay out of cash flow"
   const exchange = await responses[0].json() as import("../shared/transfers.ts").Transfer;
   assert.equal((await responses[1].json() as typeof exchange).id, exchange.id);
   assert.deepEqual(exchange.exchange, { receivedAmount: "8950000", receivedCurrency: "LBP", effectiveRate: "89500" });
-  assert.equal((await record({ ...input, sentCurrency: "LBP" })).status, 409);
-  const reverse = await record({ ...input, fromWalletId: lbp.id, toWalletId: usd.id, amount: "4475000", receivedAmount: "50", sentCurrency: "LBP" });
+  assert.equal((await record({ ...input, toWalletId: spare.id })).status, 409);
+  assert.equal((await record({ ...input, sentCurrency: "LBP", receivedCurrency: "USD" })).status, 409);
+  const reverse = await record({ ...input, fromWalletId: lbp.id, toWalletId: usd.id, amount: "4475000", receivedAmount: "50",
+    sentCurrency: "LBP", receivedCurrency: "USD" });
   assert.equal(reverse.status, 201);
   const readWallet = async (id: string) => (await (await request(`wallets/${id}`, { member: "viewer" })).json()) as import("../shared/wallets.ts").Wallet;
   assert.equal((await readWallet(usd.id)).balance, "150");
