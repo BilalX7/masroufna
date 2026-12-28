@@ -3,6 +3,8 @@ import { activateWallets, createWallet, editWallet, listWallets, readWallet } fr
 import { walletsPath } from "../shared/wallets.ts";
 import { exchangesPath, transfersPath } from "../shared/transfers.ts";
 import { workspaceTransfers } from "./workspace-transfers.ts";
+import { adjustmentsPath } from "../shared/adjustments.ts";
+import { StaleAdjustmentPreview, workspaceAdjustments } from "./workspace-adjustments.ts";
 import { dateToday } from "../shared/calendar.ts";
 import { incomePath } from "../shared/income.ts";
 import { workspaceIncome } from "./workspace-income.ts";
@@ -166,30 +168,32 @@ export function isWalletsPath(path: string) {
   return path === walletsPath || path.startsWith(`${walletsPath}/`);
 }
 
-export function isTransfersPath(path: string) {
-  return [transfersPath, exchangesPath].some(base => path === base || path.startsWith(`${base}/`));
+export function isWalletMovementPath(path: string) {
+  return [transfersPath, exchangesPath, adjustmentsPath].some(base => path === base || path.startsWith(`${base}/`));
 }
 
-export async function transfersResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
-  const exchange = url.pathname === exchangesPath || url.pathname.startsWith(`${exchangesPath}/`);
-  const base = exchange ? exchangesPath : transfersPath;
-  const transfers = workspaceTransfers(db, identity, exchange ? "exchange" : "transfer");
+export async function walletMovementResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
+  const base = [transfersPath, exchangesPath, adjustmentsPath].find(path => url.pathname === path || url.pathname.startsWith(`${path}/`));
+  if (!base) return problem("not-found", 404);
+  const movements = base === adjustmentsPath ? workspaceAdjustments(db, identity) :
+    workspaceTransfers(db, identity, base === exchangesPath ? "exchange" : "transfer");
   try {
     if (request.method !== "GET" && !sameOrigin(request, url)) return problem("forbidden", 403);
     if (url.pathname === base && request.method === "POST") {
-      return json(await transfers.record(await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
+      return json(await movements.record(await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
     }
     const path = url.pathname.slice(base.length + 1);
     const submission = /^submissions\/([0-9a-f-]{36})$/i.exec(path);
-    if (submission && request.method === "GET") return json(await transfers.lookupSubmission(submission[1]));
+    if (submission && request.method === "GET") return json(await movements.lookupSubmission(submission[1]));
     const id = path;
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return problem("not-found", 404);
-    if (request.method === "GET") return json(await transfers.read(id));
-    if (request.method === "PATCH") return json(await transfers.correct(id, await jsonBody(request)));
-    if (request.method === "DELETE") return json(await transfers.remove(id, await jsonBody(request)));
+    if (request.method === "GET") return json(await movements.read(id));
+    if (request.method === "PATCH") return json(await movements.correct(id, await jsonBody(request)));
+    if (request.method === "DELETE") return json(await movements.remove(id, await jsonBody(request)));
     return problem("request", 405);
   } catch (error) {
     if (error instanceof NegativeWalletBalance) return json({ error: error.code, balances: error.balances }, error.status);
+    if (error instanceof StaleAdjustmentPreview) return json({ error: error.code, preview: error.preview }, error.status);
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

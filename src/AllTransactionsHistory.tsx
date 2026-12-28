@@ -9,6 +9,7 @@ import { TransactionRowActions } from "./TransactionRowActions.tsx";
 import { useHistory, type HistoryPage } from "./useHistory.ts";
 import { Button } from "./components/ui.tsx";
 import { DeleteTransferAction } from "./TransferScreen.tsx";
+import { DeleteAdjustmentAction } from "./AdjustmentScreen.tsx";
 
 type AllFilters = Omit<TransactionHistoryFilters, "type">;
 const emptyFilters: AllFilters = { note: "", category: "", month: "", recorder: "", status: "" };
@@ -29,8 +30,9 @@ export function AllTransactionsHistory({ lang, version, canManage, onOpen, onEdi
     <HistoryResults history={history} lang={lang} type="all" renderRows={rows =>
       <HistoryRows rows={rows} lang={lang} type="all" onOpen={row => onOpen(row.type, row.source.id)}
         renderActions={canManage ? row => row.category === null ? <>
-          <Button variant="ghost" className="size-11 p-0" aria-label={row.type === "exchange" ? t.editExchange : t.editTransfer} onClick={() => onEdit(row.type, row.source.id)}><Pencil size={17} aria-hidden /></Button>
-          <DeleteTransferAction entry={row.source} lang={lang} iconOnly onDeleted={onChanged} onRefresh={onChanged} />
+          <Button variant="ghost" className="size-11 p-0" aria-label={row.type === "adjustment" ? t.editAdjustment : row.type === "exchange" ? t.editExchange : t.editTransfer} onClick={() => onEdit(row.type, row.source.id)}><Pencil size={17} aria-hidden /></Button>
+          {row.type === "adjustment" ? <DeleteAdjustmentAction entry={row.source} lang={lang} iconOnly onDeleted={onChanged} onRefresh={onChanged} /> :
+            <DeleteTransferAction entry={row.source} lang={lang} iconOnly onDeleted={onChanged} onRefresh={onChanged} />}
         </> : <TransactionRowActions record={row} lang={lang} onEdit={() => onEdit(row.type, row.source.id)} onChanged={onChanged} /> : undefined} />}
     />
   </section>;

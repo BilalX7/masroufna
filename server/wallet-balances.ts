@@ -16,9 +16,11 @@ const applicableTransfers = `(SELECT json_group_array(amount) FROM (
   UNION ALL
   SELECT id, COALESCE(received_amount, original_amount) AS amount FROM wallet_transfers WHERE to_wallet_id = w.id AND workspace_id = w.workspace_id
   ORDER BY id))`;
-export const walletMovementGuard = `${applicableIncome} = ? AND ${applicablePayments} = ? AND ${applicableTransfers} = ?`;
+const applicableAdjustments = `(SELECT json_group_array(original_amount) FROM (
+  SELECT original_amount FROM wallet_adjustments WHERE wallet_id = w.id AND workspace_id = w.workspace_id ORDER BY id))`;
+export const walletMovementGuard = `${applicableIncome} = ? AND ${applicablePayments} = ? AND ${applicableTransfers} = ? AND ${applicableAdjustments} = ?`;
 export function walletMovementValues(row: WalletRow) {
-  return [row.applicableIncome, row.applicablePayments, row.applicableTransfers];
+  return [row.applicableIncome, row.applicablePayments, row.applicableTransfers, row.applicableAdjustments];
 }
 
 export const walletHasFinancialReferences = `(EXISTS (SELECT 1 FROM income WHERE wallet_id = w.id)
@@ -27,20 +29,24 @@ export const walletHasFinancialReferences = `(EXISTS (SELECT 1 FROM income WHERE
   OR EXISTS (SELECT 1 FROM expense_corrections c WHERE json_extract(c.previous_values, '$.wallet.id') = w.id)
   OR EXISTS (SELECT 1 FROM wallet_transfers WHERE from_wallet_id = w.id)
   OR EXISTS (SELECT 1 FROM wallet_transfers WHERE to_wallet_id = w.id)
+  OR EXISTS (SELECT 1 FROM wallet_adjustments WHERE wallet_id = w.id)
   OR EXISTS (SELECT 1 FROM transfer_corrections c WHERE json_extract(c.previous_values, '$.fromWalletId') = w.id)
   OR EXISTS (SELECT 1 FROM transfer_corrections c WHERE json_extract(c.previous_values, '$.toWalletId') = w.id))`;
 
 export const walletProjection = `w.id, w.name, w.currency, w.type, w.opening_balance AS openingBalance,
   w.opening_date AS openingDate, w.is_default AS isDefault, w.archived, w.revision,
-  ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments, ${applicableTransfers} AS applicableTransfers`;
+  ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments, ${applicableTransfers} AS applicableTransfers,
+  ${applicableAdjustments} AS applicableAdjustments`;
 
-export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "income" | "expenses" | "transfers" | "openingBalanceCorrections"> & {
-  isDefault: number; archived: number; hasFinancialReferences?: number; applicableIncome: string; applicablePayments: string; applicableTransfers: string;
+export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "income" | "expenses" | "transfers" | "adjustments" | "openingBalanceCorrections"> & {
+  isDefault: number; archived: number; hasFinancialReferences?: number; applicableIncome: string; applicablePayments: string;
+  applicableTransfers: string; applicableAdjustments: string;
 };
 
-export function walletFromRow({ applicableIncome, applicablePayments, applicableTransfers, ...row }: WalletRow): Wallet {
+export function walletFromRow({ applicableIncome, applicablePayments, applicableTransfers, applicableAdjustments, ...row }: WalletRow): Wallet {
   return { ...row, balance: sumNativeAmounts([row.openingBalance, ...JSON.parse(applicableIncome) as string[],
-    ...(JSON.parse(applicablePayments) as string[]).map(amount => `-${amount}`), ...JSON.parse(applicableTransfers) as string[]]),
+    ...(JSON.parse(applicablePayments) as string[]).map(amount => `-${amount}`), ...JSON.parse(applicableTransfers) as string[],
+    ...JSON.parse(applicableAdjustments) as string[]]),
     isDefault: row.isDefault === 1, archived: row.archived === 1, hasFinancialReferences: row.hasFinancialReferences === 1 };
 }
 

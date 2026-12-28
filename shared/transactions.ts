@@ -1,10 +1,11 @@
 import type { Category, Currency, Expense, ExpenseHistoryFilters, ExpenseVoid, Member } from "./expenses.ts";
 import type { Income } from "./income.ts";
 import type { Transfer, WalletMovementKind } from "./transfers.ts";
+import type { Adjustment } from "./adjustments.ts";
 
 export const transactionsPath = "/api/transactions";
 export type TransactionType = "income" | "expense";
-export type TransactionKind = TransactionType | WalletMovementKind;
+export type TransactionKind = TransactionType | WalletMovementKind | "adjustment";
 
 type TransactionFields = {
   effectiveDate: string;
@@ -44,7 +45,13 @@ export type TransferTransaction = Omit<TransactionFields, "usdEquivalent" | "rat
   source: Transfer;
 };
 
-export type Transaction = ExpenseTransaction | IncomeTransaction | TransferTransaction;
+export type AdjustmentTransaction = Omit<TransferTransaction, "id" | "type" | "source"> & {
+  id: `adjustment:${string}`;
+  type: "adjustment";
+  source: Adjustment;
+};
+
+export type Transaction = ExpenseTransaction | IncomeTransaction | TransferTransaction | AdjustmentTransaction;
 
 export type TransactionHistoryFilters = ExpenseHistoryFilters & {
   type: string;

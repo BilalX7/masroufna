@@ -2,6 +2,7 @@ import type { Currency, Expense, Member } from "./expenses.ts";
 import { parseOpeningBalance, sumNativeAmounts, sumPayments } from "./money.ts";
 import type { Income } from "./income.ts";
 import type { Transfer } from "./transfers.ts";
+import type { Adjustment } from "./adjustments.ts";
 
 export const walletsPath = "/api/wallets";
 export const walletTypes = ["cash", "bank", "electronic", "other"] as const;
@@ -23,7 +24,7 @@ export type OpeningBalanceCorrection = {
 
 export type Wallet = WalletInput & {
   id: string; openingDate: string; balance: string; archived: boolean; revision: number; hasFinancialReferences: boolean;
-  income?: Income[]; expenses?: Expense[]; transfers?: Transfer[]; openingBalanceCorrections?: OpeningBalanceCorrection[];
+  income?: Income[]; expenses?: Expense[]; transfers?: Transfer[]; adjustments?: Adjustment[]; openingBalanceCorrections?: OpeningBalanceCorrection[];
 };
 
 export const walletCorrectionReasonMaxLength = 500;

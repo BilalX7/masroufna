@@ -8,13 +8,15 @@ import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
 import { walletProjection, walletFromRow, walletHasFinancialReferences, walletMovementGuard, walletMovementValues, requireBalanceConfirmation, type WalletRow } from "./wallet-balances.ts";
 import { asTransfer, transferSource, type TransferRow } from "./workspace-transfers.ts";
+import { asAdjustment, adjustmentSource, type AdjustmentRow } from "./workspace-adjustments.ts";
 import { asIncome, incomeDetails, type IncomeRow, asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 
 const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
 const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences`;
 const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived, revision";
-type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "applicableTransfers" | "hasFinancialReferences">;
-const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]", applicableTransfers: "[]", hasFinancialReferences: 0 });
+type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "applicableTransfers" | "applicableAdjustments" | "hasFinancialReferences">;
+const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]",
+  applicableTransfers: "[]", applicableAdjustments: "[]", hasFinancialReferences: 0 });
 
 export async function activateWallets(db: D1Database, identity: string | null, input: unknown, submissionId: string | null): Promise<WalletOverview> {
   const owner = await requireWorkspaceOwner(db, identity);
@@ -63,7 +65,7 @@ export async function listWallets(db: D1Database, identity: string | null): Prom
 
 export async function readWallet(db: D1Database, identity: string | null, id: string): Promise<Wallet> {
   const member = await requireActiveMembership(db, identity);
-  const [walletResult, entries, paymentEntries, history, movements] = await db.batch([
+  const [walletResult, entries, paymentEntries, history, movements, counts] = await db.batch([
     db.prepare(`SELECT ${managementProjection} FROM wallets w WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
       .bind(member.workspaceId, id, member.workspaceId, member.id),
     db.prepare(`${incomeDetails} WHERE i.household_id = ? AND i.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
@@ -80,6 +82,8 @@ export async function readWallet(db: D1Database, identity: string | null, id: st
     db.prepare(`${transferSource} WHERE tr.workspace_id = ? AND (tr.from_wallet_id = ? OR tr.to_wallet_id = ?)
       AND EXISTS (${activeWorkspaceMember}) ORDER BY tr.effective_date DESC, tr.created_at DESC, tr.id DESC`)
       .bind(member.workspaceId, id, id, member.workspaceId, member.id),
+    db.prepare(`${adjustmentSource} WHERE a.workspace_id = ? AND a.wallet_id = ? AND EXISTS (${activeWorkspaceMember})
+      ORDER BY a.effective_date DESC, a.created_at DESC, a.id DESC`).bind(member.workspaceId, id, member.workspaceId, member.id),
   ]);
   const row = walletResult.results[0] as WalletRow | undefined;
   if (!row) throw new RequestError("wallet-not-found", 404);
@@ -90,8 +94,9 @@ export async function readWallet(db: D1Database, identity: string | null, id: st
     ...entry, correctedBy: { id: editorId, name: editorName, nameAr: editorNameAr },
   }));
   const transfers = (movements.results as TransferRow[]).map(asTransfer);
+  const adjustments = (counts.results as AdjustmentRow[]).map(asAdjustment);
   return { ...walletFromRow(row), ...(income.length && { income }), ...(expenses.length && { expenses }), ...(transfers.length && { transfers }),
-    ...(openingBalanceCorrections.length && { openingBalanceCorrections }) };
+    ...(adjustments.length && { adjustments }), ...(openingBalanceCorrections.length && { openingBalanceCorrections }) };
 }
 
 export async function editWallet(db: D1Database, identity: string | null, id: string, input: unknown, submissionId: string | null): Promise<Wallet> {

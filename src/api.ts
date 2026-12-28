@@ -7,12 +7,13 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
+import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
 import { walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
 export class ApiError extends Error {
-  constructor(readonly code: unknown, readonly balances?: ProjectedWalletBalance[]) { super("The request did not succeed."); }
+  constructor(readonly code: unknown, readonly balances?: ProjectedWalletBalance[], readonly preview?: unknown) { super("The request did not succeed."); }
 }
 
 export function balanceWarning(error: unknown) {
@@ -39,7 +40,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
     path === walletsPath || path.startsWith(`${walletsPath}/`) ||
-    [transfersPath, exchangesPath].some(base => path === base || path.startsWith(`${base}/`));
+    [transfersPath, exchangesPath, adjustmentsPath].some(base => path === base || path.startsWith(`${base}/`));
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
     (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
   if (response.status === 401) {
@@ -55,7 +56,8 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (!signal?.aborted && membershipRequest && response.status === 403) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   if (!response.ok) {
     const balances = data && typeof data === "object" && "balances" in data && Array.isArray(data.balances) ? data.balances : undefined;
-    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances);
+    const preview = data && typeof data === "object" && "preview" in data ? data.preview : undefined;
+    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances, preview);
   }
   if (data === null) throw new ApiError("unavailable");
   return data as T;
@@ -145,6 +147,16 @@ export const api = {
     if (!isWallet(wallet) || wallet.id !== id) throw new ApiError("unavailable");
     return wallet;
   },
+  adjustment: (id: string, signal?: AbortSignal) =>
+    request<AdjustmentDetails>(`${adjustmentsPath}/${encodeURIComponent(id)}`, undefined, undefined, signal),
+  lookupAdjustmentSubmission: (key: string) =>
+    request<Adjustment>(`${adjustmentsPath}/submissions/${encodeURIComponent(key)}`),
+  recordAdjustment: (input: AdjustmentInput, key: string) =>
+    request<Adjustment>(adjustmentsPath, input, "POST", undefined, key),
+  correctAdjustment: (id: string, input: AdjustmentCorrectionInput) =>
+    request<Adjustment & { restoredWallets?: string[] }>(`${adjustmentsPath}/${encodeURIComponent(id)}`, input, "PATCH"),
+  deleteAdjustment: (id: string, revision: number, balances?: ProjectedWalletBalance[]) =>
+    deleteTransaction(`${adjustmentsPath}/${encodeURIComponent(id)}`, revision, balances),
   transfer: (id: string, signal?: AbortSignal, kind: WalletMovementKind = "transfer") =>
     request<TransferDetails>(`${movementPath[kind]}/${encodeURIComponent(id)}`, undefined, undefined, signal),
   lookupTransferSubmission: (key: string, signal?: AbortSignal, kind: WalletMovementKind = "transfer") =>

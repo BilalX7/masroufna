@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, HandCoins, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Language } from "../shared/expenses.ts";
-import type { ExpenseTransaction, IncomeTransaction, Transaction, TransactionHistoryPage, TransactionKind, TransferTransaction } from "../shared/transactions.ts";
+import type { AdjustmentTransaction, ExpenseTransaction, IncomeTransaction, Transaction, TransactionHistoryPage, TransactionKind, TransferTransaction } from "../shared/transactions.ts";
 import { Amount, EffectiveExchangeRate } from "./components/Amount.tsx";
 import { CategoryChip, CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { Button } from "./components/ui.tsx";
@@ -9,7 +9,7 @@ import { copy, errorMessage, historyResultLabel, numberText, parentName, readabl
 import type { HistoryResultsState, HistorySummary as HistorySummaryData, HistoryView } from "./useHistory.ts";
 
 type LedgerFields<T extends Transaction> = Pick<T, "id" | "type" | "source" | "effectiveDate" | "note" | "category" | "recorder" | "originalAmount" | "currency" | "usdEquivalent" | "voided">;
-export type HistoryRow = LedgerFields<ExpenseTransaction> | LedgerFields<IncomeTransaction> | LedgerFields<TransferTransaction>;
+export type HistoryRow = LedgerFields<ExpenseTransaction> | LedgerFields<IncomeTransaction> | LedgerFields<TransferTransaction> | LedgerFields<AdjustmentTransaction>;
 
 function historyPresentation(lang: Language, type: HistoryView) {
   const t = copy[lang];
@@ -29,10 +29,10 @@ function historyPresentation(lang: Language, type: HistoryView) {
 function HistoryAmounts({ row, lang }: { row: HistoryRow; lang: Language }) {
   const t = copy[lang];
   if (row.category === null) {
-    const exchange = row.source.exchange;
+    const exchange = row.type === "adjustment" ? undefined : row.source.exchange;
     return <span className="grid gap-0.5">
       {exchange && <span className="sr-only">{t.exchangeSent}</span>}
-      <Amount value={row.originalAmount} currency={row.currency} minimumFractionDigits={row.currency === "USD" ? 2 : 0}
+      <Amount value={row.originalAmount} currency={row.currency} minimumFractionDigits={row.currency === "USD" ? 2 : 0} signDisplay={row.type === "adjustment" ? "always" : "auto"}
         className="money whitespace-normal font-semibold [overflow-wrap:anywhere]" />
       {exchange && <>
         <span className="sr-only">{t.exchangeReceived}</span>
@@ -77,6 +77,7 @@ function TransactionBadge({ type, lang }: { type: TransactionKind; lang: Languag
 
 function TransactionWalletLabel({ row, lang, className }: { row: HistoryRow; lang: Language; className?: string }) {
   const t = copy[lang];
+  if (row.type === "adjustment") return <bdi className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>{row.source.wallet.name}</bdi>;
   if (row.category === null) return <span className={`text-xs text-muted-foreground [overflow-wrap:anywhere] ${className ?? ""}`}>
     <span className="sr-only">{t.transferFrom} </span><bdi>{row.source.from.name}</bdi> <span aria-hidden className="inline-block rtl:rotate-180">→</span>{" "}
     <span className="sr-only">{t.transferTo} </span><bdi>{row.source.to.name}</bdi>
@@ -152,7 +153,8 @@ export function HistoryRows<Row extends HistoryRow>({ rows, lang, type, onOpen, 
   const columns = [labels.date, ...(combined ? [t.transactionType] : []), t.note, t.category, labels.amount, t.recorder];
   if (renderActions) columns.push(t.expenseActions);
   const actions = (row: Row) => renderActions && <div className="flex items-center gap-0.5">{renderActions(row)}</div>;
-  const detailLabel = (row: Row) => ({ income: t.incomeDetails, expense: t.details, transfer: t.transferDetails, exchange: t.exchangeDetails })[row.type];
+  const detailLabel = (row: Row) => ({ income: t.incomeDetails, expense: t.details, transfer: t.transferDetails,
+    exchange: t.exchangeDetails, adjustment: t.adjustmentDetails })[row.type];
   const amountColor = (row: Row) => combined && !row.voided && row.category !== null ? row.type === "income" ? "text-primary" : "text-destructive" : "";
 
   return <div className="history-card min-w-0">

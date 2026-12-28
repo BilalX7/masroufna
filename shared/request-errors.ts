@@ -4,5 +4,6 @@ export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "expense-submiss
   "wallet-currency-referenced" | "wallet-currency-review" | "wallet-opening-reason" |
   "transfer-pair" | "transfer-currency" | "transfer-date" | "transfer-opening" | "transfer-submission-used" | "transfer-submission-gone" |
   "exchange-currency" | "exchange-received" | "exchange-currency-changed" |
+  "adjustment-count" | "adjustment-reason" | "adjustment-zero" | "adjustment-stale" | "adjustment-submission-used" | "adjustment-submission-gone" |
   "rate" | "category" | "income-category" | "category-name" | "category-name-taken" | "category-icon" | "category-color" | "category-unavailable" | "category-last-active" | "category-current-reference" | "category-correction-reference" | "payer" | "payment-date" | "income-date" | "billing-months" | "note" | "month" | "request" | "unavailable" | "conflict" |
   "wallet-name" | "wallet-name-taken" | "wallet-type" | "wallet-opening-balance" | "wallet-default-taken" | "wallet-tracking-inactive" | "wallet-submission-used" | "wallet-not-found" | "wallet-required" | "wallet-unavailable" | "wallet-opening-inclusion" | "wallet-negative-balance" | "voided" | "invite-email" | "invite-role" | "invite-not-pending" | "invite-submission-used" | "member-role" | "member-unavailable" | "workspace-access-lost" | PilotInviteError;

@@ -36,6 +36,7 @@ function CatalogLoadError({ lang }: { lang: Language }) {
 import { IncomeDetailScreen } from "./IncomeScreen.tsx";
 import { TransactionsScreen } from "./TransactionsScreen.tsx";
 import { WorkspaceExchangeRateSettings } from "./WorkspaceExchangeRateSettings.tsx";
+import { AdjustmentScreen } from "./AdjustmentScreen.tsx";
 import { IncomeForm } from "./IncomeForm.tsx";
 import { TransactionChooser } from "./TransactionChooser.tsx";
 
@@ -393,7 +394,15 @@ export function App() {
         {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
           details={walletDetail} onDetails={setWalletDetail} onOpenIncome={id => openTransaction("income", id, "wallets")} onOpenExpense={id => openTransaction("expense", id, "wallets")}
           onOpenTransfer={(id, kind) => openTransaction(kind, id, "wallets")}
+          onOpenAdjustment={id => openTransaction("adjustment", id, "wallets")}
+          onSavedAdjustment={entry => showSavedTransaction("adjustment", entry, "wallets")}
           onSavedTransfer={entry => showSavedTransaction(entry.exchange ? "exchange" : "transfer", entry, "wallets")} /></Suspense>}
+        {"transaction" in screen && screen.transaction === "adjustment" &&
+          <AdjustmentScreen key={`${membershipScope}:${screen.id}:${screen.version}`} id={screen.id} lang={lang} canManage={canManage} editing={screen.type === "edit"}
+            onBack={() => navigate(screen.backTo)} onEdit={() => setScreen({ ...screen, type: "edit", fromDetail: true })}
+            onCloseEdit={() => screen.fromDetail ? setScreen({ ...screen, type: "detail" }) : navigate(screen.backTo)}
+            onSaved={entry => showSavedTransaction("adjustment", entry, screen.backTo)}
+            onDeleted={() => { invalidateHistory(); navigate(screen.backTo); }} />}
         {"transaction" in screen && (screen.transaction === "transfer" || screen.transaction === "exchange") &&
           <TransferScreen key={`${membershipScope}:${screen.id}:${screen.version}`} id={screen.id} lang={lang} kind={screen.transaction} canManage={canManage} editing={screen.type === "edit"}
             onBack={() => navigate(screen.backTo)} onEdit={() => setScreen({ ...screen, type: "edit", fromDetail: true })}
