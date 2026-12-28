@@ -132,7 +132,8 @@ export function reviewWalletEffects(db: D1Database, workspaceId: string, active:
     row.id, workspaceId, row.currency, row.archived, row.openingBalance, row.openingDate, row.name, ...walletMovementValues(row),
   ])];
   const restoreIds = projected.filter(({ wallet, balance }) => wallet.archived && compareAmounts(balance, "0") !== 0).map(({ wallet }) => wallet.id);
-  const restore = restoreIds.length ? db.prepare(`UPDATE wallets SET archived = 0 WHERE workspace_id = ? AND id IN (${restoreIds.map(() => "?").join(",")}) AND changes() = 1`).bind(workspaceId, ...restoreIds) : null;
+  const restore = restoreIds.length ? db.prepare(`UPDATE wallets SET archived = 0, revision = revision + 1
+    WHERE workspace_id = ? AND id IN (${restoreIds.map(() => "?").join(",")}) AND changes() = 1`).bind(workspaceId, ...restoreIds) : null;
   const restoredWallets = affected.filter(wallet => restoreIds.includes(wallet.id)).map(wallet => wallet.name);
   return { guard, values, restore, restoredWallets };
 }

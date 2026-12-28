@@ -392,6 +392,7 @@ export function App() {
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
         {screen.type === "wallets" && <Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
+          onChanged={invalidateHistory}
           details={walletDetail} onDetails={setWalletDetail} onOpenIncome={id => openTransaction("income", id, "wallets")} onOpenExpense={id => openTransaction("expense", id, "wallets")}
           onOpenTransfer={(id, kind) => openTransaction(kind, id, "wallets")}
           onOpenAdjustment={id => openTransaction("adjustment", id, "wallets")}

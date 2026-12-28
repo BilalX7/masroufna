@@ -35,6 +35,11 @@ export const walletCorrectionReasonMaxLength = 500;
 export type WalletEditInput = WalletInput & {
   revision: number; reason?: string; reviewedCurrency?: boolean; confirmedBalances?: ProjectedWalletBalance[];
 };
+export type WalletArchiveInput = {
+  archived: boolean;
+  revision: number;
+  replacement?: { id: string; revision: number };
+};
 
 export type WalletLink = { id: string; name: string; includedInOpeningBalance: boolean };
 export type WalletAssignment = { walletId?: string; includedInOpeningBalance?: boolean };
@@ -70,6 +75,7 @@ export function projectedWalletBalance(wallet: Pick<Wallet, "id" | "balance">, p
 export type WalletOverview = {
   trackingActive: boolean;
   wallets: Wallet[];
+  archivedWallets?: Wallet[];
   rate: string;
   originalTotals: Record<Currency, string>;
   estimatedValue: string;

@@ -16,6 +16,7 @@ import { TransferForm } from "./TransferForm.tsx";
 import type { Transfer, WalletMovementKind } from "../shared/transfers.ts";
 import type { Adjustment } from "../shared/adjustments.ts";
 import { AdjustmentForm } from "./AdjustmentForm.tsx";
+import { WalletLifecycleActions } from "./WalletLifecycleActions.tsx";
 
 const icons = { cash: Banknote, bank: Landmark, electronic: Smartphone, other: WalletIcon };
 
@@ -171,9 +172,10 @@ function loadPrepared(scope: string): WalletInput[] {
   } catch { return []; }
 }
 
-export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDetails, onOpenIncome, onOpenExpense,
+export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDetails, onChanged, onOpenIncome, onOpenExpense,
   onOpenTransfer, onSavedTransfer, onOpenAdjustment, onSavedAdjustment }: {
   lang: Language; isOwner: boolean; canManage: boolean; scope: string; details: string | null; onDetails: (id: string | null) => void;
+  onChanged: () => void;
   onOpenIncome: (id: string) => void; onOpenExpense: (id: string) => void;
   onOpenTransfer: (id: string, kind: WalletMovementKind) => void; onSavedTransfer: (entry: Transfer) => void;
   onOpenAdjustment: (id: string) => void; onSavedAdjustment: (entry: Adjustment) => void;
@@ -258,6 +260,30 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDeta
     return next.wallets.find(wallet => form?.wallet ? wallet.id === form.wallet.id : walletNameKey(wallet.name) === walletNameKey(name)) ?? null;
   }
 
+  function refreshWallets() {
+    setAttempt(previous => previous + 1);
+    onChanged();
+  }
+
+  function walletCard(wallet: Wallet) {
+    return card(wallet, wallet.balance, <>
+      <dl className="grid gap-1 text-sm text-muted-foreground">
+        <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingDate}</dt><dd><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
+        <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money" /></dd></div>
+      </dl>
+      <Button variant="outline" className="rounded-full justify-between" onClick={() => onDetails(wallet.id)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
+      {!wallet.archived && <div className="flex flex-wrap gap-2">
+        {canManage && <Button variant="outline" className="rounded-full" aria-haspopup="dialog" onClick={() => setReconciling(wallet)}>
+          <Scale size={16} aria-hidden />{t.reconcileWallet}
+        </Button>}
+        {isOwner && <Button variant="ghost" className="rounded-full" onClick={() => setForm({ wallet })}>
+          <Pencil size={16} aria-hidden />{t.walletEdit}
+        </Button>}
+      </div>}
+      {isOwner && data && <WalletLifecycleActions lang={lang} wallet={wallet} activeWallets={data.wallets} onRefresh={refreshWallets} />}
+    </>, wallet.id);
+  }
+
   function card(wallet: WalletInput, balance: string, actions: React.ReactNode, key: string) {
     const Icon = icons[wallet.type];
     return <article key={key} className="history-card grid gap-3 p-5">
@@ -296,19 +322,11 @@ export function WalletsScreen({ lang, isOwner, canManage, scope, details, onDeta
     {data && (active ? <>
       <WalletTotals lang={lang} rate={data.rate} originalTotals={data.originalTotals} estimatedValue={data.estimatedValue} preparing={false} />
       {data.wallets.length === 0 ? <p className="history-card p-8 text-center text-muted-foreground">{t.walletEmpty}</p> :
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{data.wallets.map(wallet => card(wallet, wallet.balance, <>
-          <dl className="grid gap-1 text-sm text-muted-foreground">
-            <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingDate}</dt><dd><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
-            <div className="flex flex-wrap justify-between gap-2"><dt>{t.openingBalance}</dt><dd><Amount value={wallet.openingBalance} currency={wallet.currency} className="money" /></dd></div>
-          </dl>
-          <Button variant="outline" className="rounded-full justify-between" onClick={() => onDetails(wallet.id)}>{t.walletDetails}<ChevronRight size={17} className="rtl:rotate-180" aria-hidden /></Button>
-          {canManage && !wallet.archived && <Button variant="outline" className="rounded-full justify-self-start" aria-haspopup="dialog" onClick={() => setReconciling(wallet)}>
-            <Scale size={16} aria-hidden />{t.reconcileWallet}
-          </Button>}
-          {isOwner && <Button variant="ghost" className="rounded-full justify-self-start" onClick={() => setForm({ wallet })}>
-            <Pencil size={16} aria-hidden />{t.walletEdit}
-          </Button>}
-        </>, wallet.id))}</div>}
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{data.wallets.map(walletCard)}</div>}
+      {!!data.archivedWallets?.length && <section className="grid gap-3" aria-labelledby="archived-wallets">
+        <h2 id="archived-wallets" className="text-lg font-semibold">{t.walletArchivedSection}</h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{data.archivedWallets.map(walletCard)}</div>
+      </section>}
     </> : isOwner ? <>
       <div className="history-card grid gap-2 p-5">
         <h2 className="text-lg font-semibold">{t.walletSetup}</h2>

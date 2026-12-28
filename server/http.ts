@@ -1,5 +1,5 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
-import { activateWallets, createWallet, editWallet, listWallets, readWallet } from "./workspace-wallets.ts";
+import { activateWallets, changeWalletLifecycle, createWallet, editWallet, listWallets, readWallet } from "./workspace-wallets.ts";
 import { walletMovementPath, walletsPath } from "../shared/wallets.ts";
 import { exchangesPath } from "../shared/transfers.ts";
 import { workspaceTransfers } from "./workspace-transfers.ts";
@@ -211,14 +211,20 @@ export async function walletsResponse(request: Request, db: D1Database, identity
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         return json(await createWallet(db, identity, await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
       }
-    } else if (request.method === "GET" || request.method === "PATCH") {
-      const id = url.pathname.slice(walletsPath.length + 1);
-      if (!/^[0-9a-f-]{36}$/i.test(id)) return problem("wallet-not-found", 404);
+    } else {
+      const match = /^([0-9a-f-]{36})(\/archive)?$/i.exec(url.pathname.slice(walletsPath.length + 1));
+      if (!match) return problem("wallet-not-found", 404);
+      const [, id, archive] = match;
+      if ((archive && request.method === "PATCH") || (!archive && request.method === "DELETE")) {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await changeWalletLifecycle(db, identity, id, await jsonBody(request), request.headers.get("Idempotency-Key"), !archive));
+      }
+      if (archive) return problem("request", 405);
       if (request.method === "PATCH") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         return json(await editWallet(db, identity, id, await jsonBody(request), request.headers.get("Idempotency-Key")));
       }
-      return json(await readWallet(db, identity, id));
+      if (request.method === "GET") return json(await readWallet(db, identity, id));
     }
     return problem("request", 405);
   } catch (error) {

@@ -8,7 +8,7 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
-import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
+import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletArchiveInput, type WalletInput, type WalletEditInput, type WalletOverview, type ProjectedWalletBalance } from "../shared/wallets.ts";
 import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
@@ -76,6 +76,12 @@ async function deleteTransaction(path: string, revision: number, confirmedBalanc
   return result;
 }
 
+async function mutateWalletLifecycle(path: string, body: object, method: "PATCH" | "DELETE", key: string) {
+  const outcome = await request<{ applied: true }>(path, body, method, undefined, key);
+  if (outcome?.applied !== true) throw new ApiError("unavailable");
+  invalidateWalletOverview();
+}
+
 function isMember(member: Member): boolean {
   return typeof member?.id === "string" && member.id.length > 0 && typeof member.name === "string" && typeof member.nameAr === "string";
 }
@@ -136,7 +142,8 @@ export const api = {
   },
   wallets: async (signal?: AbortSignal) => {
     const overview = await request<WalletOverview>(walletsPath, undefined, undefined, signal);
-    if (!overview || typeof overview.trackingActive !== "boolean" || !Array.isArray(overview.wallets) || !overview.wallets.every(isWallet)
+    if (!overview || typeof overview.trackingActive !== "boolean" || !Array.isArray(overview.wallets) || !overview.wallets.every(wallet => isWallet(wallet) && !wallet.archived)
+      || (overview.archivedWallets !== undefined && (!Array.isArray(overview.archivedWallets) || !overview.archivedWallets.every(wallet => isWallet(wallet) && wallet.archived)))
       || typeof overview.rate !== "string" || parseExchangeRate(overview.rate) !== overview.rate
       || typeof overview.originalTotals?.USD !== "string" || typeof overview.originalTotals?.LBP !== "string"
       || typeof overview.estimatedValue !== "string") throw new ApiError("unavailable");
@@ -178,6 +185,10 @@ export const api = {
     if (!isWallet(wallet) || wallet.id !== id || wallet.revision <= input.revision) throw new ApiError("unavailable");
     return wallet;
   },
+  archiveWallet: (id: string, input: WalletArchiveInput, key: string) =>
+    mutateWalletLifecycle(`${walletsPath}/${encodeURIComponent(id)}/archive`, input, "PATCH", key),
+  deleteWallet: (id: string, revision: number, key: string) =>
+    mutateWalletLifecycle(`${walletsPath}/${encodeURIComponent(id)}`, { revision }, "DELETE", key),
   activateWallets: async (input: WalletInput[], submissionId: string) => {
     const overview = await request<WalletOverview>(`${walletsPath}/activate`, input, "POST", undefined, submissionId);
     if (!overview?.trackingActive || !Array.isArray(overview.wallets) || !overview.wallets.every(isWallet)) throw new ApiError("unavailable");
