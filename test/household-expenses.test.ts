@@ -96,10 +96,11 @@ test("Wallet lifecycle requires the Owner and atomically hands off a Default Wal
   const setup = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
     { ...base, name: "Bank", isDefault: true },
     { ...base, name: "Cash" },
+    { ...base, name: "Lira", currency: "LBP", isDefault: true },
     { ...base, name: "Savings", openingBalance: "500" },
   ] });
   assert.equal(setup.status, 200);
-  const { wallets: [bank, cash, savings] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const { wallets: [bank, cash, lira, savings] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
   const key = crypto.randomUUID();
   const archive = (id: string, body: object, member = "mom", submissionId = key) => request(`wallets/${id}/archive`, { member, method: "PATCH", body, submissionId });
   const payload = { archived: true, revision: bank.revision, replacement: { id: cash.id, revision: cash.revision } };
@@ -110,9 +111,13 @@ test("Wallet lifecycle requires the Owner and atomically hands off a Default Wal
   assert.deepEqual(await nonzero.json(), { error: "wallet-archive-nonzero" });
   const responses = await Promise.all([archive(bank.id, payload), archive(bank.id, payload)]);
   assert.deepEqual(responses.map(response => response.status), [200, 200]);
+  const submissionPath = `wallets/lifecycle-submissions/${key}`;
+  assert.deepEqual(await (await request(submissionPath, { member: "mom" })).json(), { applied: true });
+  assert.equal((await request(submissionPath, { member: "viewer" })).status, 403);
+  assert.equal((await request(`wallets/lifecycle-submissions/${crypto.randomUUID()}`, { member: "mom" })).status, 404);
   const overview = async () => await (await request("wallets", { member: "viewer" })).json() as import("../shared/wallets.ts").WalletOverview;
   const archived = await overview();
-  assert.deepEqual(archived.wallets.map(wallet => [wallet.id, wallet.isDefault]), [[cash.id, true], [savings.id, false]]);
+  assert.deepEqual(archived.wallets.map(wallet => [wallet.id, wallet.isDefault]), [[cash.id, true], [lira.id, true], [savings.id, false]]);
   const archivedBank = archived.archivedWallets?.[0];
   assert.deepEqual([archivedBank?.id, archivedBank?.archived, archivedBank?.balance, archivedBank?.isDefault], [bank.id, true, "0", false]);
   const restore = await archive(bank.id, { archived: false, revision: bank.revision + 1 }, "mom", crypto.randomUUID());
@@ -120,6 +125,11 @@ test("Wallet lifecycle requires the Owner and atomically hands off a Default Wal
   assert.equal((await archive(bank.id, payload)).status, 200);
   assert.equal((await overview()).wallets.find(wallet => wallet.id === bank.id)?.archived, false);
   assert.equal((await overview()).wallets.find(wallet => wallet.isDefault)?.id, cash.id);
+  assert.equal((await archive(lira.id, { archived: true, revision: lira.revision }, "mom", crypto.randomUUID())).status, 200);
+  const withoutLira = await overview();
+  assert.equal(withoutLira.trackingActive, true);
+  assert.ok(!withoutLira.wallets.some(wallet => wallet.currency === "LBP"));
+  assert.equal(withoutLira.archivedWallets?.find(wallet => wallet.id === lira.id)?.isDefault, false);
 });
 
 test("Wallet deletion protects historical references and delayed retries while removing an unused Opening Balance", async t => {
@@ -198,6 +208,17 @@ test("Wallet lifecycle revalidates concurrent balance, reference and default cha
   assert.equal(current.wallets.find(wallet => wallet.id === archiveTarget.id)?.balance, "5");
   assert.equal(current.wallets.find(wallet => wallet.id === deleteTarget.id)?.hasFinancialReferences, true);
   assert.equal(current.wallets.find(wallet => wallet.id === defaultTarget.id)?.isDefault, true);
+
+  const spending = { walletId: deleteTarget.id, amount: "1", currency: "USD", paidOn: deleteTarget.openingDate,
+    category: "groceries", payerId: "dad", includedInOpeningBalance: false };
+  const spendKey = crypto.randomUUID();
+  const spend = (body: object) => request("expenses", { member: "dad", method: "POST", body, submissionId: spendKey });
+  const warning = await spend(spending);
+  assert.equal(warning.status, 409);
+  const { balances } = await warning.json() as { balances: { balance: string }[] };
+  assert.equal(balances[0].balance, "-1");
+  assert.equal((await spend({ ...spending, confirmedBalances: balances })).status, 201);
+  assert.deepEqual(await (await archive(request, deleteTarget)).json(), { error: "wallet-archive-nonzero" });
 });
 
 test("Financial Corrections and deletion restore archived Wallets and keep the active default", async t => {

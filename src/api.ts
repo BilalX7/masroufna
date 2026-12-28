@@ -189,6 +189,10 @@ export const api = {
     mutateWalletLifecycle(`${walletsPath}/${encodeURIComponent(id)}/archive`, input, "PATCH", key),
   deleteWallet: (id: string, revision: number, key: string) =>
     mutateWalletLifecycle(`${walletsPath}/${encodeURIComponent(id)}`, { revision }, "DELETE", key),
+  reviewWalletLifecycle: async (key: string) => {
+    const outcome = await request<{ applied: true }>(`${walletsPath}/lifecycle-submissions/${encodeURIComponent(key)}`);
+    if (outcome?.applied !== true) throw new ApiError("unavailable");
+  },
   activateWallets: async (input: WalletInput[], submissionId: string) => {
     const overview = await request<WalletOverview>(`${walletsPath}/activate`, input, "POST", undefined, submissionId);
     if (!overview?.trackingActive || !Array.isArray(overview.wallets) || !overview.wallets.every(isWallet)) throw new ApiError("unavailable");

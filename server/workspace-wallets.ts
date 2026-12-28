@@ -5,7 +5,7 @@ import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, wall
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
-import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
+import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner, type Membership } from "./workspace-memberships.ts";
 import { walletProjection, walletFromRow, walletHasFinancialReferences, walletMovementGuard, walletMovementValues, requireBalanceConfirmation, type WalletRow } from "./wallet-balances.ts";
 import { asTransfer, transferSource, type TransferRow } from "./workspace-transfers.ts";
 import { asAdjustment, adjustmentSource, type AdjustmentRow } from "./workspace-adjustments.ts";
@@ -174,6 +174,24 @@ export async function editWallet(db: D1Database, identity: string | null, id: st
 }
 
 
+function lifecycleReceipt(db: D1Database, owner: Membership, key: string) {
+  return db.prepare(`SELECT wallet_id AS walletId, action, input FROM wallet_lifecycle_submissions WHERE submission_id = ? AND workspace_id = ? AND ${ownerStillActive}`)
+    .bind(key, owner.workspaceId, owner.workspaceId, owner.id);
+}
+
+type LifecycleReceipt = { walletId: string; action: string; input: string };
+
+export async function reviewWalletLifecycleSubmission(db: D1Database, identity: string | null, submissionId: string) {
+  const owner = await requireWorkspaceOwner(db, identity);
+  const key = await submissionRecordId("wallet-lifecycle", owner, submissionId);
+  const saved = await lifecycleReceipt(db, owner, key).first<LifecycleReceipt>();
+  if (!saved) {
+    assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
+    throw new RequestError("not-found", 404);
+  }
+  return { applied: true as const };
+}
+
 export async function changeWalletLifecycle(db: D1Database, identity: string | null, id: string, input: unknown, submissionId: string | null, deleting = false) {
   const owner = await requireWorkspaceOwner(db, identity);
   if (!submissionId || !input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
@@ -192,10 +210,8 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
   const action = deleting ? "delete" : archived ? "archive" : "restore";
   const payload = JSON.stringify({ revision, replacement });
   const key = await submissionRecordId("wallet-lifecycle", owner, submissionId);
-  type Receipt = { walletId: string; action: string; input: string };
-  const receipt = db.prepare(`SELECT wallet_id AS walletId, action, input FROM wallet_lifecycle_submissions WHERE submission_id = ? AND workspace_id = ?`)
-    .bind(key, owner.workspaceId);
-  function result(saved: Receipt) {
+  const receipt = lifecycleReceipt(db, owner, key);
+  function result(saved: LifecycleReceipt) {
     if (saved.walletId !== id || saved.action !== action || saved.input !== payload) throw new RequestError("wallet-submission-used", 409);
     return { applied: true as const };
   }
@@ -203,7 +219,7 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
     receipt, db.prepare(`SELECT ${managementProjection} FROM wallets w WHERE workspace_id = ? AND ${ownerStillActive}`)
       .bind(owner.workspaceId, owner.workspaceId, owner.id),
   ]);
-  const saved = reviewedReceipt.results[0] as Receipt | undefined;
+  const saved = reviewedReceipt.results[0] as LifecycleReceipt | undefined;
   if (saved) {
     assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
     return result(saved);
@@ -215,10 +231,10 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
     throw new RequestError("wallet-not-found", 404);
   }
   requireReviewedRevision({ revision }, row.revision);
-  if (deleting && row.hasFinancialReferences) throw new RequestError("wallet-delete-referenced", 409);
-  if (!deleting && Boolean(row.archived) === archived) throw new RequestError("conflict", 409);
+  if (action === "delete" && row.hasFinancialReferences) throw new RequestError("wallet-delete-referenced", 409);
+  if (action !== "delete" && Boolean(row.archived) === (action === "archive")) throw new RequestError("conflict", 409);
   const candidates = rows.filter(wallet => !wallet.archived && wallet.currency === row.currency && wallet.id !== id);
-  if (archived) {
+  if (action === "archive") {
     if (walletFromRow(row).balance !== "0") throw new RequestError("wallet-archive-nonzero", 409);
     if (row.isDefault && candidates.length && !replacement) throw new RequestError("wallet-replacement-required", 409);
     if (replacement && (!row.isDefault || !candidates.some(wallet => wallet.id === replacement.id && wallet.revision === replacement.revision))) {
@@ -227,10 +243,10 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
   }
 
   const eligibleReplacement = "other.workspace_id = w.workspace_id AND other.currency = w.currency AND other.archived = 0 AND other.id <> w.id";
-  const defaultGuard = !archived || !row.isDefault ? "" : replacement ?
+  const defaultGuard = action !== "archive" || !row.isDefault ? "" : replacement ?
     `AND EXISTS (SELECT 1 FROM wallets other WHERE ${eligibleReplacement} AND other.id = ? AND other.revision = ?)` :
     `AND NOT EXISTS (SELECT 1 FROM wallets other WHERE ${eligibleReplacement})`;
-  const eligibility = deleting ? `AND NOT ${walletHasFinancialReferences}` : archived ? `AND ${walletMovementGuard} ${defaultGuard}` : "";
+  const eligibility = action === "delete" ? `AND NOT ${walletHasFinancialReferences}` : action === "archive" ? `AND ${walletMovementGuard} ${defaultGuard}` : "";
   const operationId = crypto.randomUUID();
   // An operation's receipt authorizes its writes once. Replays can acknowledge it after a later restore or deletion.
   const applied = "EXISTS (SELECT 1 FROM wallet_lifecycle_submissions WHERE id = ?)";
@@ -239,16 +255,16 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
       SELECT ?, ?, w.id, w.workspace_id, ?, ? FROM wallets w
       WHERE w.id = ? AND w.workspace_id = ? AND w.revision = ? AND w.archived = ? AND ${ownerStillActive} ${eligibility}
       ON CONFLICT(submission_id) DO NOTHING`).bind(operationId, key, action, payload, id, owner.workspaceId, row.revision, row.archived,
-        owner.workspaceId, owner.id, ...(archived ? walletMovementValues(row) : []), ...(replacement ? [replacement.id, replacement.revision] : [])),
-    deleting ? db.prepare(`DELETE FROM wallets WHERE id = ? AND ${applied}`).bind(id, operationId) :
+        owner.workspaceId, owner.id, ...(action === "archive" ? walletMovementValues(row) : []), ...(replacement ? [replacement.id, replacement.revision] : [])),
+    action === "delete" ? db.prepare(`DELETE FROM wallets WHERE id = ? AND ${applied}`).bind(id, operationId) :
       db.prepare(`UPDATE wallets SET archived = ?, is_default = 0, revision = revision + 1 WHERE id = ? AND ${applied}`)
-        .bind(Number(archived), id, operationId),
+        .bind(Number(action === "archive"), id, operationId),
     ...(replacement ? [db.prepare(`UPDATE wallets SET is_default = 1, revision = revision + 1 WHERE id = ? AND ${applied}`)
       .bind(replacement.id, operationId)] : []),
   ]);
   if (written.meta.changes) return { applied: true as const };
   assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
-  const replayed = await receipt.first<Receipt>();
+  const replayed = await receipt.first<LifecycleReceipt>();
   if (replayed) return result(replayed);
   throw new RequestError("conflict", 409);
 }
