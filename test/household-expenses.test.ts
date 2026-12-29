@@ -90,6 +90,49 @@ function localRequests(db: D1Database) {
     }), env);
 }
 
+test("Workspace members can review an Overall Budget Limit and only the Owner can change it", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const april = "monthly-budgets?month=2026-04";
+  const may = "monthly-budgets?month=2026-05";
+  const read = async (path: string, member: string) => {
+    const response = await request(path, { member });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const save = (member: string, overallLimit: string, revision: number, path = april) =>
+    request(path, { member, method: "PATCH", body: { overallLimit, revision } });
+
+  assert.deepEqual(await read(april, "viewer"), { overallLimit: null, revision: 0 });
+  assert.equal((await save("dad", "100", 0)).status, 403);
+  assert.equal((await save("viewer", "100", 0)).status, 403);
+  assert.equal((await save("mom", "100.25", 0)).status, 200);
+  assert.deepEqual(await read(april, "dad"), { overallLimit: "100.25", revision: 1 });
+  assert.deepEqual(await read(may, "viewer"), { overallLimit: null, revision: 0 });
+  assert.equal((await request(april)).status, 401);
+  assert.equal((await request("monthly-budgets?month=2026-13", { member: "mom" })).status, 400);
+
+  for (const invalid of ["0", "-1", "100.001", "1e2"]) {
+    const response = await save("mom", invalid, 1);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "amount" });
+  }
+  const concurrent = await Promise.all([save("mom", "125", 1), save("mom", "150", 1)]);
+  assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
+  assert.equal((await save("mom", "", 2)).status, 200);
+  assert.deepEqual(await read(april, "viewer"), { overallLimit: null, revision: 3 });
+  assert.equal((await save("mom", "100", 0)).status, 409);
+  assert.equal((await save("mom", "٢٥٠٫٠٥", 0, may)).status, 200);
+  assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", revision: 1 });
+
+  const token = "60".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  assert.deepEqual(await read(may, "pilot-other"), { overallLimit: null, revision: 0 });
+  assert.equal((await save("pilot-other", "75", 0, may)).status, 200);
+  assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", revision: 1 });
+});
+
 test("Deleting a Wallet removes its current movements and preserves Wallet references in surviving Corrections", async t => {
   const request = localRequests(await testHousehold(t));
   const record = (path: string, body: object, member = "dad") =>

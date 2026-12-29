@@ -6,6 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
+import { monthlyBudgetsPath, type MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
 import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletArchiveInput, type WalletDeletionPreview,
@@ -39,7 +40,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
     path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
-    path === walletsPath || path.startsWith(`${walletsPath}/`) ||
+    path.startsWith(`${monthlyBudgetsPath}?`) || path === walletsPath || path.startsWith(`${walletsPath}/`) ||
     walletMovementPath(path) !== undefined;
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
     (path.startsWith(`${workspaceInvitationsPath}/`) && path !== workspaceAcceptancePath && path !== workspaceInvitationReviewPath);
@@ -270,6 +271,10 @@ export const api = {
   correct: (id: string, correction: CorrectionInput) => request<import("../shared/expenses.ts").ExpenseMutation>(`/api/expenses/${encodeURIComponent(id)}`, correction, "PATCH"),
   deleteExpense: (id: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) => deleteTransaction(`/api/expenses/${encodeURIComponent(id)}`, revision, confirmedBalances),
   reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
+  monthlyBudget: (month: string, signal?: AbortSignal) =>
+    request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
+  saveMonthlyBudget: (month: string, overallLimit: string, revision: number) =>
+    request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, { overallLimit, revision }, "PATCH"),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {
     const params = historyParams(after, filters);
     return request<ExpenseHistoryPage>(`/api/expenses/history?${params}`, undefined, undefined, signal);

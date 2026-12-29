@@ -98,6 +98,17 @@ export function sumPayments(payments: OriginalMoney[]) {
   return formatTotals(exactTotals(payments));
 }
 
+export function overallBudgetProgress(spent: string, limit: string) {
+  const spentCents = scaledInteger(spent, amountDecimals);
+  const limitCents = scaledInteger(limit, amountDecimals);
+  const remaining = limitCents - spentCents;
+  return {
+    status: remaining < 0n ? "over" : remaining === 0n ? "atLimit" : "remaining",
+    difference: formatMinorUnits(remaining < 0n ? -remaining : remaining),
+    percent: remaining <= 0n ? 100 : Number(spentCents * 10_000n / limitCents) / 100,
+  } as const;
+}
+
 export function summarizeCashFlow(incoming: OriginalMoney[], outgoing: OriginalMoney[]) {
   const received = exactTotals(incoming);
   const spent = exactTotals(outgoing);
