@@ -5,6 +5,7 @@ import type { TransactionHistoryPage } from "../shared/transactions.ts";
 import type { MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
+import { AnimatedUsdAmount } from "./components/AnimatedUsdAmount.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { adjacentMonth, copy, displayLocale, errorMessage, parentName, readableDate } from "./copy.ts";
 import { CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
@@ -78,7 +79,9 @@ function MonthlyCashFlow({ lang, month, isOwner, summary, budgetState }: {
     <dl className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
       {flows.map(({ label, originalLabel, totals, Icon, hero }) => <div key={label} className={`history-card grid min-w-0 content-start gap-2 p-5 sm:p-6 ${hero ? "month-spending-hero" : ""}`}>
         <dt className={`flex items-start gap-2 font-semibold ${hero ? "" : "text-primary"}`}><Icon size={20} strokeWidth={1.8} className="shrink-0" aria-hidden />{label}</dt>
-        <dd className="min-w-0"><Amount value={totals.convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal font-bold [overflow-wrap:anywhere] ${totals.convertedTotal.length > 20 ? "text-sm sm:text-base" : totals.convertedTotal.length > 12 ? "text-lg" : hero ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl"}`} /></dd>
+        <dd className={`money min-w-0 font-bold ${totals.convertedTotal.length > 20 ? "text-sm sm:text-base" : totals.convertedTotal.length > 12 ? "text-lg" : hero ? "text-3xl sm:text-4xl" : "text-2xl sm:text-3xl"}`}>
+          <AnimatedUsdAmount value={totals.convertedTotal} minimumFractionDigits={2} className="whitespace-normal [overflow-wrap:anywhere]" />
+        </dd>
         <dd className={`grid min-w-0 gap-1 border-t pt-3 text-sm ${hero ? "border-primary-foreground/20 text-primary-foreground/90" : "border-border text-muted-foreground"}`}>
           <span>{originalLabel}</span>
           <div className="flex flex-wrap gap-x-4 gap-y-1 font-semibold">
@@ -92,7 +95,7 @@ function MonthlyCashFlow({ lang, month, isOwner, summary, budgetState }: {
       </div>)}
       <div className="history-card month-net grid min-w-0 content-start gap-2 p-5 sm:p-6" data-state={state}>
         <dt className="flex items-start gap-2 font-semibold"><ArrowLeftRight size={20} strokeWidth={1.8} className="shrink-0" aria-hidden />{t.netCashFlow}</dt>
-        <dd className="min-w-0"><Amount value={summary.netCashFlow} currency="USD" minimumFractionDigits={2} signDisplay="exceptZero" className={`money whitespace-normal font-bold [overflow-wrap:anywhere] ${summary.netCashFlow.length > 20 ? "text-sm sm:text-base" : summary.netCashFlow.length > 12 ? "text-lg" : "text-2xl sm:text-3xl"}`} /></dd>
+        <dd className="min-w-0"><AnimatedUsdAmount value={summary.netCashFlow} minimumFractionDigits={2} signDisplay="exceptZero" className={`money whitespace-normal font-bold [overflow-wrap:anywhere] ${summary.netCashFlow.length > 20 ? "text-sm sm:text-base" : summary.netCashFlow.length > 12 ? "text-lg" : "text-2xl sm:text-3xl"}`} /></dd>
         <dd className="text-sm font-semibold">{t[state]}</dd>
       </div>
     </dl>
@@ -125,9 +128,11 @@ function MonthSpending({ lang, review, budget, onOpen }: {
               {limit !== undefined && typeof current !== "string" && current.archived &&
                 <span className="text-xs font-normal text-muted-foreground">{t.archivedCategories}</span>}
             </dt>
-            <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2}
-              localizedCurrency={limit === undefined ? undefined : lang}
-              className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
+            <dd className={`ms-auto min-w-0 text-end font-semibold ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`}>
+              {limit === undefined
+                ? <Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} className="money whitespace-normal [overflow-wrap:anywhere]" />
+                : <AnimatedUsdAmount value={convertedTotal} minimumFractionDigits={2} localizedCurrency={lang} className="money whitespace-normal [overflow-wrap:anywhere]" />}
+            </dd>
             {limit !== undefined && <dd className="min-w-0 basis-full"><BudgetProgress lang={lang} spent={convertedTotal} limit={limit} category={name} /></dd>}
           </div>;
         })}

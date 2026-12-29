@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { CatalogCategory } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
 import { hasBudgetLimits, parseBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
@@ -6,6 +6,7 @@ import { budgetProgress } from "../shared/money.ts";
 import { api, ApiError, failureCode } from "./api.ts";
 import { ActionErrorDialog, ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Amount } from "./components/Amount.tsx";
+import { AnimatedUsdAmount } from "./components/AnimatedUsdAmount.tsx";
 import { CategoryLabel, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
@@ -105,15 +106,18 @@ export function BudgetProgress({ lang, limit, spent, category }: {
   const progress = budgetProgress(spent, limit);
   return <div className="mt-3 grid min-w-0 gap-2 text-sm">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <span className="min-w-0">{category === undefined ? t.label : t.categoryLimit} <BudgetAmount value={limit} lang={lang} /></span>
+        <span className="min-w-0">{category === undefined ? t.label : t.categoryLimit} <AnimatedUsdAmount value={limit} minimumFractionDigits={2}
+          localizedCurrency={lang} className="money whitespace-normal [overflow-wrap:anywhere]" /></span>
         <bdi dir="ltr" className="money font-semibold">{new Intl.NumberFormat(displayLocale(lang), { style: "percent", maximumFractionDigits: 2 }).format(progress.percent / 100)}</bdi>
       </div>
       <div role="progressbar" aria-label={category === undefined ? t.progress : `${t.categoryProgress} ${category}`} aria-valuenow={progress.percent}
         className={`h-2.5 overflow-hidden rounded-full ${category === undefined ? "bg-primary-foreground/20" : "bg-muted"}`}>
-        <div className="h-full rounded-full bg-[var(--brand-gold)]" style={{ inlineSize: `${progress.percent}%` }} />
+        <div className="budget-progress-fill h-full rounded-full bg-[var(--brand-gold)]"
+          style={{ "--budget-fill": `${progress.percent}%` } as CSSProperties} />
       </div>
       <p className={progress.status === "over" ? "w-fit max-w-full rounded-xl bg-coral-soft px-3 py-1 font-semibold text-destructive" : "font-semibold"}>
-        {t[progress.status]} {progress.status !== "atLimit" && <BudgetAmount value={progress.difference} lang={lang} />}
+        {t[progress.status]} {progress.status !== "atLimit" && <AnimatedUsdAmount value={progress.difference} minimumFractionDigits={2}
+          localizedCurrency={lang} className="money whitespace-normal [overflow-wrap:anywhere]" />}
       </p>
   </div>;
 }

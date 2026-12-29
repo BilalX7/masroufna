@@ -181,6 +181,7 @@ button, input, select { font: inherit; }
 .history-card.cash-flow-net { background: var(--sage-soft); }
 .history-card.cash-flow-net[data-negative="true"] { background: var(--coral-soft); }
 .history-card.month-spending-hero { background: var(--brand-gradient); color: var(--primary-foreground); border-color: transparent; }
+.budget-progress-fill { inline-size: var(--budget-fill); }
 .history-card.month-net[data-state="surplus"] { background: var(--sage-soft); color: var(--primary); }
 .history-card.month-net[data-state="deficit"] { background: var(--coral-soft); color: var(--destructive); }
 .history-card.month-net[data-state="balanced"] { background: var(--muted); color: var(--foreground); }
@@ -188,6 +189,10 @@ button, input, select { font: inherit; }
 .history-entry[data-voided="true"] :is(.history-label, .history-amount) { text-decoration: line-through; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .budget-progress-fill { transition: inline-size 700ms cubic-bezier(0.4, 0, 0.2, 1); }
+  @starting-style {
+    .budget-progress-fill { inline-size: 0; }
+  }
   :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .wallets-page, .invitation-page) { animation: page-appear 300ms ease-out; }
   :is(.members-page, .settings-page, .wallets-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
   :is(.members-page, .settings-page, .wallets-page, .invitation) [data-slot="button"]:active { scale: .95; }
