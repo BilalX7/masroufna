@@ -4374,6 +4374,8 @@ test("Workspace members can record and review a Debt in its agreed currency", as
   const input = { otherParty: "  Karim  ", direction: "we-owe", amount: "300.25", currency: "USD", dueDate: "2027-01-15" };
   const submissionId = crypto.randomUUID();
   const record = () => request("debts", { member: "mom", method: "POST", body: input, submissionId });
+  const reviewSubmission = (member: string) => request(`debts/submissions/${submissionId}`, { member });
+  assert.deepEqual(await (await reviewSubmission("mom")).json(), { debt: null });
   const [response, replay] = await Promise.all([record(), record()]);
   assert.equal(replay.status, 201);
   assert.equal(response.status, 201);
@@ -4384,6 +4386,9 @@ test("Workspace members can record and review a Debt in its agreed currency", as
   });
   assert.deepEqual(await replay.json(), saved);
   assert.equal((await request("debts", { member: "mom", method: "POST", body: { ...input, amount: "500" }, submissionId })).status, 409);
+  assert.deepEqual(await (await reviewSubmission("mom")).json(), { debt: saved });
+  assert.deepEqual(await (await reviewSubmission("dad")).json(), { debt: null });
+  assert.equal((await reviewSubmission("viewer")).status, 403);
 
   const existing = await request("debts", {
     member: "dad", method: "POST", submissionId: crypto.randomUUID(),

@@ -4,7 +4,7 @@ import { workspaceDemoAccounts } from "../shared/workspace-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
 import { isWalletMovementPath, walletMovementResponse } from "./http.ts";
 import { workspaceExchangeRatePath } from "../shared/workspace-exchange-rate.ts";
-import { debtsPath } from "../shared/debts.ts";
+import { isDebtsPath } from "../shared/debts.ts";
 import { monthlyBudgetsPath } from "../shared/monthly-budgets.ts";
 import { isCategoriesPath } from "../shared/categories.ts";
 import { householdExpenses } from "./household-expenses.ts";
@@ -75,7 +75,7 @@ export default {
       if (isWalletMovementPath(url.pathname)) return walletMovementResponse(request, url, env.DB, identity);
       if (isWalletsPath(url.pathname)) return walletsResponse(request, env.DB, identity);
       if (url.pathname === workspaceExchangeRatePath) return workspaceExchangeRateResponse(request, env.DB, identity);
-      if (url.pathname === debtsPath) return debtsResponse(request, url, env.DB, identity);
+      if (isDebtsPath(url.pathname)) return debtsResponse(request, url, env.DB, identity);
       if (url.pathname === monthlyBudgetsPath) return monthlyBudgetResponse(request, url, env.DB, identity);
       if (isCategoriesPath(url.pathname)) return categoriesResponse(request, env.DB, identity);
       return expenseResponse(request, householdExpenses(env.DB, identity), env);

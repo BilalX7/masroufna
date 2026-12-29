@@ -3,6 +3,8 @@ import type { Currency } from "./expenses.ts";
 import { parseAmount } from "./money.ts";
 
 export const debtsPath = "/api/debts";
+export const debtSubmissionsPath = `${debtsPath}/submissions/`;
+export const isDebtsPath = (path: string) => path === debtsPath || path.startsWith(debtSubmissionsPath);
 export const debtDirections = ["we-owe", "owed-to-us"] as const;
 export const maxDebtPartyLength = 120;
 
@@ -27,8 +29,9 @@ export function validateDebtInput(input: unknown) {
   const fields = (input && typeof input === "object" ? input : {}) as Partial<Record<keyof DebtInput, unknown>>;
   const otherParty = typeof fields.otherParty === "string" ? fields.otherParty.trim() : "";
   if (!otherParty || otherParty.length > maxDebtPartyLength) return { error: "debt-other-party" } as const;
-  const { direction, currency, dueDate } = fields;
-  if (direction !== "we-owe" && direction !== "owed-to-us") return { error: "debt-direction" } as const;
+  const { currency, dueDate } = fields;
+  const direction = debtDirections.find(choice => choice === fields.direction);
+  if (!direction) return { error: "debt-direction" } as const;
   if (currency !== "USD" && currency !== "LBP") return { error: "currency" } as const;
   const amount = parseAmount(fields.amount);
   if (amount === null) return { error: "amount" } as const;
