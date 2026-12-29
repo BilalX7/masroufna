@@ -39,6 +39,10 @@ Ticket numbers follow the issue tracker within each feature.
 
 - [01 — Review monthly Net Cash Flow on Home](monthly-net-cash-flow/01-review-monthly-net-cash-flow.md)
 
+## Monthly Budgets
+
+- [01 — Set and review an Overall Budget Limit](monthly-budgets/01-set-and-review-an-overall-budget-limit.md)
+
 ## Custom Categories
 
 - [01 — View the Workspace Category Catalog](custom-categories/01-view-workspace-category-catalog.md)
