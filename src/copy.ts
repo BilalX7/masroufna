@@ -560,8 +560,8 @@ export function errorMessage(code: unknown, lang: Language) {
 
 export const parentName = (parent: Parent, lang: Language) => lang === "ar" ? parent.nameAr : parent.name;
 export const displayLocale = (lang: Language) => `${lang}-LB-u-nu-latn`;
-export const numberText = (value: string, options: Intl.NumberFormatOptions = {}) =>
-  new Intl.NumberFormat(displayLocale("en"), { maximumFractionDigits: 2, ...options, numberingSystem: "latn" }).format(value as `${number}`);
+export const numberText = (value: string, options: Intl.NumberFormatOptions = {}, lang: Language = "en") =>
+  new Intl.NumberFormat(displayLocale(lang), { maximumFractionDigits: 2, ...options, numberingSystem: "latn" }).format(value as `${number}`);
 
 export function historyResultLabel(count: number, lang: Language, type: "expense" | "income" | "all") {
   if (type === "all") {

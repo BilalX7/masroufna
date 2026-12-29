@@ -131,6 +131,9 @@ test("Workspace members can review an Overall Budget Limit and only the Owner ca
   assert.deepEqual(await read(may, "pilot-other"), { overallLimit: null, revision: 0 });
   assert.equal((await save("pilot-other", "75", 0, may)).status, 200);
   assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", revision: 1 });
+  await db.prepare("UPDATE household_members SET workspace_role = 'editor' WHERE id = 'mom'").run();
+  assert.equal((await save("mom", "300", 1, may)).status, 403);
+  assert.deepEqual(await read(may, "mom"), { overallLimit: "250.05", revision: 1 });
 });
 
 test("Deleting a Wallet removes its current movements and preserves Wallet references in surviving Corrections", async t => {

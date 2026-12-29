@@ -1,6 +1,5 @@
 import { isMonth } from "../shared/expenses.ts";
-import type { MonthlyBudget } from "../shared/monthly-budgets.ts";
-import { parseAmount } from "../shared/money.ts";
+import { parseOverallBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
@@ -19,10 +18,8 @@ export async function readMonthlyBudget(db: D1Database, identity: string | null,
 export async function saveMonthlyBudget(db: D1Database, identity: string | null, month: unknown, input: unknown): Promise<MonthlyBudget> {
   const owner = await requireWorkspaceOwner(db, identity);
   if (!isMonth(month)) throw new RequestError("month");
-  const amount = input && typeof input === "object" && "overallLimit" in input ? input.overallLimit : undefined;
-  const blank = typeof amount === "string" && amount.length <= 64 && amount.trim() === "";
-  const overallLimit = blank ? null : parseAmount(amount);
-  if (!blank && overallLimit === null) throw new RequestError("amount");
+  const overallLimit = parseOverallBudgetLimit(input && typeof input === "object" && "overallLimit" in input ? input.overallLimit : undefined);
+  if (overallLimit === undefined) throw new RequestError("amount");
   const current = await readMonthlyBudget(db, identity, month);
   const revision = requireReviewedRevision(input, current.revision);
 

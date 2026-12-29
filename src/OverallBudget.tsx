@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { Language } from "../shared/expenses.ts";
-import type { MonthlyBudget } from "../shared/monthly-budgets.ts";
-import { overallBudgetProgress, parseAmount } from "../shared/money.ts";
+import { parseOverallBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
+import { overallBudgetProgress } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { ActionErrorDialog, ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
+import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, displayLocale, errorMessage, readableDate } from "./copy.ts";
@@ -16,6 +17,7 @@ const budgetCopy = {
     remaining: "Remaining", atLimit: "At limit", over: "Over budget", progress: "Overall budget used",
     loading: "Loading budget…", loadFailed: "The budget could not be loaded.",
     saved: "Budget saved", cleared: "Overall limit cleared", saveFailed: "Budget could not be saved",
+    ownerOnly: "Only the Workspace Owner can save this budget.",
     discard: "Discard changes?", discardDetail: "Your unsaved budget changes will be lost.", discardAction: "Discard changes",
     review: "Review saved budget", reviewed: "Latest saved limit", noLimit: "No limit",
     conflict: "The budget changed while you were editing. Review the latest limit before saving your draft.",
@@ -28,6 +30,7 @@ const budgetCopy = {
     remaining: "المتبقّي", atLimit: "بلغت حدّ الميزانية", over: "تجاوز الميزانية", progress: "المستخدم من الميزانية الإجمالية",
     loading: "جارٍ تحميل الميزانية…", loadFailed: "تعذّر تحميل الميزانية.",
     saved: "تمّ حفظ الميزانية", cleared: "تمّت إزالة الحدّ الإجمالي", saveFailed: "تعذّر حفظ الميزانية",
+    ownerOnly: "مالك مساحة العمل وحده يمكنه حفظ هذه الميزانية.",
     discard: "تجاهل التعديلات؟", discardDetail: "ستفقد تعديلات الميزانية غير المحفوظة.", discardAction: "تجاهل التعديلات",
     review: "راجع الميزانية المحفوظة", reviewed: "آخر حدّ محفوظ", noLimit: "بلا حدّ",
     conflict: "تغيّرت الميزانية أثناء التعديل. راجع آخر حدّ محفوظ قبل حفظ المسودة.",
@@ -36,8 +39,8 @@ const budgetCopy = {
 };
 
 function BudgetAmount({ value, lang }: { value: string; lang: Language }) {
-  const formatted = new Intl.NumberFormat(displayLocale(lang), { style: "currency", currency: "USD" }).format(value as `${number}`);
-  return <bdi dir="ltr" className="money whitespace-normal [overflow-wrap:anywhere]">{formatted}</bdi>;
+  return <Amount value={value} currency="USD" localizedCurrency={lang} minimumFractionDigits={2}
+    className="money whitespace-normal [overflow-wrap:anywhere]" />;
 }
 
 export function OverallBudget({ lang, month, isOwner, spent }: {
@@ -82,12 +85,12 @@ export function OverallBudget({ lang, month, isOwner, spent }: {
     {isOwner && <Button variant="outline" className="mt-2 rounded-full bg-card text-foreground" aria-haspopup="dialog" onClick={() => setEditing(true)}>
       {limit === null ? t.set : t.edit}
     </Button>}
-    {isOwner && editing && <BudgetEditor lang={lang} month={month} initialBudget={budget} onUpdate={setBudget} onClose={() => setEditing(false)} />}
+    {editing && <BudgetEditor lang={lang} month={month} canSave={isOwner} initialBudget={budget} onUpdate={setBudget} onClose={() => setEditing(false)} />}
   </>;
 }
 
-function BudgetEditor({ lang, month, initialBudget, onUpdate, onClose }: {
-  lang: Language; month: string; initialBudget: MonthlyBudget; onUpdate: (budget: MonthlyBudget) => void; onClose: () => void;
+function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }: {
+  lang: Language; month: string; canSave: boolean; initialBudget: MonthlyBudget; onUpdate: (budget: MonthlyBudget) => void; onClose: () => void;
 }) {
   const t = budgetCopy[lang];
   const common = copy[lang];
@@ -103,9 +106,9 @@ function BudgetEditor({ lang, month, initialBudget, onUpdate, onClose }: {
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewed, setReviewed] = useState(false);
   const dialog = useModalDialog(requestClose);
-  const monthLabel = readableDate(month, lang, true);
-  const amount = parseAmount(draft);
-  const dirty = draft.trim() === "" ? baseline.overallLimit !== null : amount === null || amount !== baseline.overallLimit;
+  const monthLabel = <time dateTime={month} dir="ltr" className="money"><bdi>{readableDate(month, lang, true)}</bdi></time>;
+  const amount = parseOverallBudgetLimit(draft);
+  const dirty = amount !== baseline.overallLimit;
 
   function close() {
     dialog.ref.current?.close();
@@ -120,8 +123,8 @@ function BudgetEditor({ lang, month, initialBudget, onUpdate, onClose }: {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || needsReview || !dirty) return;
-    if (draft.trim() !== "" && amount === null) { setInvalid(true); return; }
+    if (!canSave || submitting.current || needsReview || !dirty) return;
+    if (amount === undefined) { setInvalid(true); return; }
     submitting.current = true;
     setBusy(true);
     try {
@@ -171,15 +174,15 @@ function BudgetEditor({ lang, month, initialBudget, onUpdate, onClose }: {
       <label className="grid min-w-0 gap-1.5 text-sm font-semibold">
         {t.label}
         <Input autoFocus dir="ltr" className="money rounded-xl font-normal" inputMode="decimal" autoComplete="off" maxLength={64}
-          value={draft} disabled={busy} aria-describedby={`${id}-hint${invalid ? ` ${id}-error` : ""}`} aria-invalid={invalid}
+          value={draft} disabled={busy} readOnly={!canSave} aria-describedby={`${id}-hint${invalid ? ` ${id}-error` : ""}`} aria-invalid={invalid}
           onChange={event => { setDraft(event.target.value); setInvalid(false); }} />
       </label>
-      <p id={`${id}-hint`} className="text-sm text-muted-foreground">{t.hint}</p>
+      <p id={`${id}-hint`} className="text-sm text-muted-foreground">{canSave ? t.hint : t.ownerOnly}</p>
       {invalid && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{t.invalid}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" className="rounded-full" onClick={requestClose} disabled={busy}>{common.cancel}</Button>
-        {needsReview ? <Button type="button" onClick={review} disabled={busy}>{t.review}</Button>
-          : <Button type="submit" disabled={busy || !dirty}>{busy ? common.saving : t.save}</Button>}
+        {canSave && (needsReview ? <Button type="button" onClick={review} disabled={busy}>{t.review}</Button>
+          : <Button type="submit" disabled={busy || !dirty}>{busy ? common.saving : t.save}</Button>)}
       </div>
     </form>
     {discard && <ActionFeedbackDialog lang={lang} title={t.discard} description={t.discardDetail} warning onDismiss={() => setDiscard(false)}
@@ -189,7 +192,7 @@ function BudgetEditor({ lang, month, initialBudget, onUpdate, onClose }: {
       description={failure.reviewFailed ? errorMessage(failure.code, lang) : failure.code === "conflict" ? t.conflict : needsReview ? t.uncertain : errorMessage(failure.code, lang)}
       pending={busy} onDismiss={() => setFailure(null)} actions={<>
         <Button variant="outline" onClick={() => setFailure(null)} disabled={busy}>{common.backToDraft}</Button>
-        {needsReview && <Button onClick={review} disabled={busy}>{t.review}</Button>}
+        {canSave && needsReview && <Button onClick={review} disabled={busy}>{t.review}</Button>}
       </>} />}
   </dialog>;
 }
