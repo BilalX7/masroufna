@@ -537,6 +537,8 @@ const errors: Record<ErrorCode, Record<Language, string>> = {
   "category-unavailable": { en: "This category is no longer available.", ar: "هالفئة ما عادت متاحة." },
   "category-last-active": { en: "Keep at least one active category of this type.", ar: "لازم تضلّ فئة فعّالة وحدة على الأقل من هالنوع." },
   "category-current-reference": { en: "Used by recorded transactions.", ar: "مستخدمة بعمليات مسجّلة." },
+  "category-budget-reference": { en: "Used in a Monthly Budget. Remove its limits before deleting.", ar: "مستخدمة في ميزانية شهرية. أزل حدودها قبل حذفها." },
+  "budget-category-unavailable": { en: "You can remove this limit. You can set or change it when the Category is active.", ar: "يمكنك إزالة هيدا الحدّ. فيك تحدّده أو تغيّره لما تكون الفئة نشطة." },
   "category-correction-reference": { en: "Referenced in correction history.", ar: "مذكورة بسجلّ التصحيحات." },
   payer: { en: "Choose who paid from your household.", ar: "اختر من دفع من أفراد البيت." },
   "income-date": { en: "Enter a valid income date on or before today.", ar: "أدخل تاريخ استلام صحيحًا لا يتجاوز اليوم." },

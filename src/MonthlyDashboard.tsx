@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEventHandler, type ReactNode } from "rea
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { firstMonth, isMonth, lastMonth, type Expense, type Language, type MonthReview } from "../shared/expenses.ts";
 import type { TransactionHistoryPage } from "../shared/transactions.ts";
+import type { MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { api, failureCode } from "./api.ts";
 import { Amount } from "./components/Amount.tsx";
 import { Button, Input } from "./components/ui.tsx";
@@ -9,7 +10,7 @@ import { adjacentMonth, copy, displayLocale, errorMessage, parentName, readableD
 import { CategoryIcon, categoryName, useCategoryResolver } from "./components/CategoryMark.tsx";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { HomeWalletBalances } from "./HomeWalletBalances.tsx";
-import { OverallBudget } from "./OverallBudget.tsx";
+import { BudgetProgress, OverallBudget, useMonthlyBudget } from "./OverallBudget.tsx";
 
 function ExpenseList({ entries, lang, onOpen }: { entries: Expense[]; lang: Language; onOpen: (id: string) => void }) {
   const resolve = useCategoryResolver();
@@ -62,8 +63,9 @@ function readCashFlow(month: string, signal: AbortSignal) {
   return api.transactionHistory(null, { month, status: "active" }, signal).then(page => page.summary);
 }
 
-function MonthlyCashFlow({ lang, month, isOwner, summary }: {
+function MonthlyCashFlow({ lang, month, isOwner, summary, budgetState }: {
   lang: Language; month: string; isOwner: boolean; summary: TransactionHistoryPage["summary"];
+  budgetState: ReturnType<typeof useMonthlyBudget>;
 }) {
   const t = copy[lang];
   const state = summary.netCashFlow === "0.00" ? "balanced" : summary.netCashFlow.startsWith("-") ? "deficit" : "surplus";
@@ -84,7 +86,9 @@ function MonthlyCashFlow({ lang, month, isOwner, summary }: {
             <Amount value={totals.originalTotals.LBP} currency="LBP" className="money min-w-0 whitespace-normal [overflow-wrap:anywhere]" />
           </div>
         </dd>
-        {hero && <dd className="min-w-0 empty:hidden"><OverallBudget lang={lang} month={month} isOwner={isOwner} spent={totals.convertedTotal} /></dd>}
+        {hero && <dd className="min-w-0 empty:hidden">
+          <OverallBudget lang={lang} month={month} isOwner={isOwner} spent={totals.convertedTotal} state={budgetState} />
+        </dd>}
       </div>)}
       <div className="history-card month-net grid min-w-0 content-start gap-2 p-5 sm:p-6" data-state={state}>
         <dt className="flex items-start gap-2 font-semibold"><ArrowLeftRight size={20} strokeWidth={1.8} className="shrink-0" aria-hidden />{t.netCashFlow}</dt>
@@ -98,17 +102,33 @@ function MonthlyCashFlow({ lang, month, isOwner, summary }: {
   </div>;
 }
 
-function MonthSpending({ lang, review, onOpen }: { lang: Language; review: MonthReview; onOpen: (id: string) => void }) {
+function MonthSpending({ lang, review, budget, onOpen }: {
+  lang: Language; review: MonthReview; budget: MonthlyBudget | null; onOpen: (id: string) => void;
+}) {
   const t = copy[lang];
   const resolve = useCategoryResolver();
+  const byCategory = new Map(review.byCategory.map(row => [row.category, row.convertedTotal]));
+  for (const category of Object.keys(budget?.categoryLimits ?? {})) {
+    if (!byCategory.has(category)) byCategory.set(category, "0.00");
+  }
   return <div className="grid gap-4">
-    {review.byCategory.length > 0 && <section className="page-card px-4 pb-1 pt-3 sm:px-5" aria-labelledby="category-breakdown">
+    {byCategory.size > 0 && <section className="page-card px-4 pb-1 pt-3 sm:px-5" aria-labelledby="category-breakdown">
       <h2 id="category-breakdown" className="mb-1 font-semibold">{t.spendingByCategory}</h2>
       <dl className="divide-y divide-border">
-        {review.byCategory.map(({ category, convertedTotal }) => <div key={category} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2.5">
-          <dt className="flex min-w-0 items-center gap-2 font-semibold"><CategoryIcon category={category} /><span dir="auto" className="[overflow-wrap:anywhere]">{categoryName(resolve(category), lang)}</span></dt>
-          <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
-        </div>)}
+        {[...byCategory].map(([category, convertedTotal]) => {
+          const current = resolve(category);
+          const name = categoryName(current, lang);
+          const limit = budget?.categoryLimits[category];
+          return <div key={category} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2.5">
+            <dt className="flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+              <CategoryIcon category={current} /><span dir="auto" className="[overflow-wrap:anywhere]">{name}</span>
+              {limit !== undefined && typeof current !== "string" && current.archived &&
+                <span className="text-xs font-normal text-muted-foreground">{t.archivedCategories}</span>}
+            </dt>
+            <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
+            {limit !== undefined && <dd className="min-w-0 basis-full"><BudgetProgress lang={lang} spent={convertedTotal} limit={limit} category={name} /></dd>}
+          </div>;
+        })}
       </dl>
     </section>}
     <section aria-labelledby="recent-expenses">
@@ -129,6 +149,7 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen, isOwner
   isOwner: boolean; onOpenWallets: () => void;
 }) {
   const t = copy[lang];
+  const budgetState = useMonthlyBudget(month);
   return <section aria-labelledby="month-title">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 id="month-title" className="text-3xl font-bold">{t.home}</h1>
@@ -141,11 +162,11 @@ export function MonthlyDashboard({ lang, month, setMonth, onAdd, onOpen, isOwner
     </div>
     <div className="mt-4 grid gap-4">
       <MonthlySection key={`cash-flow-${month}`} lang={lang} month={month} label={t.monthlyCashFlow} load={readCashFlow}>
-        {summary => <MonthlyCashFlow lang={lang} month={month} isOwner={isOwner} summary={summary} />}
+        {summary => <MonthlyCashFlow lang={lang} month={month} isOwner={isOwner} summary={summary} budgetState={budgetState} />}
       </MonthlySection>
       <HomeWalletBalances lang={lang} isOwner={isOwner} onOpenWallets={onOpenWallets} />
       <MonthlySection key={`spending-${month}`} lang={lang} month={month} label={t.monthlyExpenseDetails} load={api.reviewMonth}>
-        {review => <MonthSpending lang={lang} review={review} onOpen={onOpen} />}
+        {review => <MonthSpending lang={lang} review={review} budget={budgetState.budget} onOpen={onOpen} />}
       </MonthlySection>
     </div>
   </section>;

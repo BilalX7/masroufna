@@ -9,7 +9,7 @@ import { copy, errorMessage } from "./copy.ts";
 
 export function categoryWriteUncertain(code: unknown) {
   return !["request", "sign-in", "forbidden", "category-name", "category-name-taken", "category-icon", "category-color",
-    "category-unavailable", "category-last-active", "category-current-reference", "category-correction-reference"].includes(String(code));
+    "category-unavailable", "category-last-active", "category-current-reference", "category-correction-reference", "category-budget-reference"].includes(String(code));
 }
 
 export function sameCategoryPresentation(category: CatalogCategory, input: CategoryPresentationInput) {

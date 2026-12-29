@@ -103,12 +103,12 @@ test("Workspace members can review an Overall Budget Limit and only the Owner ca
   const save = (member: string, overallLimit: string, revision: number, path = april) =>
     request(path, { member, method: "PATCH", body: { overallLimit, revision } });
 
-  assert.deepEqual(await read(april, "viewer"), { overallLimit: null, revision: 0 });
+  assert.deepEqual(await read(april, "viewer"), { overallLimit: null, categoryLimits: {}, revision: 0 });
   assert.equal((await save("dad", "100", 0)).status, 403);
   assert.equal((await save("viewer", "100", 0)).status, 403);
   assert.equal((await save("mom", "100.25", 0)).status, 200);
-  assert.deepEqual(await read(april, "dad"), { overallLimit: "100.25", revision: 1 });
-  assert.deepEqual(await read(may, "viewer"), { overallLimit: null, revision: 0 });
+  assert.deepEqual(await read(april, "dad"), { overallLimit: "100.25", categoryLimits: {}, revision: 1 });
+  assert.deepEqual(await read(may, "viewer"), { overallLimit: null, categoryLimits: {}, revision: 0 });
   assert.equal((await request(april)).status, 401);
   assert.equal((await request("monthly-budgets?month=2026-13", { member: "mom" })).status, 400);
 
@@ -120,20 +120,93 @@ test("Workspace members can review an Overall Budget Limit and only the Owner ca
   const concurrent = await Promise.all([save("mom", "125", 1), save("mom", "150", 1)]);
   assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
   assert.equal((await save("mom", "", 2)).status, 200);
-  assert.deepEqual(await read(april, "viewer"), { overallLimit: null, revision: 3 });
+  assert.deepEqual(await read(april, "viewer"), { overallLimit: null, categoryLimits: {}, revision: 3 });
   assert.equal((await save("mom", "100", 0)).status, 409);
   assert.equal((await save("mom", "٢٥٠٫٠٥", 0, may)).status, 200);
-  assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", revision: 1 });
+  assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", categoryLimits: {}, revision: 1 });
 
   const token = "60".repeat(32);
   await addPilotInvitation(db, token, "pilot-other@example.test");
   assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
-  assert.deepEqual(await read(may, "pilot-other"), { overallLimit: null, revision: 0 });
+  assert.deepEqual(await read(may, "pilot-other"), { overallLimit: null, categoryLimits: {}, revision: 0 });
   assert.equal((await save("pilot-other", "75", 0, may)).status, 200);
-  assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", revision: 1 });
+  assert.deepEqual(await read(may, "viewer"), { overallLimit: "250.05", categoryLimits: {}, revision: 1 });
   await db.prepare("UPDATE household_members SET workspace_role = 'editor' WHERE id = 'mom'").run();
   assert.equal((await save("mom", "300", 1, may)).status, 403);
-  assert.deepEqual(await read(may, "mom"), { overallLimit: "250.05", revision: 1 });
+  assert.deepEqual(await read(may, "mom"), { overallLimit: "250.05", categoryLimits: {}, revision: 1 });
+});
+
+test("The Owner can save independent Category Budget Limits as one Monthly Budget", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const path = "monthly-budgets?month=2026-04";
+  const save = (member: string, overallLimit: string, categoryLimits: Record<string, string>, revision: number) =>
+    request(path, { member, method: "PATCH", body: { overallLimit, categoryLimits, revision } });
+  const read = async (member = "viewer") => (await request(path, { member })).json();
+
+  assert.equal((await save("dad", "", { groceries: "25" }, 0)).status, 403);
+  assert.equal((await save("mom", "", { groceries: "50.01", rent: "75" }, 0)).status, 200);
+  assert.deepEqual(await read(), { overallLimit: null, categoryLimits: { groceries: "50.01", rent: "75" }, revision: 1 });
+  assert.equal((await save("mom", "100", { groceries: "60", rent: "75" }, 1)).status, 200);
+  assert.deepEqual(await read("dad"), { overallLimit: "100", categoryLimits: { groceries: "60", rent: "75" }, revision: 2 });
+  const invalid = await save("mom", "150", { groceries: "60.001", rent: "" }, 2);
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(await invalid.json(), { error: "amount", categoryIds: ["groceries"] });
+  assert.equal((await save("mom", "150", { "income-salary": "20" }, 2)).status, 409);
+  const token = "61".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  const foreign = await request("categories", { member: "pilot-other", method: "POST",
+    body: { type: "expense", nameEn: "Other Workspace", icon: "Home", color: "cat-2" } });
+  assert.equal(foreign.status, 201);
+  const category = await foreign.json() as CatalogCategory;
+  assert.equal((await save("mom", "150", { [category.id]: "20" }, 2)).status, 409);
+  assert.deepEqual(await read(), { overallLimit: "100", categoryLimits: { groceries: "60", rent: "75" }, revision: 2 });
+  assert.equal((await save("mom", "", { groceries: "60", rent: "" }, 2)).status, 200);
+  assert.deepEqual(await read(), { overallLimit: null, categoryLimits: { groceries: "60" }, revision: 3 });
+  const legacy = await request(path, { member: "mom", method: "PATCH", body: { overallLimit: "120", revision: 3 } });
+  assert.deepEqual(await legacy.json(), { overallLimit: "120", categoryLimits: { groceries: "60" }, revision: 4 });
+});
+
+test("An archived Category keeps its saved limit and permanent deletion cannot orphan a Category Budget Limit", async t => {
+  const request = localRequests(await testHousehold(t));
+  const path = "monthly-budgets?month=2026-04";
+  const save = (categoryLimits: Record<string, string>, revision: number) =>
+    request(path, { member: "mom", method: "PATCH", body: { overallLimit: "", categoryLimits, revision } });
+  const archive = (id: string, archived: boolean) =>
+    request(`categories/${id}/archive`, { method: "PATCH", member: "mom", body: { archived } });
+  const remove = (id: string) => request(`categories/${id}`, { method: "DELETE", member: "mom", body: {} });
+
+  assert.equal((await save({ groceries: "50" }, 0)).status, 200);
+  assert.equal((await archive("groceries", true)).status, 200);
+  assert.equal((await save({ groceries: "50.00", rent: "75" }, 1)).status, 200);
+  const changeArchived = await save({ groceries: "80", rent: "" }, 2);
+  assert.equal(changeArchived.status, 409);
+  assert.deepEqual(await changeArchived.json(), { error: "budget-category-unavailable", categoryIds: ["groceries"] });
+
+  const catalog = await (await request("categories", { member: "mom" })).json() as CategoryCatalog;
+  const archived = catalog.categories.find(category => category.id === "groceries");
+  assert.equal(archived?.associationCount, 0);
+  assert.equal(archived?.deletionBlock, "category-budget-reference");
+  const blocked = await remove("groceries");
+  assert.equal(blocked.status, 409);
+  assert.deepEqual(await blocked.json(), { error: "category-budget-reference" });
+  assert.equal((await archive("groceries", false)).status, 200);
+  assert.equal((await save({ groceries: "80" }, 2)).status, 200);
+  assert.equal((await archive("groceries", true)).status, 200);
+  assert.equal((await save({}, 3)).status, 200);
+  assert.equal((await remove("groceries")).status, 200);
+
+  const [saving, deleting] = await Promise.all([save({ water: "30" }, 4), remove("water")]);
+  assert.deepEqual([saving.status, deleting.status].sort(), [200, 409]);
+  const result = await (await request(path, { member: "viewer" })).json() as import("../shared/monthly-budgets.ts").MonthlyBudget;
+  assert.deepEqual(result.categoryLimits, saving.status === 200 ? { water: "30" } : {});
+
+  const [archiving, proposing] = await Promise.all([archive("rent", true), save({ ...result.categoryLimits, rent: "15" }, result.revision)]);
+  assert.equal(archiving.status, 200);
+  assert.ok(proposing.status === 200 || proposing.status === 409);
+  const afterArchive = await (await request(path, { member: "viewer" })).json() as import("../shared/monthly-budgets.ts").MonthlyBudget;
+  assert.deepEqual(afterArchive.categoryLimits, proposing.status === 200 ? { ...result.categoryLimits, rent: "15" } : result.categoryLimits);
 });
 
 test("Deleting a Wallet removes its current movements and preserves Wallet references in surviving Corrections", async t => {

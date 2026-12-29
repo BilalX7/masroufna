@@ -91,6 +91,10 @@ const correctionReference = `CASE type
     WHERE i.household_id = workspace_categories.workspace_id AND json_extract(c.previous_values, '$.category') = workspace_categories.id
   ) END`;
 const deletionBlock = `CASE
+  WHEN type = 'expense' AND EXISTS (
+    SELECT 1 FROM monthly_budgets budget, json_each(budget.category_limits) budget_limit
+    WHERE budget.workspace_id = workspace_categories.workspace_id AND budget_limit.key = workspace_categories.id
+  ) THEN 'category-budget-reference'
   WHEN (${associationCount}) > 0 THEN 'category-current-reference'
   WHEN (${correctionReference}) THEN 'category-correction-reference'
   WHEN archived = 0 AND NOT ${otherActiveCategory} THEN 'category-last-active'

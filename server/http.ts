@@ -1,5 +1,5 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
-import { readMonthlyBudget, saveMonthlyBudget } from "./monthly-budgets.ts";
+import { CategoryBudgetFieldError, readMonthlyBudget, saveMonthlyBudget } from "./monthly-budgets.ts";
 import { activateWallets, changeWalletLifecycle, createWallet, editWallet, listWallets, readWallet, reviewWalletLifecycleSubmission } from "./workspace-wallets.ts";
 import { walletMovementPath, walletsPath } from "../shared/wallets.ts";
 import { exchangesPath } from "../shared/transfers.ts";
@@ -261,6 +261,7 @@ export async function monthlyBudgetResponse(request: Request, url: URL, db: D1Da
     }
     return problem("request", 405);
   } catch (error) {
+    if (error instanceof CategoryBudgetFieldError) return json({ error: error.code, categoryIds: error.categoryIds }, error.status);
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

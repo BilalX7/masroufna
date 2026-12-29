@@ -98,7 +98,7 @@ export function sumPayments(payments: OriginalMoney[]) {
   return formatTotals(exactTotals(payments));
 }
 
-export function overallBudgetProgress(spent: string, limit: string) {
+export function budgetProgress(spent: string, limit: string) {
   const spentCents = scaledInteger(spent, amountDecimals);
   const limitCents = scaledInteger(limit, amountDecimals);
   const remaining = limitCents - spentCents;

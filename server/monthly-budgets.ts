@@ -2,17 +2,58 @@ import { isMonth } from "../shared/expenses.ts";
 import { parseOverallBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
-import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner } from "./workspace-memberships.ts";
+import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner, type Membership } from "./workspace-memberships.ts";
+
+type BudgetRow = Omit<MonthlyBudget, "categoryLimits"> & { categoryLimits: string };
+const budgetFields = "overall_limit AS overallLimit, category_limits AS categoryLimits, revision";
+
+function monthlyBudget(row: BudgetRow): MonthlyBudget {
+  return { ...row, categoryLimits: JSON.parse(row.categoryLimits) };
+}
+
+export class CategoryBudgetFieldError extends RequestError {
+  readonly categoryIds: string[];
+
+  constructor(code: "amount" | "budget-category-unavailable", categoryIds: string[]) {
+    super(code, code === "amount" ? 400 : 409);
+    this.categoryIds = categoryIds;
+  }
+}
+
+function parseCategoryLimits(input: unknown): MonthlyBudget["categoryLimits"] {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new RequestError("request");
+  const limits: [string, string][] = [];
+  const invalid: string[] = [];
+  for (const [categoryId, value] of Object.entries(input)) {
+    const amount = parseOverallBudgetLimit(value);
+    if (amount === undefined) invalid.push(categoryId);
+    if (amount != null) limits.push([categoryId, amount]);
+  }
+  if (invalid.length) throw new CategoryBudgetFieldError("amount", invalid);
+  return Object.fromEntries(limits);
+}
+
+// The same rule identifies unavailable fields after a failed save and guards the write itself.
+const unavailableCategories = `SELECT proposed.key AS id FROM json_each(?) proposed
+  LEFT JOIN workspace_categories category ON category.workspace_id = ? AND category.id = proposed.key
+  LEFT JOIN json_each(?) saved ON saved.key = proposed.key
+  WHERE category.id IS NULL OR category.type <> 'expense'
+    OR (category.archived = 1 AND saved.value IS NOT proposed.value)`;
 
 export async function readMonthlyBudget(db: D1Database, identity: string | null, month: unknown): Promise<MonthlyBudget> {
   const member = await requireActiveMembership(db, identity);
   if (!isMonth(month)) throw new RequestError("month");
-  const result = await db.prepare(`SELECT budget.overall_limit AS overallLimit, COALESCE(budget.revision, 0) AS revision
+  return readBudget(db, member, month);
+}
+
+async function readBudget(db: D1Database, member: Membership, month: string): Promise<MonthlyBudget> {
+  const result = await db.prepare(`SELECT budget.overall_limit AS overallLimit,
+    COALESCE(budget.category_limits, '{}') AS categoryLimits, COALESCE(budget.revision, 0) AS revision
     FROM workspaces workspace LEFT JOIN monthly_budgets budget ON budget.workspace_id = workspace.id AND budget.month = ?
     WHERE workspace.id = ? AND EXISTS (${activeWorkspaceMember})`)
-    .bind(month, member.workspaceId, member.workspaceId, member.id).first<MonthlyBudget>();
+    .bind(month, member.workspaceId, member.workspaceId, member.id).first<BudgetRow>();
   if (!result) throw new RequestError("forbidden", 403);
-  return result;
+  return monthlyBudget(result);
 }
 
 export async function saveMonthlyBudget(db: D1Database, identity: string | null, month: unknown, input: unknown): Promise<MonthlyBudget> {
@@ -20,19 +61,30 @@ export async function saveMonthlyBudget(db: D1Database, identity: string | null,
   if (!isMonth(month)) throw new RequestError("month");
   const overallLimit = parseOverallBudgetLimit(input && typeof input === "object" && "overallLimit" in input ? input.overallLimit : undefined);
   if (overallLimit === undefined) throw new RequestError("amount");
-  const current = await readMonthlyBudget(db, identity, month);
+  const current = await readBudget(db, owner, month);
   const revision = requireReviewedRevision(input, current.revision);
+  // Clients from the overall-limit slice can still update the overall limit alone.
+  const categoryLimits = input && typeof input === "object" && "categoryLimits" in input
+    ? parseCategoryLimits(input.categoryLimits) : current.categoryLimits;
+  const proposedLimits = JSON.stringify(categoryLimits);
+  const categoryBindings = [proposedLimits, owner.workspaceId, JSON.stringify(current.categoryLimits)];
 
   // Keep the revision after clearing the limit so a draft based on an earlier empty month stays stale.
-  const saved = await db.prepare(`INSERT INTO monthly_budgets (workspace_id, month, overall_limit, revision)
-    SELECT ?, ?, ?, ? + 1
+  const saved = await db.prepare(`INSERT INTO monthly_budgets (workspace_id, month, overall_limit, revision, category_limits)
+    SELECT ?, ?, ?, ? + 1, ?
     WHERE EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')
       AND COALESCE((SELECT revision FROM monthly_budgets WHERE workspace_id = ? AND month = ?), 0) = ?
-    ON CONFLICT (workspace_id, month) DO UPDATE SET overall_limit = excluded.overall_limit, revision = excluded.revision
-    RETURNING overall_limit AS overallLimit, revision`)
-    .bind(owner.workspaceId, month, overallLimit, revision, owner.workspaceId, owner.id, owner.workspaceId, month, revision)
-    .first<MonthlyBudget>();
-  if (saved) return saved;
+      AND NOT EXISTS (${unavailableCategories})
+    ON CONFLICT (workspace_id, month) DO UPDATE
+      SET overall_limit = excluded.overall_limit, revision = excluded.revision, category_limits = excluded.category_limits
+    RETURNING ${budgetFields}`)
+    .bind(owner.workspaceId, month, overallLimit, revision, proposedLimits, owner.workspaceId, owner.id,
+      owner.workspaceId, month, revision, ...categoryBindings)
+    .first<BudgetRow>();
+  if (saved) return monthlyBudget(saved);
   assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
+  requireReviewedRevision(input, (await readBudget(db, owner, month)).revision);
+  const { results } = await db.prepare(unavailableCategories).bind(...categoryBindings).all<{ id: string }>();
+  if (results.length) throw new CategoryBudgetFieldError("budget-category-unavailable", results.map(row => row.id));
   throw new RequestError("conflict", 409);
 }

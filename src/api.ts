@@ -15,7 +15,8 @@ import { isCalendarDate } from "../shared/calendar.ts";
 import { parseExchangeRate } from "../shared/money.ts";
 
 export class ApiError extends Error {
-  constructor(readonly code: unknown, readonly balances?: ProjectedWalletBalance[], readonly preview?: unknown) { super("The request did not succeed."); }
+  constructor(readonly code: unknown, readonly balances?: ProjectedWalletBalance[], readonly preview?: unknown,
+    readonly categoryIds?: string[]) { super("The request did not succeed."); }
 }
 
 export function balanceWarning(error: unknown) {
@@ -58,7 +59,9 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (!response.ok) {
     const balances = data && typeof data === "object" && "balances" in data && Array.isArray(data.balances) ? data.balances : undefined;
     const preview = data && typeof data === "object" && "preview" in data ? data.preview : undefined;
-    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances, preview);
+    const categoryIds = data && typeof data === "object" && "categoryIds" in data && Array.isArray(data.categoryIds)
+      && data.categoryIds.every((id: unknown) => typeof id === "string") ? data.categoryIds as string[] : undefined;
+    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances, preview, categoryIds);
   }
   if (data === null) throw new ApiError("unavailable");
   return data as T;
@@ -273,8 +276,8 @@ export const api = {
   reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   monthlyBudget: (month: string, signal?: AbortSignal) =>
     request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
-  saveMonthlyBudget: (month: string, overallLimit: string, revision: number) =>
-    request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, { overallLimit, revision }, "PATCH"),
+  saveMonthlyBudget: (month: string, draft: { overallLimit: string; categoryLimits: Record<string, string>; revision: number }) =>
+    request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, draft, "PATCH"),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {
     const params = historyParams(after, filters);
     return request<ExpenseHistoryPage>(`/api/expenses/history?${params}`, undefined, undefined, signal);
