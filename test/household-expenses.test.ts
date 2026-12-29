@@ -168,6 +168,45 @@ test("The Owner can save independent Category Budget Limits as one Monthly Budge
   assert.deepEqual(await legacy.json(), { overallLimit: "120", categoryLimits: { groceries: "60" }, revision: 4 });
 });
 
+test("An Owner can copy eligible limits across a year boundary without saving either month", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const path = (month: string) => `monthly-budgets?month=${month}`;
+  const copy = (month: string, member = "mom") => request(`${path(month)}&copy=previous`, { member });
+  const save = (month: string, overallLimit: string, categoryLimits: Record<string, string>, revision = 0) =>
+    request(path(month), { member: "mom", method: "PATCH", body: { overallLimit, categoryLimits, revision } });
+  assert.equal((await copy("2027-01", "dad")).status, 403);
+  assert.equal((await copy("2027-01", "viewer")).status, 403);
+  assert.equal((await copy("2027-00")).status, 400);
+  assert.deepEqual(await (await copy("0001-01")).json(), { status: "earliest" });
+  assert.deepEqual(await (await copy("2027-01")).json(), { status: "empty" });
+
+  assert.equal((await save("2026-12", "125", { groceries: "50.25", rent: "75" })).status, 200);
+  assert.equal((await request("categories/rent/archive", { member: "mom", method: "PATCH", body: { archived: true } })).status, 200);
+  const source = { overallLimit: "125", categoryLimits: { groceries: "50.25", rent: "75" }, revision: 1 };
+  const offer = await copy("2027-01");
+  assert.equal(offer.status, 200);
+  assert.deepEqual(await offer.json(), {
+    status: "ready", sourceMonth: "2026-12", limits: { overallLimit: "125", categoryLimits: { groceries: "50.25" } },
+  });
+  assert.deepEqual(await (await request(path("2027-01"), { member: "mom" })).json(), { overallLimit: null, categoryLimits: {}, revision: 0 });
+  assert.deepEqual(await (await request(path("2026-12"), { member: "mom" })).json(), source);
+  const token = "62".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  assert.deepEqual(await (await copy("2027-01", "pilot-other")).json(), { status: "empty" });
+
+  assert.equal((await save("2027-01", "140", { groceries: "50.25" })).status, 200);
+  assert.deepEqual(await (await copy("2027-01")).json(), { status: "planned" });
+  assert.deepEqual(await (await request(path("2026-12"), { member: "mom" })).json(), source);
+  assert.equal((await save("2027-01", "", {}, 1)).status, 200);
+  assert.equal((await save("2026-12", "", { rent: "75" }, 1)).status, 200);
+  assert.deepEqual(await (await copy("2027-01")).json(), { status: "empty" });
+  assert.equal((await save("2027-01", "", { groceries: "30" }, 2)).status, 200);
+  assert.equal((await request("categories/groceries/archive", { member: "mom", method: "PATCH", body: { archived: true } })).status, 200);
+  assert.deepEqual(await (await copy("2027-01")).json(), { status: "planned" });
+});
+
 test("An archived Category keeps its saved limit and permanent deletion cannot orphan a Category Budget Limit", async t => {
   const request = localRequests(await testHousehold(t));
   const path = "monthly-budgets?month=2026-04";

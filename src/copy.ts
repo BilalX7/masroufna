@@ -582,7 +582,7 @@ export function historyResultCount(count: number, lang: Language, type: "expense
   return `${numberText(String(count))} ${historyResultLabel(count, lang, type)}`;
 }
 
-export { dateToday } from "../shared/calendar.ts";
+export { adjacentMonth, dateToday } from "../shared/calendar.ts";
 
 export function readableDate(value: string, lang: Language, month = false) {
   return new Intl.DateTimeFormat(displayLocale(lang), {
@@ -594,10 +594,4 @@ export function readableDateTime(value: string, lang: Language) {
   return new Intl.DateTimeFormat(displayLocale(lang), {
     dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Beirut",
   }).format(new Date(value));
-}
-
-export function adjacentMonth(value: string, offset: number) {
-  const date = new Date(`${value}-01T00:00:00Z`);
-  date.setUTCMonth(date.getUTCMonth() + offset);
-  return date.toISOString().slice(0, 7);
 }

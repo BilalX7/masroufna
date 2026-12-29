@@ -2,13 +2,20 @@ import { parseAmount } from "./money.ts";
 
 export const monthlyBudgetsPath = "/api/monthly-budgets";
 
-export type MonthlyBudget = {
+export type BudgetLimits = {
   overallLimit: string | null;
   categoryLimits: Record<string, string>;
+};
+
+export type MonthlyBudget = BudgetLimits & {
   revision: number;
 };
 
-export function hasBudgetLimits(budget: MonthlyBudget) {
+export type PreviousBudgetOffer =
+  | { status: "ready"; sourceMonth: string; limits: BudgetLimits }
+  | { status: "earliest" | "empty" | "planned" };
+
+export function hasBudgetLimits(budget: BudgetLimits) {
   return budget.overallLimit !== null || Object.keys(budget.categoryLimits).length > 0;
 }
 

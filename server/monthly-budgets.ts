@@ -1,5 +1,6 @@
-import { isMonth } from "../shared/expenses.ts";
-import { parseBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
+import { adjacentMonth } from "../shared/calendar.ts";
+import { firstMonth, isMonth } from "../shared/expenses.ts";
+import { hasBudgetLimits, parseBudgetLimit, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner, type Membership } from "./workspace-memberships.ts";
@@ -44,6 +45,33 @@ export async function readMonthlyBudget(db: D1Database, identity: string | null,
   const member = await requireActiveMembership(db, identity);
   if (!isMonth(month)) throw new RequestError("month");
   return readBudget(db, member, month);
+}
+
+export async function readPreviousMonthlyBudget(db: D1Database, identity: string | null, month: unknown): Promise<PreviousBudgetOffer> {
+  const owner = await requireWorkspaceOwner(db, identity);
+  if (!isMonth(month)) throw new RequestError("month");
+  const sourceMonth = month === firstMonth ? null : adjacentMonth(month, -1);
+
+  // Read eligibility for both months and the current Category Catalog in one snapshot.
+  const result = await db.prepare(`SELECT
+    target.overall_limit IS NOT NULL OR EXISTS (SELECT 1 FROM json_each(target.category_limits)) AS targetHasLimits,
+    source.overall_limit AS overallLimit,
+    (SELECT json_group_object(saved.key, saved.value)
+      FROM json_each(source.category_limits) saved
+      JOIN workspace_categories category ON category.workspace_id = workspace.id AND category.id = saved.key
+      WHERE category.type = 'expense' AND category.archived = 0) AS categoryLimits
+    FROM workspaces workspace
+    LEFT JOIN monthly_budgets target ON target.workspace_id = workspace.id AND target.month = ?
+    LEFT JOIN monthly_budgets source ON source.workspace_id = workspace.id AND source.month = ?
+    WHERE workspace.id = ? AND EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`)
+    .bind(month, sourceMonth, owner.workspaceId, owner.workspaceId, owner.id)
+    .first<{ targetHasLimits: number; overallLimit: string | null; categoryLimits: string }>();
+  if (!result) throw new RequestError("forbidden", 403);
+  if (result.targetHasLimits) return { status: "planned" };
+  if (sourceMonth === null) return { status: "earliest" };
+
+  const limits = { overallLimit: result.overallLimit, categoryLimits: JSON.parse(result.categoryLimits) };
+  return hasBudgetLimits(limits) ? { status: "ready", sourceMonth, limits } : { status: "empty" };
 }
 
 async function readBudget(db: D1Database, member: Membership, month: string): Promise<MonthlyBudget> {

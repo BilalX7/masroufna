@@ -11,6 +11,7 @@ import { Button, Input } from "./components/ui.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { copy, displayLocale, errorMessage, readableDate } from "./copy.ts";
 import { useWorkspaceCategories } from "./WorkspaceCategories.tsx";
+import { PreviousBudgetCopy, previousBudgetCopy, usePreviousBudgetCopy } from "./PreviousBudgetCopy.tsx";
 
 const budgetCopy = {
   en: {
@@ -121,6 +122,7 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
   lang: Language; month: string; canSave: boolean; initialBudget: MonthlyBudget; onUpdate: (budget: MonthlyBudget) => void; onClose: () => void;
 }) {
   const t = budgetCopy[lang];
+  const copyText = previousBudgetCopy[lang];
   const common = copy[lang];
   const { showSuccess } = useActionFeedback();
   const catalog = useWorkspaceCategories();
@@ -134,9 +136,12 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
   const [invalid, setInvalid] = useState(false);
   const [categoryErrors, setCategoryErrors] = useState<Record<string, "amount" | "budget-category-unavailable">>({});
   const [discard, setDiscard] = useState(false);
-  const [failure, setFailure] = useState<{ code: unknown; reviewFailed?: boolean } | null>(null);
+  const [replaceDraft, setReplaceDraft] = useState(false);
+  const [failure, setFailure] = useState<{ code: unknown; reviewFailed?: boolean; copyFailed?: boolean } | null>(null);
   const [needsReview, setNeedsReview] = useState(false);
   const [reviewed, setReviewed] = useState(false);
+  const canCopy = canSave && !hasBudgetLimits(baseline);
+  const previousBudget = usePreviousBudgetCopy(month, canCopy);
   const dialog = useModalDialog(requestClose);
   const monthLabel = <time dateTime={month} dir="ltr" className="money"><bdi>{readableDate(month, lang, true)}</bdi></time>;
   const draft = overallEdit ?? baseline.overallLimit ?? "";
@@ -169,6 +174,31 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
     if (submitting.current) return;
     if (dirty) setDiscard(true);
     else close();
+  }
+
+  async function copyPrevious() {
+    setReplaceDraft(false);
+    if (!canCopy || submitting.current || needsReview) return;
+    submitting.current = true;
+    setBusy(true);
+    try {
+      // Recheck in case a Category or either month changed while the editor was open.
+      const latest = await api.previousMonthlyBudget(month);
+      previousBudget.setOffer(latest);
+      if (latest.status !== "ready") return;
+      const { overallLimit, categoryLimits } = latest.limits;
+      setOverallEdit(overallLimit);
+      setCategoryEdits(Object.fromEntries(Object.entries(categoryLimits).map(([id, value]) => [id, { value, label: resolve(id) }])));
+      setInvalid(false);
+      setCategoryErrors({});
+      catalog.refresh();
+      showSuccess({ title: copyText.copied, detail: monthLabel });
+    } catch (error) {
+      setFailure({ code: failureCode(error), copyFailed: true });
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -231,6 +261,9 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
         <h2 id={`${id}-title`} className="text-xl font-semibold">{hasBudgetLimits(initialBudget) ? t.edit : t.set}</h2>
         <p className="text-sm text-muted-foreground">{monthLabel}</p>
       </div>
+      {canCopy && <PreviousBudgetCopy lang={lang} offer={previousBudget.offer} disabled={busy || needsReview}
+        onRetry={previousBudget.retry} onCopy={() => { if (dirty) setReplaceDraft(true); else void copyPrevious(); }}
+        onReview={review} reviewLabel={t.review} />}
       {reviewed && <section className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm" aria-labelledby={`${id}-reviewed`}>
         <h3 id={`${id}-reviewed`} role="status" className="font-semibold">{t.reviewed}</h3>
         <p>{t.label} · {baseline.overallLimit === null ? t.noLimit : <BudgetAmount value={baseline.overallLimit} lang={lang} />}</p>
@@ -290,8 +323,11 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
     {discard && <ActionFeedbackDialog lang={lang} title={t.discard} description={t.discardDetail} warning onDismiss={() => setDiscard(false)}
       actions={<><Button variant="outline" onClick={() => setDiscard(false)}>{common.backToDraft}</Button>
         <Button variant="destructive" onClick={close}>{t.discardAction}</Button></>} />}
-    {failure && <ActionErrorDialog lang={lang} title={failure.reviewFailed ? t.loadFailed : t.saveFailed}
-      description={failure.reviewFailed ? errorMessage(failure.code, lang) : failure.code === "conflict" ? t.conflict : needsReview ? t.uncertain : errorMessage(failure.code, lang)}
+    {replaceDraft && <ActionFeedbackDialog lang={lang} title={copyText.replace} description={copyText.replaceDetail} warning onDismiss={() => setReplaceDraft(false)}
+      actions={<><Button variant="outline" onClick={() => setReplaceDraft(false)}>{common.backToDraft}</Button>
+        <Button onClick={copyPrevious}>{copyText.action}</Button></>} />}
+    {failure && <ActionErrorDialog lang={lang} title={failure.copyFailed ? copyText.failed : failure.reviewFailed ? t.loadFailed : t.saveFailed}
+      description={failure.copyFailed || failure.reviewFailed ? errorMessage(failure.code, lang) : failure.code === "conflict" ? t.conflict : needsReview ? t.uncertain : errorMessage(failure.code, lang)}
       pending={busy} onDismiss={() => setFailure(null)} actions={<>
         <Button variant="outline" onClick={() => setFailure(null)} disabled={busy}>{common.backToDraft}</Button>
         {canSave && needsReview && <Button onClick={review} disabled={busy}>{t.review}</Button>}

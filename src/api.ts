@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { monthlyBudgetsPath, type MonthlyBudget } from "../shared/monthly-budgets.ts";
+import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
 import { walletMovementPath, walletsPath, validateWalletInput, type Wallet, type WalletArchiveInput, type WalletDeletionPreview,
@@ -276,6 +276,8 @@ export const api = {
   reviewMonth: (month: string, signal?: AbortSignal) => request<MonthReview>(`/api/expenses?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
   monthlyBudget: (month: string, signal?: AbortSignal) =>
     request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, undefined, undefined, signal),
+  previousMonthlyBudget: (month: string, signal?: AbortSignal) =>
+    request<PreviousBudgetOffer>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}&copy=previous`, undefined, undefined, signal),
   saveMonthlyBudget: (month: string, draft: { overallLimit: string; categoryLimits: Record<string, string>; revision: number }) =>
     request<MonthlyBudget>(`${monthlyBudgetsPath}?month=${encodeURIComponent(month)}`, draft, "PATCH"),
   expenseHistory: (after: string | null, filters: ExpenseHistoryFilters, signal: AbortSignal) => {

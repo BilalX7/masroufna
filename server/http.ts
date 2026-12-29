@@ -1,5 +1,5 @@
 import { readWorkspaceExchangeRate, changeWorkspaceExchangeRate } from "./workspace-exchange-rate.ts";
-import { CategoryBudgetFieldError, readMonthlyBudget, saveMonthlyBudget } from "./monthly-budgets.ts";
+import { CategoryBudgetFieldError, readMonthlyBudget, readPreviousMonthlyBudget, saveMonthlyBudget } from "./monthly-budgets.ts";
 import { activateWallets, changeWalletLifecycle, createWallet, editWallet, listWallets, readWallet, reviewWalletLifecycleSubmission } from "./workspace-wallets.ts";
 import { walletMovementPath, walletsPath } from "../shared/wallets.ts";
 import { exchangesPath } from "../shared/transfers.ts";
@@ -254,7 +254,8 @@ export async function walletsResponse(request: Request, db: D1Database, identity
 export async function monthlyBudgetResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
   const month = url.searchParams.get("month");
   try {
-    if (request.method === "GET") return json(await readMonthlyBudget(db, identity, month));
+    if (request.method === "GET") return json(await (url.searchParams.get("copy") === "previous"
+      ? readPreviousMonthlyBudget(db, identity, month) : readMonthlyBudget(db, identity, month)));
     if (request.method === "PATCH") {
       if (!sameOrigin(request, url)) return problem("forbidden", 403);
       return json(await saveMonthlyBudget(db, identity, month, await jsonBody(request)));

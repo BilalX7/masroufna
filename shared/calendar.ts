@@ -10,3 +10,9 @@ export function dateToday(now = new Date()) {
   }).formatToParts(now);
   return ["year", "month", "day"].map(kind => parts.find(part => part.type === kind)?.value).join("-");
 }
+
+export function adjacentMonth(value: string, offset: number) {
+  const date = new Date(`${value}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + offset);
+  return date.toISOString().slice(0, 7);
+}
