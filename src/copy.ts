@@ -3,6 +3,14 @@ import type { ErrorCode } from "../shared/request-errors.ts";
 
 export const copy = {
   en: {
+    debts: "Debts", debtsSubtitle: "What we owe, and what others owe us",
+    debtDirections: { "we-owe": "We owe", "owed-to-us": "Owed to us" },
+    debtDirection: "Direction", debtView: "Debt view", noDebts: "No debts here",
+    addDebt: "Record Debt", debtOtherParty: "Other party", debtAmount: "Agreed or outstanding amount",
+    debtDueDate: "Due date", debtOptionalDueDate: "Due date (optional)", debtRemaining: "Remaining Debt Balance",
+    debtHistory: "Repayment history", debtNoRepayments: "No repayments recorded",
+    debtSaved: "Debt recorded", debtSaveFailed: "Couldn’t save Debt",
+    debtReplayConflict: "This draft already recorded a Debt. Close it and review your Debts before starting a new record.",
     app: "Masroufna", language: "العربية", landingTitle: "Household expenses",
     landingBody: "Record everyday purchases and bills in USD or LBP.", signIn: "Sign in", signOut: "Sign out",
     chooseParent: "Choose a local test account", back: "Back", loading: "Loading…", retry: "Try again",
@@ -235,6 +243,14 @@ export const copy = {
     deleteConflict: "This expense changed. Close this dialog and review it before deleting.",
   },
   ar: {
+    debts: "الديون", debtsSubtitle: "شو علينا، وشو إلنا",
+    debtDirections: { "we-owe": "علينا", "owed-to-us": "إلنا" },
+    debtDirection: "الاتجاه", debtView: "عرض الديون", noDebts: "ما في ديون هون",
+    addDebt: "تسجيل دين", debtOtherParty: "الطرف التاني", debtAmount: "المبلغ المتفق عليه أو المتبقّي",
+    debtDueDate: "تاريخ الاستحقاق", debtOptionalDueDate: "تاريخ الاستحقاق (اختياري)", debtRemaining: "رصيد الدين المتبقّي",
+    debtHistory: "سجلّ التسديد", debtNoRepayments: "ما في دفعات تسديد مسجّلة",
+    debtSaved: "تم تسجيل الدين", debtSaveFailed: "تعذّر حفظ الدين",
+    debtReplayConflict: "هالمسوّدة سجّلت دين من قبل. سكّرها وراجع ديونك قبل ما تبلّش سجلّ جديد.",
     app: "مصروفنا", language: "English", landingTitle: "مصاريف البيت",
     landingBody: "سجّل مشتريات البيت وفواتيره بالدولار أو بالليرة.", signIn: "تسجيل الدخول", signOut: "تسجيل الخروج",
     chooseParent: "اختر حسابًا للتجربة المحلية", back: "رجوع", loading: "جاري التحميل…", retry: "أعد المحاولة",
@@ -469,6 +485,9 @@ export const copy = {
 };
 
 const errors: Record<ErrorCode, Record<Language, string>> = {
+  "debt-other-party": { en: "Enter the other party’s name (up to 120 characters).", ar: "اكتب اسم الطرف التاني (لحدّ ١٢٠ حرف)." },
+  "debt-direction": { en: "Choose a direction.", ar: "اختار اتجاه الدين." },
+  "debt-due-date": { en: "Enter a valid due date.", ar: "أدخل تاريخ استحقاق صالح." },
   "wallet-archive-nonzero": { en: "Only a Wallet with a zero balance can be archived.", ar: "فينا نأرشف المحفظة بس إذا كان رصيدها صفر." },
   "wallet-replacement-required": { en: "Choose a new Default Wallet for this currency.", ar: "اختَر محفظة افتراضية جديدة لهالعملة." },
   "wallet-replacement-unavailable": { en: "The replacement Wallet changed. Refresh Wallets and choose again.", ar: "تغيّرت المحفظة البديلة. حدّث المحافظ واختَر من جديد." },

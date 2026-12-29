@@ -6,6 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
+import { debtsPath, type Debt, type DebtInput } from "../shared/debts.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -40,7 +41,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (submissionId) headers.set("Idempotency-Key", submissionId);
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
-    path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
+    path === debtsPath || path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
     path.startsWith(`${monthlyBudgetsPath}?`) || path === walletsPath || path.startsWith(`${walletsPath}/`) ||
     walletMovementPath(path) !== undefined;
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
@@ -131,6 +132,8 @@ function isWallet(wallet: Wallet): boolean {
 const movementPath = { transfer: transfersPath, exchange: exchangesPath };
 
 export const api = {
+  debts: (signal?: AbortSignal) => request<Debt[]>(debtsPath, undefined, undefined, signal),
+  recordDebt: (draft: DebtInput, submissionId: string) => request<Debt>(debtsPath, draft, "POST", undefined, submissionId),
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),

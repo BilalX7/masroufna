@@ -21,6 +21,7 @@ import { WorkspaceInvitationProvider } from "./WorkspaceInvitationState.tsx";
 import { WorkspaceCategoriesProvider, useWorkspaceCategories } from "./WorkspaceCategories.tsx";
 import { CategoryLabel } from "./components/CategoryMark.tsx";
 import { ActionFeedbackProvider } from "./components/ActionFeedback.tsx";
+import { DebtsScreen } from "./DebtsScreen.tsx";
 import { TransferScreen } from "./TransferScreen.tsx";
 
 const WalletsScreen = lazy(() => import("./WalletsScreen.tsx").then(module => ({ default: module.WalletsScreen })));
@@ -364,7 +365,7 @@ export function App() {
   const isOwner = session.role === "owner";
   const membershipScope = `${session.workspaceId}:${session.parent.id}`;
   const openAddExpense = canManage ? (event: MouseEvent<HTMLButtonElement>) => openAdd("expense", event.currentTarget) : undefined;
-  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : screen.transaction === "expense" ? null : "wallets" : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" || screen.type === "wallets" ? screen.type : screen.type === "month" ? "home" : null;
+  const pageStyle = "transaction" in screen ? screen.transaction === "income" ? "income" : screen.transaction === "expense" ? null : "wallets" : isTransactionTab(screen.type) ? "transactions" : screen.type === "members" || screen.type === "settings" || screen.type === "wallets" || screen.type === "debts" ? screen.type : screen.type === "month" ? "home" : null;
   return <WorkspaceCategoriesProvider key={`${session.workspaceId}:${session.parent.id}`} refreshKey={`${screen.type}:${destination}:${adding ?? ""}:${historyVersion}`} canCreateCategory={isOwner}><div className="signed-in-shell min-h-dvh" data-destination={destination}><ActionFeedbackProvider lang={lang}
     initialSuccess={acceptedInvitation ? { title: acceptedInvitation === "pilot" ? t.pilotAccepted : t.workspaceInvitationAccepted, detail: <><bdi>{parentName(session.parent, lang)}</bdi> · {t.workspaceRoles[session.role]}</> } : undefined}>
     <WorkspaceInvitationProvider scope={membershipScope} lang={lang}>
@@ -391,6 +392,7 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
+        {screen.type === "debts" && <DebtsScreen key={membershipScope} lang={lang} canManage={canManage} />}
         {destination === "wallets" && <div hidden={screen.type !== "wallets"}><Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
           visible={screen.type === "wallets"} version={historyVersion} onChanged={invalidateHistory}
           details={walletDetail} onDetails={setWalletDetail} onOpen={(type, id) => openTransaction(type, id, "wallets")}

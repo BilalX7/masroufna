@@ -4368,3 +4368,98 @@ test("Wallet assignment revalidates status and Workspace and retains an archived
   assert.equal(read.balance, "25");
   assert.equal(read.archived, false);
 });
+
+test("Workspace members can record and review a Debt in its agreed currency", async t => {
+  const request = localRequests(await testHousehold(t));
+  const input = { otherParty: "  Karim  ", direction: "we-owe", amount: "300.25", currency: "USD", dueDate: "2027-01-15" };
+  const submissionId = crypto.randomUUID();
+  const record = () => request("debts", { member: "mom", method: "POST", body: input, submissionId });
+  const [response, replay] = await Promise.all([record(), record()]);
+  assert.equal(replay.status, 201);
+  assert.equal(response.status, 201);
+  const saved = await response.json() as { id: string };
+  assert.deepEqual(saved, {
+    id: saved.id, otherParty: "Karim", direction: "we-owe", currency: "USD", agreedAmount: "300.25",
+    remainingBalance: "300.25", dueDate: "2027-01-15", repayments: [],
+  });
+  assert.deepEqual(await replay.json(), saved);
+  assert.equal((await request("debts", { member: "mom", method: "POST", body: { ...input, amount: "500" }, submissionId })).status, 409);
+
+  const existing = await request("debts", {
+    member: "dad", method: "POST", submissionId: crypto.randomUUID(),
+    body: { otherParty: "ليلى", direction: "owed-to-us", amount: "١٢٥٬٠٠٠٫٥٠", currency: "LBP" },
+  });
+  assert.equal(existing.status, 201);
+  const lbp = await existing.json() as { id: string };
+  assert.deepEqual(lbp, {
+    id: lbp.id, otherParty: "ليلى", direction: "owed-to-us", currency: "LBP", agreedAmount: "125000.5",
+    remainingBalance: "125000.5", dueDate: null, repayments: [],
+  });
+  const review = await request("debts", { member: "viewer" });
+  assert.equal(review.status, 200);
+  assert.deepEqual(await review.json(), [lbp, saved]);
+});
+
+test("Debt API validates input and enforces active Workspace Membership on hosted requests", async t => {
+  const db = await testHousehold(t);
+  const local = localRequests(db);
+  const invitation = "58".repeat(32);
+  await addPilotInvitation(db, invitation, "pilot-other@example.test");
+  assert.equal((await local("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: invitation } })).status, 200);
+  await db.prepare("UPDATE household_members SET identity_id = 'access:' || id || '@example.test' WHERE id IN ('mom', 'viewer')").run();
+  const { token, send } = await hostedRequests(t, db, "debts-test");
+  const [owner, viewer, other] = await Promise.all(["mom@example.test", "viewer@example.test", "pilot-other@example.test"].map(email => token(email)));
+  const input = { otherParty: "Maya", direction: "we-owe", amount: "75", currency: "USD" };
+  const record = (assertion: string | undefined, body: unknown) => send("/api/debts", assertion, "POST", body);
+  assert.equal((await send("/api/debts")).status, 401);
+  assert.equal((await record(undefined, input)).status, 401);
+  assert.equal((await record(viewer, input)).status, 403);
+
+  for (const change of [
+    { otherParty: " " }, { otherParty: "a".repeat(121) }, { direction: "lend" }, { currency: "EUR" },
+    { amount: "0" }, { amount: "-5" }, { amount: "1.001" }, { amount: "1e2" }, { dueDate: "2027-02-29" },
+  ]) assert.equal((await record(owner, { ...input, ...change })).status, 400);
+  assert.deepEqual(await (await send("/api/debts", viewer)).json(), []);
+
+  const saved = await record(owner, { ...input, workspaceId: "other-workspace" });
+  assert.equal(saved.status, 201);
+  assert.deepEqual(await (await send("/api/debts", viewer)).json(), [await saved.json()]);
+  assert.deepEqual(await (await send("/api/debts", other)).json(), []);
+  assert.equal((await record(other, { ...input, otherParty: "Other household" })).status, 201);
+  assert.equal((await (await send("/api/debts", viewer)).json() as unknown[]).length, 1);
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id IN ('viewer', 'mom')").run();
+  assert.equal((await send("/api/debts", viewer)).status, 403);
+  assert.equal((await record(owner, input)).status, 403);
+});
+
+test("Debt creation leaves Wallet Balances, Transactions and monthly reporting intact", async t => {
+  const request = localRequests(await testHousehold(t));
+  const month = "2026-04";
+  assert.equal((await request("expenses", { member: "mom", method: "POST", body: {
+    amount: "20", currency: "USD", category: "groceries", paidOn: "2026-04-12", payerId: "mom",
+  } })).status, 201);
+  assert.equal((await request("income", { member: "dad", method: "POST", body: {
+    amount: "50", currency: "USD", category: "income-salary", receivedOn: "2026-04-12",
+  } })).status, 201);
+  assert.equal((await request(`monthly-budgets?month=${month}`, { member: "mom", method: "PATCH", body: {
+    overallLimit: "100", revision: 0,
+  } })).status, 200);
+
+  const paths = ["wallets", "transactions", `transactions?month=${month}`, `expenses?month=${month}`, `income?month=${month}`, `monthly-budgets?month=${month}`];
+  const record = (otherParty: string, direction: string) => request("debts", {
+    member: "dad", method: "POST", submissionId: crypto.randomUUID(),
+    body: { otherParty, direction, amount: "125", currency: "USD" },
+  });
+
+  const beforeTracking = await readWorkspaceViews(request, paths);
+  assert.equal((await record("Electricity reimbursement", "owed-to-us")).status, 201);
+  assert.deepEqual(await readWorkspaceViews(request, paths), beforeTracking);
+
+  const activation = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "500", isDefault: true },
+  ] });
+  assert.equal(activation.status, 200);
+  const beforeDebt = await readWorkspaceViews(request, paths);
+  assert.equal((await record("Loan", "we-owe")).status, 201);
+  assert.deepEqual(await readWorkspaceViews(request, paths), beforeDebt);
+});
