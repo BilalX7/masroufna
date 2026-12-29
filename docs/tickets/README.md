@@ -43,6 +43,7 @@ Ticket numbers follow the issue tracker within each feature.
 
 - [01 — Set and review an Overall Budget Limit](monthly-budgets/01-set-and-review-an-overall-budget-limit.md)
 - [02 — Set and review Category Budget Limits](monthly-budgets/02-set-and-review-category-budget-limits.md)
+- [03 — Copy the previous month's budget](monthly-budgets/03-copy-the-previous-months-budget.md)
 
 ## Custom Categories
 
