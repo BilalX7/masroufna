@@ -75,7 +75,9 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
             <dd><Amount value={debt.remainingBalance} currency={debt.currency} className="money text-xl font-bold" /></dd></div>
           {debt.dueDate && <div className="flex flex-wrap items-baseline gap-x-2">
             <dt className="text-sm text-muted-foreground">{t.debtDueDate}</dt>
-            <dd><time dir="ltr" className="money" dateTime={debt.dueDate}>{readableDate(debt.dueDate, lang)}</time></dd>
+            <dd><time dir="ltr" className="money" dateTime={debt.dueDate}>
+              <bdi dir={lang === "ar" ? "rtl" : "ltr"}>{readableDate(debt.dueDate, lang)}</bdi>
+            </time></dd>
           </div>}
         </dl>
         <details className="border-t border-border pt-3 text-sm">
