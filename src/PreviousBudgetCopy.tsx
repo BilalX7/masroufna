@@ -26,6 +26,7 @@ export function usePreviousBudgetCopy(month: string, enabled: boolean) {
 export const previousBudgetCopy = {
   en: {
     action: "Copy previous month",
+    copying: "Copying…",
     checking: "Checking the previous month…",
     earliest: "There is no earlier month to copy. You can enter limits manually.",
     empty: "The previous month has no eligible limits to copy. You can enter limits manually.",
@@ -39,6 +40,7 @@ export const previousBudgetCopy = {
   },
   ar: {
     action: "نسخ ميزانية الشهر السابق",
+    copying: "جارٍ النسخ…",
     checking: "جارٍ التحقّق من ميزانية الشهر السابق…",
     earliest: "ما في شهر أقدم للنسخ. فيك تدخل الحدود يدوياً.",
     empty: "ما في حدود قابلة للنسخ من الشهر السابق. فيك تدخل الحدود يدوياً.",
@@ -52,24 +54,24 @@ export const previousBudgetCopy = {
   },
 };
 
-export function PreviousBudgetCopy({ lang, offer, disabled, onCopy, onRetry, onReview, reviewLabel }: {
+export function PreviousBudgetCopy({ lang, offer, disabled, copying, onCopy, onRetry, onReview, reviewLabel }: {
   lang: Language; offer: PreviousBudgetOffer | null | undefined;
-  disabled: boolean; onCopy: () => void; onRetry: () => void; onReview: () => void; reviewLabel: string;
+  disabled: boolean; copying: boolean; onCopy: () => void; onRetry: () => void; onReview: () => void; reviewLabel: string;
 }) {
   const t = previousBudgetCopy[lang];
   if (offer === undefined) return <p role="status" className="text-sm text-muted-foreground">{t.checking}</p>;
   if (offer === null) return <div className="flex flex-wrap items-center gap-2">
     <p role="alert" className="text-sm text-destructive">{t.unavailable}</p>
-    <Button type="button" variant="outline" disabled={disabled} onClick={onRetry}>{copy[lang].retry}</Button>
+    <Button type="button" variant="outline" className="rounded-full" disabled={disabled} onClick={onRetry}>{copy[lang].retry}</Button>
   </div>;
   if (offer.status !== "ready") return <div className="flex flex-wrap items-center gap-2">
     <p role="status" className="text-sm text-muted-foreground">{t[offer.status]}</p>
-    {offer.status === "planned" && <Button type="button" variant="outline" disabled={disabled} onClick={onReview}>{reviewLabel}</Button>}
+    {offer.status === "planned" && <Button type="button" variant="outline" className="rounded-full" disabled={disabled} onClick={onReview}>{reviewLabel}</Button>}
   </div>;
   return <div className="grid gap-2 rounded-xl bg-gold-soft p-3">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <Button type="button" variant="outline" className="rounded-full" disabled={disabled} onClick={onCopy}>
-        <Copy size={16} strokeWidth={1.8} aria-hidden />{t.action}
+        <Copy size={16} strokeWidth={1.8} aria-hidden />{copying ? t.copying : t.action}
       </Button>
       <time dateTime={offer.sourceMonth} dir="ltr" className="money text-sm"><bdi>{readableDate(offer.sourceMonth, lang, true)}</bdi></time>
     </div>

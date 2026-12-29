@@ -118,6 +118,8 @@ export function BudgetProgress({ lang, limit, spent, category }: {
   </div>;
 }
 
+type BudgetOperation = "save" | "review" | "copy";
+
 function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }: {
   lang: Language; month: string; canSave: boolean; initialBudget: MonthlyBudget; onUpdate: (budget: MonthlyBudget) => void; onClose: () => void;
 }) {
@@ -131,7 +133,8 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
   const [baseline, setBaseline] = useState(initialBudget);
   const [overallEdit, setOverallEdit] = useState<string | null>(null);
   const [categoryEdits, setCategoryEdits] = useState<Record<string, { value: string; label: CatalogCategory | string }>>({});
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<BudgetOperation | null>(null);
+  const busy = pending !== null;
   const submitting = useRef(false);
   const [invalid, setInvalid] = useState(false);
   const [categoryErrors, setCategoryErrors] = useState<Record<string, "amount" | "budget-category-unavailable">>({});
@@ -176,11 +179,15 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
     else close();
   }
 
+  function setOperation(operation: BudgetOperation | null) {
+    submitting.current = operation !== null;
+    setPending(operation);
+  }
+
   async function copyPrevious() {
     setReplaceDraft(false);
     if (!canCopy || submitting.current || needsReview) return;
-    submitting.current = true;
-    setBusy(true);
+    setOperation("copy");
     try {
       // Recheck in case a Category or either month changed while the editor was open.
       const latest = await api.previousMonthlyBudget(month);
@@ -196,8 +203,7 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
     } catch (error) {
       setFailure({ code: failureCode(error), copyFailed: true });
     } finally {
-      submitting.current = false;
-      setBusy(false);
+      setOperation(null);
     }
   }
 
@@ -208,8 +214,7 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
     setInvalid(amount === undefined);
     setCategoryErrors(Object.fromEntries(invalidCategories.map(([id]) => [id, "amount"])));
     if (amount === undefined || invalidCategories.length) return;
-    submitting.current = true;
-    setBusy(true);
+    setOperation("save");
     try {
       const saved = await api.saveMonthlyBudget(month, { overallLimit: draft, categoryLimits: categoryDraft, revision: baseline.revision });
       onUpdate(saved);
@@ -227,15 +232,13 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
         setFailure({ code });
       }
     } finally {
-      submitting.current = false;
-      setBusy(false);
+      setOperation(null);
     }
   }
 
   async function review() {
     if (submitting.current) return;
-    submitting.current = true;
-    setBusy(true);
+    setOperation("review");
     try {
       const latest = await api.monthlyBudget(month);
       if (amount === baseline.overallLimit) setOverallEdit(null);
@@ -247,11 +250,11 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
       setReviewed(true);
       setFailure(null);
       catalog.refresh();
+      if (!hasBudgetLimits(latest)) previousBudget.retry();
     } catch (error) {
       setFailure({ code: failureCode(error), reviewFailed: true });
     } finally {
-      submitting.current = false;
-      setBusy(false);
+      setOperation(null);
     }
   }
 
@@ -261,7 +264,7 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
         <h2 id={`${id}-title`} className="text-xl font-semibold">{hasBudgetLimits(initialBudget) ? t.edit : t.set}</h2>
         <p className="text-sm text-muted-foreground">{monthLabel}</p>
       </div>
-      {canCopy && <PreviousBudgetCopy lang={lang} offer={previousBudget.offer} disabled={busy || needsReview}
+      {canCopy && <PreviousBudgetCopy lang={lang} offer={previousBudget.offer} disabled={busy || needsReview} copying={pending === "copy"}
         onRetry={previousBudget.retry} onCopy={() => { if (dirty) setReplaceDraft(true); else void copyPrevious(); }}
         onReview={review} reviewLabel={t.review} />}
       {reviewed && <section className="grid gap-2 rounded-xl bg-gold-soft p-3 text-sm" aria-labelledby={`${id}-reviewed`}>
@@ -317,7 +320,7 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" className="rounded-full" onClick={requestClose} disabled={busy}>{common.cancel}</Button>
         {canSave && (needsReview ? <Button type="button" onClick={review} disabled={busy}>{t.review}</Button>
-          : <Button type="submit" disabled={busy || !dirty}>{busy ? common.saving : t.save}</Button>)}
+          : <Button type="submit" disabled={busy || !dirty}>{pending === "save" ? common.saving : t.save}</Button>)}
       </div>
     </form>
     {discard && <ActionFeedbackDialog lang={lang} title={t.discard} description={t.discardDetail} warning onDismiss={() => setDiscard(false)}
