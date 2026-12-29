@@ -125,7 +125,9 @@ function MonthSpending({ lang, review, budget, onOpen }: {
               {limit !== undefined && typeof current !== "string" && current.archived &&
                 <span className="text-xs font-normal text-muted-foreground">{t.archivedCategories}</span>}
             </dt>
-            <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2} className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
+            <dd className="ms-auto min-w-0 text-end font-semibold"><Amount value={convertedTotal} currency="USD" minimumFractionDigits={2}
+              localizedCurrency={limit === undefined ? undefined : lang}
+              className={`money whitespace-normal [overflow-wrap:anywhere] ${convertedTotal.length > 20 ? "text-sm sm:text-base" : ""}`} /></dd>
             {limit !== undefined && <dd className="min-w-0 basis-full"><BudgetProgress lang={lang} spent={convertedTotal} limit={limit} category={name} /></dd>}
           </div>;
         })}

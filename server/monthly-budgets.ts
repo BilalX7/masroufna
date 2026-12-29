@@ -1,5 +1,5 @@
 import { isMonth } from "../shared/expenses.ts";
-import { parseOverallBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
+import { parseBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, requireWorkspaceOwner, type Membership } from "./workspace-memberships.ts";
@@ -25,7 +25,7 @@ function parseCategoryLimits(input: unknown): MonthlyBudget["categoryLimits"] {
   const limits: [string, string][] = [];
   const invalid: string[] = [];
   for (const [categoryId, value] of Object.entries(input)) {
-    const amount = parseOverallBudgetLimit(value);
+    const amount = parseBudgetLimit(value);
     if (amount === undefined) invalid.push(categoryId);
     if (amount != null) limits.push([categoryId, amount]);
   }
@@ -59,7 +59,7 @@ async function readBudget(db: D1Database, member: Membership, month: string): Pr
 export async function saveMonthlyBudget(db: D1Database, identity: string | null, month: unknown, input: unknown): Promise<MonthlyBudget> {
   const owner = await requireWorkspaceOwner(db, identity);
   if (!isMonth(month)) throw new RequestError("month");
-  const overallLimit = parseOverallBudgetLimit(input && typeof input === "object" && "overallLimit" in input ? input.overallLimit : undefined);
+  const overallLimit = parseBudgetLimit(input && typeof input === "object" && "overallLimit" in input ? input.overallLimit : undefined);
   if (overallLimit === undefined) throw new RequestError("amount");
   const current = await readBudget(db, owner, month);
   const revision = requireReviewedRevision(input, current.revision);

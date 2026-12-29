@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { CatalogCategory } from "../shared/categories.ts";
 import type { Language } from "../shared/expenses.ts";
-import { hasBudgetLimits, parseOverallBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
+import { hasBudgetLimits, parseBudgetLimit, type MonthlyBudget } from "../shared/monthly-budgets.ts";
 import { budgetProgress } from "../shared/money.ts";
 import { api, ApiError, failureCode } from "./api.ts";
 import { ActionErrorDialog, ActionFeedbackDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
@@ -16,7 +16,7 @@ const budgetCopy = {
   en: {
     set: "Set budget", edit: "Edit budget", label: "Overall Budget Limit", save: "Save budget",
     categoryLimits: "Category Budget Limits", categoryLimit: "Category limit", removeLimit: "Remove limit", keepLimit: "Keep saved limit",
-    categoryProgress: "Budget used for", categoryUnavailable: "This Category is unavailable. Remove its draft limit.",
+    categoryProgress: "Budget used for", categoryUnavailable: "Check this Category or remove its draft limit.",
     categoryFieldsUnavailable: "Some Categories are unavailable. Check the marked fields.",
     hint: "Enter USD amounts. Leave a field blank to remove its limit.",
     invalid: "Enter a positive USD amount with up to two decimal places.",
@@ -32,7 +32,7 @@ const budgetCopy = {
   ar: {
     set: "تحديد الميزانية", edit: "تعديل الميزانية", label: "حدّ الميزانية الإجمالي", save: "حفظ الميزانية",
     categoryLimits: "حدود ميزانية الفئات", categoryLimit: "حدّ الفئة", removeLimit: "إزالة الحدّ", keepLimit: "الإبقاء على الحدّ المحفوظ",
-    categoryProgress: "المستخدم من ميزانية", categoryUnavailable: "هيدي الفئة مش متاحة. أزل حدّها من المسودة.",
+    categoryProgress: "المستخدم من ميزانية", categoryUnavailable: "راجع هيدي الفئة أو أزل حدّها من المسودة.",
     categoryFieldsUnavailable: "بعض الفئات مش متاحة. راجع الحقول المحدّدة.",
     hint: "أدخل المبالغ بالدولار الأميركي. اترك الحقل فارغاً لإزالة الحدّ.",
     invalid: "أدخل مبلغاً موجباً بالدولار الأميركي بمنزلتين عشريتين كحدّ أقصى.",
@@ -140,12 +140,12 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
   const dialog = useModalDialog(requestClose);
   const monthLabel = <time dateTime={month} dir="ltr" className="money"><bdi>{readableDate(month, lang, true)}</bdi></time>;
   const draft = overallEdit ?? baseline.overallLimit ?? "";
-  const amount = parseOverallBudgetLimit(draft);
+  const amount = parseBudgetLimit(draft);
   const dirty = amount !== baseline.overallLimit || Object.entries(categoryEdits)
-    .some(([id, { value }]) => parseOverallBudgetLimit(value) !== (baseline.categoryLimits[id] ?? null));
+    .some(([id, { value }]) => parseBudgetLimit(value) !== (baseline.categoryLimits[id] ?? null));
   const categoryDraft = { ...baseline.categoryLimits, ...Object.fromEntries(Object.entries(categoryEdits).map(([id, edit]) => [id, edit.value])) };
   const categoryIds = new Set([
-    ...catalog.data?.categories.filter(category => category.type === "expense" && !category.archived).map(category => category.id) ?? [],
+    ...(catalog.data?.categories.filter(category => category.type === "expense" && !category.archived).map(category => category.id) ?? []),
     ...Object.keys(baseline.categoryLimits),
     ...Object.keys(categoryEdits).filter(id => categoryEdits[id].value !== ""),
   ]);
@@ -174,7 +174,7 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSave || submitting.current || needsReview || !dirty) return;
-    const invalidCategories = Object.entries(categoryDraft).filter(([, value]) => parseOverallBudgetLimit(value) === undefined);
+    const invalidCategories = Object.entries(categoryDraft).filter(([, value]) => parseBudgetLimit(value) === undefined);
     setInvalid(amount === undefined);
     setCategoryErrors(Object.fromEntries(invalidCategories.map(([id]) => [id, "amount"])));
     if (amount === undefined || invalidCategories.length) return;
@@ -208,6 +208,9 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
     setBusy(true);
     try {
       const latest = await api.monthlyBudget(month);
+      if (amount === baseline.overallLimit) setOverallEdit(null);
+      setCategoryEdits(edits => Object.fromEntries(Object.entries(edits)
+        .filter(([id, { value }]) => parseBudgetLimit(value) !== (baseline.categoryLimits[id] ?? null))));
       setBaseline(latest);
       onUpdate(latest);
       setNeedsReview(false);
@@ -245,17 +248,19 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
       {invalid && <p id={`${id}-error`} role="alert" className="text-sm text-destructive">{t.invalid}</p>}
       <fieldset className="grid min-w-0 gap-2 border-t border-border">
         <legend className="pe-2 text-sm font-semibold">{t.categoryLimits}</legend>
-        {catalog.data === null && (catalog.error
+        {catalog.error
           ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{errorMessage(catalog.error, lang)}</p>
             <Button type="button" variant="outline" onClick={catalog.refresh}>{common.retry}</Button></div>
-          : <p role="status" className="text-sm text-muted-foreground">{common.loading}</p>)}
+          : catalog.data === null && <p role="status" className="text-sm text-muted-foreground">{common.loading}</p>}
         {Object.values(categoryErrors).includes("budget-category-unavailable") && <p role="alert" className="text-sm text-destructive">{t.categoryFieldsUnavailable}</p>}
         {categories.map(({ categoryId, current, label, name }) => {
           const value = categoryDraft[categoryId] ?? "";
           const saved = baseline.categoryLimits[categoryId];
           const archived = typeof current !== "string" && current.archived;
-          const available = typeof current !== "string" && !archived && current.type === "expense";
           const issue = categoryErrors[categoryId];
+          const rejected = issue === "budget-category-unavailable";
+          const available = typeof current !== "string" && !archived && current.type === "expense" &&
+            !(rejected && (catalog.loading || catalog.error !== null));
           const errorId = `${id}-${categoryId}-error`;
           const fieldError = issue === "amount" ? t.invalid : issue ? (archived ? errorMessage(issue, lang) : t.categoryUnavailable) : null;
           return <div key={categoryId} className="grid gap-1.5 rounded-xl border border-border p-2.5">
@@ -268,10 +273,10 @@ function BudgetEditor({ lang, month, canSave, initialBudget, onUpdate, onClose }
                 onChange={event => editCategory(categoryId, label, event.target.value)} />
             </label>
             {fieldError && <p id={errorId} role="alert" className="text-sm text-destructive">{fieldError}</p>}
-            {canSave && !available && <div className="flex flex-wrap gap-2">
-              {value !== "" && <Button type="button" variant="outline" disabled={busy} onClick={() => editCategory(categoryId, label, "")}>{t.removeLimit}</Button>}
-              {saved !== undefined && parseOverallBudgetLimit(value) !== saved &&
-                <Button type="button" variant="outline" disabled={busy} onClick={() => editCategory(categoryId, label, saved)}>{t.keepLimit}</Button>}
+            {canSave && (!available || rejected) && <div className="flex flex-wrap gap-2">
+              {value !== "" && <Button type="button" variant="outline" disabled={busy} aria-label={`${t.removeLimit} · ${name}`} onClick={() => editCategory(categoryId, label, "")}>{t.removeLimit}</Button>}
+              {saved !== undefined && parseBudgetLimit(value) !== saved &&
+                <Button type="button" variant="outline" disabled={busy} aria-label={`${t.keepLimit} · ${name}`} onClick={() => editCategory(categoryId, label, saved)}>{t.keepLimit}</Button>}
             </div>}
           </div>;
         })}

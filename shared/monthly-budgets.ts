@@ -13,7 +13,7 @@ export function hasBudgetLimits(budget: MonthlyBudget) {
 }
 
 // A blank input clears the limit. Invalid input is distinct from a clear.
-export function parseOverallBudgetLimit(value: unknown): string | null | undefined {
+export function parseBudgetLimit(value: unknown): string | null | undefined {
   if (typeof value !== "string" || value.length > 64) return undefined;
   return value.trim() === "" ? null : parseAmount(value) ?? undefined;
 }
