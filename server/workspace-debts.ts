@@ -23,16 +23,18 @@ function toDebt(row: DebtRow): Debt {
   return { ...entry, remainingBalance: formatNativeMinorUnits(remaining), repayments };
 }
 
-async function readDebts(db: D1Database, member: Membership, debtId: string | null = null, write = false): Promise<Debt[]> {
+async function readDebts(db: D1Database, member: Membership, { debtId, access = "member" }: {
+  debtId?: string; access?: "member" | "writer";
+} = {}): Promise<Debt[]> {
   // The left join distinguishes an empty result from Membership revoked during the same read.
   const { results } = await db.prepare(`SELECT ${fields},
       (SELECT json_group_array(json_object('id', id, 'amountMinor', amount_minor, 'repaidOn', repaid_on)
         ORDER BY repaid_on DESC, created_at DESC, id)
        FROM debt_repayments WHERE debt_id = debts.id) AS repaymentHistory
-    FROM workspaces workspace LEFT JOIN debts ON debts.workspace_id = workspace.id ${debtId === null ? "" : "AND debts.id = ?"}
-    WHERE workspace.id = ? AND ${write ? writerStillActive : `EXISTS (${activeWorkspaceMember})`}
+    FROM workspaces workspace LEFT JOIN debts ON debts.workspace_id = workspace.id ${debtId === undefined ? "" : "AND debts.id = ?"}
+    WHERE workspace.id = ? AND ${access === "writer" ? writerStillActive : `EXISTS (${activeWorkspaceMember})`}
     ORDER BY debts.direction, debts.created_at DESC, debts.id`)
-    .bind(...(debtId === null ? [] : [debtId]), member.workspaceId, member.workspaceId, member.id)
+    .bind(...(debtId === undefined ? [] : [debtId]), member.workspaceId, member.workspaceId, member.id)
     .all<DebtRow | { id: null }>();
   if (!results.length) throw new RequestError("forbidden", 403);
   return results.flatMap(row => row.id === null ? [] : [toDebt(row)]);
@@ -51,7 +53,7 @@ export async function listDebts(db: D1Database, identity: string | null): Promis
 export async function reviewDebtSubmission(db: D1Database, identity: string | null, submissionId: string): Promise<{ debt: Debt | null }> {
   const member = await requireDebtWriter(db, identity);
   const id = await submissionRecordId("debt", member, submissionId);
-  const [debt] = await readDebts(db, member, id, true);
+  const [debt] = await readDebts(db, member, { debtId: id, access: "writer" });
   return { debt: debt ?? null };
 }
 
@@ -68,7 +70,7 @@ export async function recordDebt(db: D1Database, identity: string | null, input:
     .first<DebtFields>();
   if (saved) return { ...saved, remainingBalance: saved.agreedAmount, repayments: [] };
 
-  const [previous] = await readDebts(db, member, id, true);
+  const [previous] = await readDebts(db, member, { debtId: id, access: "writer" });
   if (!previous) throw new RequestError("forbidden", 403);
   if (previous.otherParty !== otherParty || previous.direction !== direction || previous.agreedAmount !== amount ||
     previous.currency !== currency || previous.dueDate !== dueDate) throw new RequestError("conflict", 409);
@@ -76,7 +78,7 @@ export async function recordDebt(db: D1Database, identity: string | null, input:
 }
 
 async function requireDebtForRepayment(db: D1Database, member: Membership, debtId: string): Promise<Debt> {
-  const [debt] = await readDebts(db, member, debtId, true);
+  const [debt] = await readDebts(db, member, { debtId, access: "writer" });
   if (!debt) throw new RequestError("not-found", 404);
   return debt;
 }

@@ -6,11 +6,12 @@ import { copy, errorMessage } from "./copy.ts";
 import { ActionErrorDialog } from "./components/ActionFeedback.tsx";
 import { Button } from "./components/ui.tsx";
 
-export function useDebtSave<Input>({ submit, review, onSaved, onClose }: {
+export function useDebtSave<Input>({ submit, review, onSaved, onClose, showFieldError }: {
   submit: (input: Input, submissionId: string) => Promise<Debt>;
   review: (submissionId: string) => Promise<Debt | null>;
   onSaved: (debt: Debt) => void;
   onClose: (refresh: boolean) => void;
+  showFieldError?: (code: unknown) => boolean;
 }) {
   const [submissionId] = useState(() => crypto.randomUUID());
   const inFlight = useRef(false);
@@ -42,8 +43,9 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose }: {
       onSaved(await submit(input, submissionId));
     } catch (error) {
       const code = failureCode(error);
+      if (showFieldError?.(code)) return;
       if (code === "unavailable") setNeedsReview(true);
-      if (code === "unavailable" || code === "conflict") setShouldReload(true);
+      if (code === "unavailable" || code === "conflict" || code === "debt-repayment-over-balance") setShouldReload(true);
       setFailure(code);
     } finally {
       inFlight.current = false;
@@ -80,18 +82,22 @@ export function DebtSaveFeedback({ lang, kind, operation, retry }: {
   const t = copy[lang];
   const { failure, reviewState, checkSaved, dismiss } = operation;
   if (failure == null) return null;
-  const repayment = kind === "repayment";
+  const wording = {
+    debt: {
+      failed: t.debtSaveFailed, uncertain: t.debtSaveUncertain, missing: t.debtNotRecorded,
+      reviewFailed: t.debtReviewFailed, conflict: t.debtReplayConflict,
+    },
+    repayment: {
+      failed: t.debtRepaymentSaveFailed, uncertain: t.debtRepaymentSaveUncertain, missing: t.debtRepaymentNotRecorded,
+      reviewFailed: t.debtRepaymentReviewFailed, conflict: t.debtRepaymentConflict,
+    },
+  }[kind];
   const uncertain = failure === "unavailable";
   const checking = reviewState === "checking";
-  const reviewDescription = {
-    idle: repayment ? t.debtRepaymentSaveUncertain : t.debtSaveUncertain,
-    checking: repayment ? t.debtRepaymentSaveUncertain : t.debtSaveUncertain,
-    missing: repayment ? t.debtRepaymentNotRecorded : t.debtNotRecorded,
-    failed: repayment ? t.debtRepaymentReviewFailed : t.debtReviewFailed,
-  }[reviewState];
-  const conflict = repayment ? t.debtRepaymentConflict : t.debtReplayConflict;
-  return <ActionErrorDialog lang={lang} title={repayment ? t.debtRepaymentSaveFailed : t.debtSaveFailed}
-    description={failure === "conflict" ? conflict : uncertain ? reviewDescription : errorMessage(failure, lang)}
+  const reviewDescription = reviewState === "missing" ? wording.missing
+    : reviewState === "failed" ? wording.reviewFailed : wording.uncertain;
+  return <ActionErrorDialog lang={lang} title={wording.failed}
+    description={failure === "conflict" ? wording.conflict : uncertain ? reviewDescription : errorMessage(failure, lang)}
     pending={checking} onDismiss={dismiss} actions={<>
       <Button variant="outline" disabled={checking} onClick={dismiss}>{t.backToDraft}</Button>
       {uncertain && (reviewState === "missing"

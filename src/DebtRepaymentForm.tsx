@@ -47,6 +47,11 @@ export function DebtRepaymentForm({ debt, lang, onChanged, onSaved, onClose }: {
       showSuccess({ title: t.debtRepaymentSaved, detail: <bdi>{saved.otherParty}</bdi> });
     },
     onClose,
+    showFieldError(code) {
+      if (code !== "amount" && code !== "debt-repayment-date") return false;
+      setFieldError(code);
+      return true;
+    },
   });
   const { busy, failure, needsReview, close } = operation;
   const dialog = useModalDialog(() => { if (failure == null) close(); });
@@ -104,7 +109,7 @@ export function DebtRepaymentForm({ debt, lang, onChanged, onSaved, onClose }: {
           </fieldset>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" type="button" disabled={busy} onClick={close}>{t.cancel}</Button>
-            <Button type="submit" className="flex-1 rounded-full" disabled={busy}>{busy ? t.saving : needsReview ? t.reviewRecords : t.addDebtRepayment}</Button>
+            <Button type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>{busy ? t.saving : needsReview ? t.reviewRecords : t.addDebtRepayment}</Button>
           </div>
         </form>
       </div>

@@ -95,7 +95,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
             <dd><DebtDate value={debt.dueDate} lang={lang} /></dd>
           </div>}
         </dl>
-        <details className="border-t border-border pt-3 text-sm">
+        <details id={`debt-history-${debt.id}`} className="border-t border-border pt-3 text-sm">
           <summary className="cursor-pointer font-semibold">{t.debtHistory}</summary>
           {debt.repayments.length === 0 ? <p className="mt-2 text-muted-foreground">{t.debtNoRepayments}</p>
             : <ul className="mt-2 divide-y divide-border">
@@ -105,7 +105,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
               </li>)}
             </ul>}
         </details>
-        {canManage && debt.remainingBalance !== "0" && <Button variant="outline" className="justify-self-start rounded-full" aria-haspopup="dialog"
+        {canManage && debt.remainingBalance !== "0" && <Button variant="outline" className="justify-self-start rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog"
           onClick={() => setRepayingId(debt.id)}><Plus size={17} strokeWidth={1.8} aria-hidden />{t.addDebtRepayment}</Button>}
       </li>)}
     </ul>}
@@ -114,7 +114,17 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
       if (refresh) reload();
     }} />}
     {repaying && canManage && <DebtRepaymentForm key={repaying.id} debt={repaying} lang={lang} onChanged={updateDebt}
-      onSaved={saved => { updateDebt(saved); setRepayingId(null); }}
+      onSaved={saved => {
+        updateDebt(saved);
+        setRepayingId(null);
+        if (saved.remainingBalance === "0") requestAnimationFrame(() => {
+          const history = document.getElementById(`debt-history-${saved.id}`);
+          if (history instanceof HTMLDetailsElement) {
+            history.open = true;
+            history.querySelector("summary")?.focus();
+          }
+        });
+      }}
       onClose={refresh => { setRepayingId(null); if (refresh) reload(); }} />}
   </section>;
 }
