@@ -1,12 +1,14 @@
 import { dateToday, isCalendarDate } from "./calendar.ts";
-import type { Currency } from "./expenses.ts";
+import type { Currency, Member } from "./expenses.ts";
 import { parseAmount } from "./money.ts";
 
 export const debtsPath = "/api/debts";
 export const debtSubmissionsPath = `${debtsPath}/submissions/`;
-export const debtRepaymentsPath = (debtId: string) => `${debtsPath}/${debtId}/repayments`;
-export const debtRepaymentRoute = /^\/api\/debts\/([^/]+)\/repayments(?:\/submissions\/([^/]+))?$/;
-export const isDebtsPath = (path: string) => path === debtsPath || path.startsWith(debtSubmissionsPath) || debtRepaymentRoute.test(path);
+export const debtPath = (debtId: string) => `${debtsPath}/${debtId}`;
+export const debtRepaymentsPath = (debtId: string) => `${debtPath(debtId)}/repayments`;
+export const debtDetailsRoute = /^\/api\/debts\/([^/]+)(?:\/corrections\/submissions\/([^/]+))?$/;
+export const debtRepaymentRoute = /^\/api\/debts\/([^/]+)\/repayments(?:\/submissions\/([^/]+)|\/([^/]+))?$/;
+export const isDebtsPath = (path: string) => path === debtsPath || path.startsWith(debtSubmissionsPath) || debtDetailsRoute.test(path) || debtRepaymentRoute.test(path);
 export const debtDirections = ["we-owe", "owed-to-us"] as const;
 export const maxDebtPartyLength = 120;
 
@@ -20,7 +22,16 @@ export type DebtInput = {
 };
 
 export type DebtRepaymentInput = { amount: string; repaidOn: string };
-export type DebtRepayment = DebtRepaymentInput & { id: string };
+export type DebtCorrection<Values> = { id: string; correctedAt: string; correctedBy: Member; previousValues: Values };
+type OriginalAmount = { amount: string; currency: Currency };
+export type DebtPreviousValues = Partial<Pick<DebtInput, "otherParty" | "direction" | "dueDate"> & { original: OriginalAmount }>;
+export type RepaymentPreviousValues = Partial<Pick<DebtRepaymentInput, "repaidOn"> & { original: OriginalAmount }>;
+
+export type DebtRepayment = DebtRepaymentInput & {
+  id: string;
+  revision: number;
+  corrections: DebtCorrection<RepaymentPreviousValues>[];
+};
 
 export type Debt = Omit<DebtInput, "amount" | "dueDate"> & {
   id: string;
@@ -28,6 +39,8 @@ export type Debt = Omit<DebtInput, "amount" | "dueDate"> & {
   remainingBalance: string;
   dueDate: string | null;
   repayments: DebtRepayment[];
+  revision: number;
+  corrections: DebtCorrection<DebtPreviousValues>[];
 };
 
 export function validateDebtInput(input: unknown) {

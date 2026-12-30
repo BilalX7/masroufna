@@ -17,8 +17,8 @@ import { pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
-import { debtsPath, debtSubmissionsPath, debtRepaymentRoute } from "../shared/debts.ts";
-import { listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
+import { debtsPath, debtSubmissionsPath, debtRepaymentRoute, debtDetailsRoute } from "../shared/debts.ts";
+import { correctDebt, correctDebtRepayment, readDebt, reviewDebtCorrection, listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
 import { RequestError } from "./request-error.ts";
 import { isRecordId } from "./request-id.ts";
 import { workspaceWalletDeletion } from "./workspace-wallet-deletion.ts";
@@ -257,10 +257,15 @@ export async function debtsResponse(request: Request, url: URL, db: D1Database, 
   try {
     const repayment = debtRepaymentRoute.exec(url.pathname);
     if (repayment) {
-      const [, debtId, submissionId] = repayment;
+      const [, debtId, submissionId, repaymentId] = repayment;
       if (!isRecordId(debtId)) return problem("not-found", 404);
       if (submissionId && request.method === "GET") return json(await reviewDebtRepayment(db, identity, debtId, submissionId));
-      if (!submissionId && request.method === "POST") {
+      if (repaymentId && request.method === "PATCH") {
+        if (!isRecordId(repaymentId)) return problem("not-found", 404);
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await correctDebtRepayment(db, identity, debtId, repaymentId, await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined));
+      }
+      if (!submissionId && !repaymentId && request.method === "POST") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
         return json(await recordDebtRepayment(db, identity, debtId, await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined), 201);
       }
@@ -269,6 +274,19 @@ export async function debtsResponse(request: Request, url: URL, db: D1Database, 
     if (url.pathname.startsWith(debtSubmissionsPath)) {
       if (request.method !== "GET") return problem("request", 405);
       return json(await reviewDebtSubmission(db, identity, url.pathname.slice(debtSubmissionsPath.length)));
+    }
+    const details = debtDetailsRoute.exec(url.pathname);
+    if (details) {
+      const [, debtId, submissionId] = details;
+      if (!isRecordId(debtId)) return problem("not-found", 404);
+      if (request.method === "GET") return json(submissionId
+        ? await reviewDebtCorrection(db, identity, debtId, submissionId)
+        : await readDebt(db, identity, debtId));
+      if (!submissionId && request.method === "PATCH") {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await correctDebt(db, identity, debtId, await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined));
+      }
+      return problem("request", 405);
     }
     if (url.pathname !== debtsPath) return problem("not-found", 404);
     if (request.method === "GET") return json(await listDebts(db, identity));

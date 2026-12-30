@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { debtsPath, debtSubmissionsPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtInput, type DebtRepayment, type DebtRepaymentInput } from "../shared/debts.ts";
+import { debtsPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtInput, type DebtRepayment, type DebtRepaymentInput } from "../shared/debts.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -135,8 +135,14 @@ export const api = {
   debts: (signal?: AbortSignal) => request<Debt[]>(debtsPath, undefined, undefined, signal),
   reviewDebtSubmission: (submissionId: string) => request<{ debt: Debt | null }>(`${debtSubmissionsPath}${submissionId}`),
   recordDebt: (draft: DebtInput, submissionId: string) => request<Debt>(debtsPath, draft, "POST", undefined, submissionId),
-  recordDebtRepayment: (id: string, draft: DebtRepaymentInput, submissionId: string) =>
+  recordDebtRepayment: (id: string, draft: DebtRepaymentInput & Pick<Debt, "currency" | "direction">, submissionId: string) =>
     request<Debt>(debtRepaymentsPath(id), draft, "POST", undefined, submissionId),
+  correctDebt: (id: string, draft: DebtInput & { revision: number }, submissionId: string) =>
+    request<Debt>(debtPath(id), draft, "PATCH", undefined, submissionId),
+  correctDebtRepayment: (debtId: string, repaymentId: string, draft: DebtRepaymentInput & { revision: number }, submissionId: string) =>
+    request<Debt>(`${debtRepaymentsPath(debtId)}/${repaymentId}`, draft, "PATCH", undefined, submissionId),
+  reviewDebtCorrection: (id: string, submissionId: string) =>
+    request<{ debt: Debt; saved: boolean }>(`${debtPath(id)}/corrections/submissions/${submissionId}`),
   reviewDebtRepayment: (id: string, submissionId: string) =>
     request<{ debt: Debt; repayment: DebtRepayment | null }>(`${debtRepaymentsPath(id)}/submissions/${submissionId}`),
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),

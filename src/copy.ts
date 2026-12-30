@@ -17,6 +17,10 @@ export const copy = {
     debtRepaymentNotRecorded: "This repayment has not been recorded. You can try saving it again.",
     debtRepaymentReviewFailed: "Couldn’t check whether the repayment was recorded. Try checking again.",
     debtRepaymentConflict: "The Debt or repayment was updated. Review its latest details before starting a new repayment.",
+    editDebt: "Correct Debt", editDebtRepayment: "Correct repayment",
+    debtCorrected: "Debt corrected", debtRepaymentCorrected: "Repayment corrected",
+    debtCorrectionNotRecorded: "This correction was not saved. You can try saving it again.",
+    debtCorrectionReviewFailed: "Couldn’t check whether the correction was saved. Try checking again.",
     debtSaved: "Debt recorded", debtSaveFailed: "Couldn’t save Debt",
     debtSaveUncertain: "The Debt may already have been recorded. Check its status before trying again.",
     debtNotRecorded: "This Debt has not been recorded. You can try saving it again.",
@@ -268,6 +272,10 @@ export const copy = {
     debtRepaymentNotRecorded: "هالدفعة بعدها ما تسجّلت. فيك تجرّب تحفظها مرّة تانية.",
     debtRepaymentReviewFailed: "تعذّر التحقّق من تسجيل الدفعة. جرّب تتحقّق مرّة تانية.",
     debtRepaymentConflict: "الدين أو الدفعة تغيّروا. راجع التفاصيل قبل ما تسجّل دفعة جديدة.",
+    editDebt: "تصحيح الدين", editDebtRepayment: "تصحيح الدفعة",
+    debtCorrected: "تم تصحيح الدين", debtRepaymentCorrected: "تم تصحيح الدفعة",
+    debtCorrectionNotRecorded: "هالتصحيح ما انحفظ. فيك تجرّب تحفظه مرّة تانية.",
+    debtCorrectionReviewFailed: "تعذّر التحقّق من حفظ التصحيح. جرّب تتحقّق مرّة تانية.",
     debtSaved: "تم تسجيل الدين", debtSaveFailed: "تعذّر حفظ الدين",
     debtSaveUncertain: "يمكن الدين تسجّل. تحقّق من حالته قبل ما تعيد المحاولة.",
     debtNotRecorded: "هالدين بعده ما تسجّل. فيك تجرّب تحفظه مرّة تانية.",
@@ -507,6 +515,8 @@ export const copy = {
 };
 
 const errors: Record<ErrorCode, Record<Language, string>> = {
+  "debt-correction-below-repaid": { en: "Enter an amount at least as large as the recorded repayments.", ar: "أدخل مبلغ ما يقلّ عن مجموع الدفعات المسجّلة." },
+  "debt-repayment-terms-locked": { en: "Currency and direction are locked once a repayment is recorded.", ar: "ما فيك تغيّر العملة أو الاتجاه بعد تسجيل دفعة." },
   "debt-repayment-date": { en: "Enter a valid repayment date on or before today.", ar: "أدخل تاريخ تسديد صالح، اليوم أو قبل." },
   "debt-repayment-over-balance": { en: "The repayment exceeds the remaining balance.", ar: "الدفعة أكبر من رصيد الدين المتبقّي." },
   "debt-other-party": { en: "Enter the other party’s name (up to 120 characters).", ar: "اكتب اسم الطرف التاني (لحدّ ١٢٠ حرف)." },

@@ -4382,7 +4382,7 @@ test("Workspace members can record and review a Debt in its agreed currency", as
   const saved = await response.json() as { id: string };
   assert.deepEqual(saved, {
     id: saved.id, otherParty: "Karim", direction: "we-owe", currency: "USD", agreedAmount: "300.25",
-    remainingBalance: "300.25", dueDate: "2027-01-15", repayments: [],
+    remainingBalance: "300.25", dueDate: "2027-01-15", repayments: [], revision: 0, corrections: [],
   });
   assert.deepEqual(await replay.json(), saved);
   assert.equal((await request("debts", { member: "mom", method: "POST", body: { ...input, amount: "500" }, submissionId })).status, 409);
@@ -4398,7 +4398,7 @@ test("Workspace members can record and review a Debt in its agreed currency", as
   const lbp = await existing.json() as { id: string };
   assert.deepEqual(lbp, {
     id: lbp.id, otherParty: "ليلى", direction: "owed-to-us", currency: "LBP", agreedAmount: "125000.5",
-    remainingBalance: "125000.5", dueDate: null, repayments: [],
+    remainingBalance: "125000.5", dueDate: null, repayments: [], revision: 0, corrections: [],
   });
   const review = await request("debts", { member: "viewer" });
   assert.equal(review.status, 200);
@@ -4607,4 +4607,179 @@ test("Debt Repayments leave Wallet Balances, Transactions and monthly reporting 
   assert.equal(settled.status, 201);
   assert.equal((await settled.json() as import("../shared/debts.ts").Debt).remainingBalance, "0");
   assert.deepEqual(await readWorkspaceViews(request, paths), beforeRepayment);
+});
+
+test("Correcting the final Debt Repayment reopens a settled Debt and preserves its prior values", async t => {
+  const request = localRequests(await testHousehold(t));
+  const created = await request("debts", { member: "mom", method: "POST", body: {
+    otherParty: "Karim", direction: "we-owe", amount: "300", currency: "USD",
+  } });
+  const { id } = await created.json() as { id: string };
+  let finalId = "";
+  for (const repaidOn of ["2026-04-12", "2026-04-13", "2026-04-14"]) {
+    const response = await request(`debts/${id}/repayments`, { member: "mom", method: "POST", body: { amount: "100", repaidOn } });
+    assert.equal(response.status, 201);
+    const debt = await response.json() as import("../shared/debts.ts").Debt;
+    finalId = debt.repayments[0].id;
+    if (repaidOn === "2026-04-14") assert.equal(debt.remainingBalance, "0");
+  }
+
+  const response = await request(`debts/${id}/repayments/${finalId}`, { member: "dad", method: "PATCH",
+    body: { amount: "80", repaidOn: "2026-04-15", revision: 0 } });
+  assert.equal(response.status, 200);
+  const debt = await response.json() as import("../shared/debts.ts").Debt;
+  assert.equal(debt.remainingBalance, "20");
+  assert.equal(debt.repayments.length, 3);
+  const final = debt.repayments[0];
+  assert.equal(final.id, finalId);
+  assert.equal(final.amount, "80");
+  assert.equal(final.repaidOn, "2026-04-15");
+  assert.equal(final.revision, 1);
+  assert.equal(final.corrections.length, 1);
+  assert.deepEqual(final.corrections[0].previousValues, { original: { amount: "100", currency: "USD" }, repaidOn: "2026-04-14" });
+  assert.equal(final.corrections[0].correctedBy.id, "dad");
+  assert.ok(Number.isFinite(Date.parse(final.corrections[0].correctedAt)));
+  assert.deepEqual(await (await request(`debts/${id}`, { member: "viewer" })).json(), debt);
+});
+
+test("Debt Corrections preserve changed details, restrict access and leave financial views intact", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const invitation = "5a".repeat(32);
+  await addPilotInvitation(db, invitation, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: invitation } })).status, 200);
+  const month = "2026-04";
+  assert.equal((await request("expenses", { member: "mom", method: "POST", body: {
+    amount: "20", currency: "USD", category: "groceries", paidOn: "2026-04-12", payerId: "mom",
+  } })).status, 201);
+  assert.equal((await request("income", { member: "dad", method: "POST", body: {
+    amount: "50", currency: "USD", category: "income-salary", receivedOn: "2026-04-12",
+  } })).status, 201);
+  assert.equal((await request(`monthly-budgets?month=${month}`, { member: "mom", method: "PATCH", body: {
+    overallLimit: "100", revision: 0,
+  } })).status, 200);
+  assert.equal((await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "500", isDefault: true },
+  ] })).status, 200);
+  const paths = ["wallets", "transactions", `transactions?month=${month}`, `expenses?month=${month}`, `income?month=${month}`, `monthly-budgets?month=${month}`];
+  const before = await readWorkspaceViews(request, paths);
+  const original = { otherParty: "Karim", direction: "we-owe", amount: "300", currency: "USD", dueDate: null };
+  const created = await request("debts", { member: "mom", method: "POST", body: original });
+  const { id } = await created.json() as { id: string };
+  const path = `debts/${id}`;
+  const change = { otherParty: "Maya", direction: "owed-to-us", amount: "٥٠٠٫٢٥", currency: "LBP", dueDate: "2027-02-15", revision: 0 };
+  const key = crypto.randomUUID();
+  const correct = (member: string, body = change, submissionId?: string) => request(path, { member, method: "PATCH", body, submissionId });
+  assert.equal((await correct("viewer")).status, 403);
+  assert.equal((await correct("pilot-other")).status, 404);
+  assert.equal((await request(path, { member: "pilot-other" })).status, 404);
+  const corrected = await correct("dad", change, key);
+  assert.equal(corrected.status, 200);
+  const debt = await corrected.json() as import("../shared/debts.ts").Debt;
+  assert.equal(debt.remainingBalance, "500.25");
+  assert.equal(debt.currency, "LBP");
+  assert.equal(debt.direction, "owed-to-us");
+  assert.deepEqual(debt.corrections[0].previousValues, {
+    otherParty: "Karim", direction: "we-owe", original: { amount: "300", currency: "USD" }, dueDate: null,
+  });
+  assert.equal(debt.corrections[0].correctedBy.id, "dad");
+  assert.deepEqual(await (await request(`${path}/corrections/submissions/${key}`, { member: "dad" })).json(), { debt, saved: true });
+  assert.deepEqual(await (await request(`${path}/corrections/submissions/${key}`, { member: "mom" })).json(), { debt, saved: false });
+  assert.equal((await correct("dad", { ...change, amount: "600", revision: 1 }, key)).status, 409);
+  assert.deepEqual(await (await correct("mom", { ...change, revision: 1 })).json(), debt);
+
+  const staleRepayment = await request(`${path}/repayments`, { member: "mom", method: "POST", body: {
+    amount: "100", repaidOn: "2026-04-13", currency: "USD", direction: "we-owe",
+  } });
+  assert.equal(staleRepayment.status, 409);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), debt);
+  const added = await request(`${path}/repayments`, { member: "mom", method: "POST", body: { amount: "100", repaidOn: "2026-04-13" } });
+  assert.equal(added.status, 201);
+  const current = await added.json() as import("../shared/debts.ts").Debt;
+  const repayPath = `${path}/repayments/${current.repayments[0].id}`;
+  const repaymentEdit = { amount: "90.15", repaidOn: "2026-04-14", revision: 0 };
+  assert.equal((await request(repayPath, { member: "viewer", method: "PATCH", body: repaymentEdit })).status, 403);
+  assert.equal((await request(repayPath, { member: "pilot-other", method: "PATCH", body: repaymentEdit })).status, 404);
+  for (const terms of [{ direction: "we-owe" }, { currency: "USD" }]) {
+    const rejected = await correct("mom", { ...change, ...terms, revision: 1 });
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(await rejected.json(), { error: "debt-repayment-terms-locked" });
+  }
+  assert.deepEqual(await (await correct("mom", { ...change, amount: "99.99", revision: 1 })).json(), { error: "debt-correction-below-repaid" });
+  assert.deepEqual(await (await request(repayPath, { member: "dad", method: "PATCH", body: { ...repaymentEdit, amount: "500.26" } })).json(),
+    { error: "debt-repayment-over-balance" });
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), current);
+  const repaid = await request(repayPath, { member: "mom", method: "PATCH", body: repaymentEdit });
+  assert.equal(repaid.status, 200);
+  const saved = await repaid.json() as import("../shared/debts.ts").Debt;
+  assert.equal(saved.remainingBalance, "410.1");
+  assert.deepEqual(saved.repayments[0].corrections[0].previousValues, { original: { amount: "100", currency: "LBP" }, repaidOn: "2026-04-13" });
+  assert.deepEqual(await readWorkspaceViews(request, paths), before);
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'dad'").run();
+  assert.equal((await correct("dad", { ...change, revision: 1 })).status, 403);
+  assert.equal((await request(repayPath, { member: "dad", method: "PATCH", body: repaymentEdit })).status, 403);
+});
+
+test("Debt Corrections recheck balance, compatible terms, and reviewed revisions at the atomic write", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const input = { otherParty: "Maya", direction: "we-owe", amount: "300", currency: "USD", revision: 0 };
+  const created = await request("debts", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as { id: string };
+  const path = `debts/${id}`;
+  const repay = (amount: string) => request(`${path}/repayments`, {
+    member: "dad", method: "POST", body: { amount, repaidOn: "2026-04-12", currency: "USD", direction: "we-owe" },
+  });
+
+  const termsRace = await duringBatchWrite(db, delayed => delayed(path, { member: "mom", method: "PATCH", body: { ...input, currency: "LBP" } }),
+    () => repay("100"), { changeStatus: 201 });
+  assert.equal(termsRace.status, 409);
+  assert.deepEqual(await termsRace.json(), { error: "debt-repayment-terms-locked" });
+  const amountRace = await duringBatchWrite(db, delayed => delayed(path, { member: "mom", method: "PATCH", body: { ...input, amount: "120" } }),
+    () => repay("25"), { changeStatus: 201 });
+  assert.equal(amountRace.status, 409);
+  assert.deepEqual(await amountRace.json(), { error: "debt-correction-below-repaid" });
+  const current = await (await request(path, { member: "viewer" })).json() as import("../shared/debts.ts").Debt;
+  assert.equal(current.remainingBalance, "175");
+  assert.equal(current.currency, "USD");
+  assert.deepEqual(current.corrections, []);
+
+  const target = current.repayments.find(entry => entry.amount === "100")!;
+  const repaymentPath = `${path}/repayments/${target.id}`;
+  const patch = (amount: string, revision = 0) => ({ member: "dad", method: "PATCH", body: { amount, repaidOn: target.repaidOn, revision } });
+  const repaymentRace = await duringBatchWrite(db, delayed => delayed(repaymentPath, patch("250")), () => repay("100"), { changeStatus: 201 });
+  assert.equal(repaymentRace.status, 409);
+  assert.deepEqual(await repaymentRace.json(), { error: "debt-repayment-over-balance" });
+  const results = await Promise.all([request(repaymentPath, patch("80")), request(repaymentPath, patch("90"))]);
+  assert.deepEqual(results.map(response => response.status).sort(), [200, 409]);
+  const latest = await (await request(path, { member: "viewer" })).json() as import("../shared/debts.ts").Debt;
+  const corrected = latest.repayments.find(entry => entry.id === target.id)!;
+  assert.equal(corrected.corrections.length, 1);
+  assert.equal(corrected.revision, 1);
+  assert.equal(corrected.corrections[0].previousValues.original?.amount, "100");
+  assert.equal(latest.remainingBalance, corrected.amount === "80" ? "95" : "85");
+});
+
+test("A failed Debt Correction rolls back its audited previous values", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const original = { otherParty: "Karim", direction: "we-owe", amount: "300", currency: "USD", revision: 0 };
+  const created = await request("debts", { member: "mom", method: "POST", body: original });
+  assert.equal(created.status, 201);
+  const debt = await created.json() as import("../shared/debts.ts").Debt;
+  const key = crypto.randomUUID();
+  const path = `debts/${debt.id}`;
+  const correct = () => request(path, { member: "mom", method: "PATCH", submissionId: key, body: { ...original, amount: "280" } });
+  await db.prepare(`CREATE TRIGGER fail_debt_correction BEFORE UPDATE ON debts BEGIN
+    SELECT RAISE(ABORT, 'simulated update failure');
+  END`).run();
+  assert.equal((await correct()).status, 500);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), debt);
+  assert.deepEqual(await (await request(`${path}/corrections/submissions/${key}`, { member: "mom" })).json(), { debt, saved: false });
+  await db.prepare("DROP TRIGGER fail_debt_correction").run();
+  assert.equal((await correct()).status, 200);
+  const saved = await (await request(path, { member: "viewer" })).json() as import("../shared/debts.ts").Debt;
+  assert.equal(saved.remainingBalance, "280");
+  assert.equal(saved.corrections.length, 1);
 });

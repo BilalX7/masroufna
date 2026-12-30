@@ -43,9 +43,11 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose, showField
       onSaved(await submit(input, submissionId));
     } catch (error) {
       const code = failureCode(error);
-      if (showFieldError?.(code)) return;
+
       if (code === "unavailable") setNeedsReview(true);
-      if (code === "unavailable" || code === "conflict" || code === "debt-repayment-over-balance") setShouldReload(true);
+      if (code === "unavailable" || code === "conflict" || code === "debt-repayment-over-balance" ||
+        code === "debt-correction-below-repaid" || code === "debt-repayment-terms-locked") setShouldReload(true);
+      if (showFieldError?.(code)) return;
       setFailure(code);
     } finally {
       inFlight.current = false;
@@ -65,7 +67,12 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose, showField
         setNeedsReview(false);
         setReviewState("missing");
       }
-    } catch {
+    } catch (error) {
+      if (failureCode(error) === "conflict") {
+        setShouldReload(true);
+        setNeedsReview(false);
+        setFailure("conflict");
+      }
       setReviewState("failed");
     } finally {
       inFlight.current = false;
@@ -75,8 +82,8 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose, showField
   return { busy, failure, needsReview, reviewState, prepare, save, close, checkSaved, dismiss: () => setFailure(null) };
 }
 
-export function DebtSaveFeedback({ lang, kind, operation, retry }: {
-  lang: Language; kind: "debt" | "repayment"; retry: () => void;
+export function DebtSaveFeedback({ lang, kind, operation, retry, onViewLatest }: {
+  lang: Language; kind: "debt" | "repayment" | "correction"; retry: () => void; onViewLatest?: () => void;
   operation: Pick<ReturnType<typeof useDebtSave>, "failure" | "reviewState" | "checkSaved" | "dismiss">;
 }) {
   const t = copy[lang];
@@ -91,6 +98,10 @@ export function DebtSaveFeedback({ lang, kind, operation, retry }: {
       failed: t.debtRepaymentSaveFailed, uncertain: t.debtRepaymentSaveUncertain, missing: t.debtRepaymentNotRecorded,
       reviewFailed: t.debtRepaymentReviewFailed, conflict: t.debtRepaymentConflict,
     },
+    correction: {
+      failed: t.correctionFailed, uncertain: t.correctionUncertainDetail, missing: t.debtCorrectionNotRecorded,
+      reviewFailed: t.debtCorrectionReviewFailed, conflict: t.currentRecordChanged,
+    },
   }[kind];
   const uncertain = failure === "unavailable";
   const checking = reviewState === "checking";
@@ -100,6 +111,7 @@ export function DebtSaveFeedback({ lang, kind, operation, retry }: {
     description={failure === "conflict" ? wording.conflict : uncertain ? reviewDescription : errorMessage(failure, lang)}
     pending={checking} onDismiss={dismiss} actions={<>
       <Button variant="outline" disabled={checking} onClick={dismiss}>{t.backToDraft}</Button>
+      {failure === "conflict" && onViewLatest && <Button onClick={onViewLatest}>{t.discardDraftAndView}</Button>}
       {uncertain && (reviewState === "missing"
         ? <Button onClick={retry}>{t.retry}</Button>
         : <Button disabled={checking} onClick={() => void checkSaved()}>{checking ? t.loading : t.reviewRecords}</Button>)}
