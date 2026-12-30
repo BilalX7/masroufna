@@ -16,7 +16,7 @@ export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = 
   labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string; forbidden?: string };
   summary: ReactNode; note: string | null;
   onConfirm: (confirmedBalances?: ProjectedWalletBalance[]) => Promise<Result>; onDeleted: (result: Result) => void; onRefresh: () => void;
-  feedback?: { successTitle: string; revision: number | string; lookup: () => Promise<{ revision: number | string }> };
+  feedback?: { successTitle: string; reviewKey: number | string; lookup: () => Promise<number | string> };
 }) {
   const t = copy[lang];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -95,10 +95,10 @@ export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = 
     setBusy(true);
     setReviewError(null);
     try {
-      const current = await check.lookup();
+      const currentKey = await check.lookup();
       if (!active.current) return;
       setUncertain(false);
-      setError(current.revision === check.revision ? null : "conflict");
+      setError(currentKey === check.reviewKey ? null : "conflict");
     } catch (failure) {
       if (!active.current) return;
       const code = failureCode(failure);

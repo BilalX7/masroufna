@@ -28,7 +28,7 @@ export function DeleteTransferAction({ entry, lang, iconOnly, onDeleted, onRefre
         {entry.exchange && <Amount value={entry.exchange.receivedAmount} currency={entry.exchange.receivedCurrency} className="money font-semibold whitespace-normal [overflow-wrap:anywhere]" />}
       </div></>}
     note={entry.note} onConfirm={balances => api.deleteTransfer(entry.id, entry.revision, balances, kind)}
-    feedback={{ successTitle: exchange ? t.exchangeDeleted : t.transferDeleted, revision: entry.revision, lookup: () => api.transfer(entry.id, undefined, kind) }}
+    feedback={{ successTitle: exchange ? t.exchangeDeleted : t.transferDeleted, reviewKey: entry.revision, lookup: async () => (await api.transfer(entry.id, undefined, kind)).revision }}
     onDeleted={onDeleted} onRefresh={onRefresh} />;
 }
 

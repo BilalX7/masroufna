@@ -18,8 +18,8 @@ export function DeleteDebtAction({ debt, lang, onDeleted, onRefresh }: {
       <span className="text-sm">{t.deleteDebtRepayments} <bdi dir="ltr" className="money font-semibold">{numberText(String(debt.repayments.length), {}, lang)}</bdi></span>
     </>}
     note={null} onConfirm={() => api.deleteDebt(debt.id, review)}
-    feedback={{ successTitle: t.debtDeleted, revision: JSON.stringify(review),
-      lookup: async () => ({ revision: JSON.stringify(debtDeletionReview(await api.debtDetails(debt.id))) }),
+    feedback={{ successTitle: t.debtDeleted, reviewKey: JSON.stringify(review),
+      lookup: async () => JSON.stringify(debtDeletionReview(await api.debtDetails(debt.id))),
     }}
     onDeleted={onDeleted} onRefresh={onRefresh} />;
 }
@@ -39,12 +39,12 @@ export function DeleteRepaymentAction({ debt, repayment, lang, onDeleted, onRefr
       <Amount value={repayment.amount} currency={debt.currency} className="money font-semibold" />
     </>}
     note={null} onConfirm={() => api.deleteDebtRepayment(debt.id, repayment.id, review)}
-    feedback={{ successTitle: t.debtRepaymentDeleted, revision: JSON.stringify(review),
+    feedback={{ successTitle: t.debtRepaymentDeleted, reviewKey: JSON.stringify(review),
       lookup: async () => {
         const current = await api.debtDetails(debt.id);
         const existing = current.repayments.find(entry => entry.id === repayment.id);
         if (!existing) throw new ApiError("not-found");
-        return { revision: JSON.stringify(repaymentDeletionReview(current, existing)) };
+        return JSON.stringify(repaymentDeletionReview(current, existing));
       },
     }}
     onDeleted={result => onDeleted(result.debt)} onRefresh={onRefresh} />;

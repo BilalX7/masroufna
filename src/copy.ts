@@ -531,6 +531,7 @@ export const copy = {
 const errors: Record<ErrorCode, Record<Language, string>> = {
   "debt-correction-below-repaid": { en: "Enter an amount at least as large as the recorded repayments.", ar: "أدخل مبلغ ما يقلّ عن مجموع الدفعات المسجّلة." },
   "debt-repayment-terms-locked": { en: "Currency and direction are locked once a repayment is recorded.", ar: "ما فيك تغيّر العملة أو الاتجاه بعد تسجيل دفعة." },
+  "debt-submission-deleted": { en: "This record was deleted. Review Debts before starting a new entry.", ar: "هالسجلّ انحذف. راجع الديون قبل ما تبلّش سجلّ جديد." },
   "debt-repayment-date": { en: "Enter a valid repayment date on or before today.", ar: "أدخل تاريخ تسديد صالح، اليوم أو قبل." },
   "debt-repayment-over-balance": { en: "The repayment exceeds the remaining balance.", ar: "الدفعة أكبر من رصيد الدين المتبقّي." },
   "debt-other-party": { en: "Enter the other party’s name (up to 120 characters).", ar: "اكتب اسم الطرف التاني (لحدّ ١٢٠ حرف)." },

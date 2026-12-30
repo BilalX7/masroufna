@@ -25,7 +25,7 @@ export function DeleteAdjustmentAction({ entry, lang, iconOnly, onDeleted, onRef
       <Amount value={entry.originalAmount} currency={entry.currency} signDisplay="always" className={moneyClass} />
     </>}
     note={entry.reason} onConfirm={balances => api.deleteAdjustment(entry.id, entry.revision, balances)}
-    feedback={{ successTitle: t.adjustmentDeleted, revision: entry.revision, lookup: () => api.adjustment(entry.id) }}
+    feedback={{ successTitle: t.adjustmentDeleted, reviewKey: entry.revision, lookup: async () => (await api.adjustment(entry.id)).revision }}
     onDeleted={onDeleted} onRefresh={onRefresh} />;
 }
 

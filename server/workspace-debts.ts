@@ -39,9 +39,9 @@ function toDebt(row: DebtRow): Debt {
   return { ...entry, remainingBalance: formatNativeMinorUnits(remaining), repayments, corrections };
 }
 
-async function readDebtRows(db: D1Database, member: Membership, { debtId, access = "member", correctionKey }: DebtRead = {}): Promise<DebtRow[]> {
+function debtRowsStatement(db: D1Database, member: Membership, { debtId, access = "member", correctionKey }: DebtRead = {}) {
   // The left join distinguishes an empty result from Membership revoked during the same read.
-  const { results } = await db.prepare(`SELECT ${fields},
+  return db.prepare(`SELECT ${fields},
       (SELECT json_group_array(json_object('id', id, 'amountMinor', amount_minor, 'repaidOn', repaid_on, 'revision', revision)
         ORDER BY repaid_on DESC, created_at DESC, id)
        FROM debt_repayments WHERE debt_id = debts.id) AS repaymentHistory,
@@ -53,8 +53,11 @@ async function readDebtRows(db: D1Database, member: Membership, { debtId, access
     FROM workspaces workspace LEFT JOIN debts ON debts.workspace_id = workspace.id ${debtId === undefined ? "" : "AND debts.id = ?"}
     WHERE workspace.id = ? AND ${access === "writer" ? writerStillActive : `EXISTS (${activeWorkspaceMember})`}
     ORDER BY debts.direction, debts.created_at DESC, debts.id`)
-    .bind(correctionKey ?? null, ...(debtId === undefined ? [] : [debtId]), member.workspaceId, member.workspaceId, member.id)
-    .all<DebtRow | { id: null }>();
+    .bind(correctionKey ?? null, ...(debtId === undefined ? [] : [debtId]), member.workspaceId, member.workspaceId, member.id);
+}
+
+async function readDebtRows(db: D1Database, member: Membership, options?: DebtRead): Promise<DebtRow[]> {
+  const { results } = await debtRowsStatement(db, member, options).all<DebtRow | { id: null }>();
   if (!results.length) throw new RequestError("forbidden", 403);
   return results.filter((row): row is DebtRow => row.id !== null);
 }
@@ -77,6 +80,7 @@ export async function reviewDebtSubmission(db: D1Database, identity: string | nu
   const member = await requireDebtWriter(db, identity);
   const id = await submissionRecordId("debt", member, submissionId);
   const [debt] = await readDebts(db, member, { debtId: id, access: "writer" });
+  if (!debt && await wasDebtRecordDeleted(db, id)) throw new RequestError("debt-submission-deleted", 410);
   return { debt: debt ?? null };
 }
 
@@ -119,7 +123,9 @@ export async function reviewDebtRepayment(db: D1Database, identity: string | nul
   const member = await requireDebtWriter(db, identity);
   const repaymentId = await submissionRecordId("debt-repayment", member, submissionId);
   const debt = await requireDebt(db, member, debtId, "writer");
-  return { debt, repayment: debt.repayments.find(repayment => repayment.id === repaymentId) ?? null };
+  const repayment = debt.repayments.find(entry => entry.id === repaymentId) ?? null;
+  if (!repayment && await wasDebtRecordDeleted(db, repaymentId)) throw new RequestError("debt-submission-deleted", 410);
+  return { debt, repayment };
 }
 
 function matchesRepaymentTerms(debt: Debt, input: unknown) {
@@ -306,12 +312,19 @@ export async function deleteDebtRepayment(db: D1Database, identity: string | nul
   const revision = requireReviewedRevision(input, repayment.revision);
   const reviewedDebt = input && typeof input === "object" && "debtRevision" in input ? input.debtRevision : undefined;
   const debtRevision = requireReviewedRevision({ revision: reviewedDebt }, debt.revision);
-  const result = await db.prepare(`DELETE FROM debt_repayments
+  const deletion = db.prepare(`DELETE FROM debt_repayments
     WHERE id = ? AND debt_id = ? AND revision = ?
       AND EXISTS (SELECT 1 FROM debts WHERE id = debt_repayments.debt_id AND workspace_id = ? AND revision = ?)
       AND ${writerStillActive}`)
-    .bind(repaymentId, debtId, revision, member.workspaceId, debtRevision, member.workspaceId, member.id).run();
-  const current = await requireDebt(db, member, debtId, "writer");
+    .bind(repaymentId, debtId, revision, member.workspaceId, debtRevision, member.workspaceId, member.id);
+  // Return the updated balance from the same batch, so a failed read rolls back the deletion.
+  const [result, read] = await db.batch<DebtRow | { id: null }>([
+    deletion, debtRowsStatement(db, member, { debtId, access: "writer" }),
+  ]);
+  const [row] = read.results;
+  if (!row) throw new RequestError("forbidden", 403);
+  if (row.id === null) throw new RequestError("not-found", 404);
+  const current = toDebt(row);
   if (!result.meta.changes) {
     repaymentInDebt(current, repaymentId);
     throw new RequestError("conflict", 409);

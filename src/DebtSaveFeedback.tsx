@@ -19,10 +19,14 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose, showField
   const [failure, setFailure] = useState<unknown>(null);
   const [shouldReload, setShouldReload] = useState(false);
   const [needsReview, setNeedsReview] = useState(false);
-  const [reviewState, setReviewState] = useState<"idle" | "checking" | "missing" | "failed">("idle");
+  const [reviewState, setReviewState] = useState<"idle" | "checking" | "missing" | "failed" | "deleted">("idle");
 
   function prepare() {
     if (inFlight.current) return false;
+    if (reviewState === "deleted") {
+      setFailure("debt-submission-deleted");
+      return false;
+    }
     if (needsReview) {
       setFailure("unavailable");
       return false;
@@ -68,7 +72,14 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose, showField
         setReviewState("missing");
       }
     } catch (error) {
-      if (failureCode(error) === "conflict") {
+      const code = failureCode(error);
+      if (code === "debt-submission-deleted" || code === "not-found") {
+        setShouldReload(true);
+        setReviewState("deleted");
+        setFailure("debt-submission-deleted");
+        return;
+      }
+      if (code === "conflict") {
         setShouldReload(true);
         setNeedsReview(false);
         setFailure("conflict");
@@ -84,7 +95,7 @@ export function useDebtSave<Input>({ submit, review, onSaved, onClose, showField
 
 export function DebtSaveFeedback({ lang, kind, operation, retry, onViewLatest }: {
   lang: Language; kind: "debt" | "repayment" | "correction"; retry: () => void; onViewLatest?: () => void;
-  operation: Pick<ReturnType<typeof useDebtSave>, "failure" | "reviewState" | "checkSaved" | "dismiss">;
+  operation: Pick<ReturnType<typeof useDebtSave>, "failure" | "reviewState" | "checkSaved" | "dismiss" | "close">;
 }) {
   const t = copy[lang];
   const { failure, reviewState, checkSaved, dismiss } = operation;
@@ -111,6 +122,7 @@ export function DebtSaveFeedback({ lang, kind, operation, retry, onViewLatest }:
     description={failure === "conflict" ? wording.conflict : uncertain ? reviewDescription : errorMessage(failure, lang)}
     pending={checking} onDismiss={dismiss} actions={<>
       <Button variant="outline" disabled={checking} onClick={dismiss}>{t.backToDraft}</Button>
+      {failure === "debt-submission-deleted" && <Button onClick={operation.close}>{t.discardDraftAndView}</Button>}
       {failure === "conflict" && onViewLatest && <Button onClick={onViewLatest}>{t.discardDraftAndView}</Button>}
       {uncertain && (reviewState === "missing"
         ? <Button onClick={retry}>{t.retry}</Button>
