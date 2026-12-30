@@ -1,4 +1,4 @@
-import { validateDebtInput, validateDebtRepayment, type Debt, type DebtCorrection, type DebtInput, type DebtPreviousValues, type DebtRepayment, type RepaymentPreviousValues } from "../shared/debts.ts";
+import { exceedsDebtRepaymentLimit, validateDebtInput, validateDebtRepayment, type Debt, type DebtCorrection, type DebtInput, type DebtPreviousValues, type DebtRepayment, type RepaymentPreviousValues } from "../shared/debts.ts";
 import { canManageExpenses } from "../shared/expenses.ts";
 import { formatNativeMinorUnits, nativeMinorUnits } from "../shared/money.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
@@ -7,7 +7,8 @@ import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 
 type DebtFields = Omit<Debt, "remainingBalance" | "repayments" | "corrections">;
-type DebtRow = DebtFields & { repaymentHistory: string; correctionHistory: string };
+type DebtRow = DebtFields & { repaymentHistory: string; correctionHistory: string; correctionSaved: number };
+type DebtRead = { debtId?: string; access?: "member" | "writer"; correctionKey?: string };
 type RepaymentRow = Omit<DebtRepayment, "amount" | "corrections"> & { amountMinor: number };
 type CorrectionRow = Omit<DebtCorrection<unknown>, "previousValues"> & { repaymentId: string | null; previousValues: string };
 
@@ -16,7 +17,7 @@ const fields = `debts.id, debts.other_party AS otherParty, debts.direction,
   debts.agreed_amount AS agreedAmount, debts.currency, debts.due_date AS dueDate, debts.revision`;
 
 function toDebt(row: DebtRow): Debt {
-  const { repaymentHistory, correctionHistory, ...entry } = row;
+  const { repaymentHistory, correctionHistory, correctionSaved: _correctionSaved, ...entry } = row;
   const corrections: Debt["corrections"] = [];
   const repaymentCorrections = new Map<string, DebtRepayment["corrections"]>();
   for (const { repaymentId, previousValues, ...correction } of JSON.parse(correctionHistory) as CorrectionRow[]) {
@@ -38,9 +39,7 @@ function toDebt(row: DebtRow): Debt {
   return { ...entry, remainingBalance: formatNativeMinorUnits(remaining), repayments, corrections };
 }
 
-async function readDebts(db: D1Database, member: Membership, { debtId, access = "member" }: {
-  debtId?: string; access?: "member" | "writer";
-} = {}): Promise<Debt[]> {
+async function readDebtRows(db: D1Database, member: Membership, { debtId, access = "member", correctionKey }: DebtRead = {}): Promise<DebtRow[]> {
   // The left join distinguishes an empty result from Membership revoked during the same read.
   const { results } = await db.prepare(`SELECT ${fields},
       (SELECT json_group_array(json_object('id', id, 'amountMinor', amount_minor, 'repaidOn', repaid_on, 'revision', revision)
@@ -49,14 +48,19 @@ async function readDebts(db: D1Database, member: Membership, { debtId, access = 
       (SELECT json_group_array(json_object('id', c.id, 'repaymentId', c.repayment_id, 'correctedAt', c.corrected_at,
         'correctedBy', json_object('id', m.id, 'name', m.name, 'nameAr', m.name_ar), 'previousValues', c.previous_values)
         ORDER BY c.revision DESC, c.id)
-       FROM debt_corrections c JOIN household_members m ON m.id = c.corrected_by WHERE c.debt_id = debts.id) AS correctionHistory
+       FROM debt_corrections c JOIN household_members m ON m.id = c.corrected_by WHERE c.debt_id = debts.id) AS correctionHistory,
+      EXISTS (SELECT 1 FROM debt_corrections WHERE debt_id = debts.id AND submission_key = ?) AS correctionSaved
     FROM workspaces workspace LEFT JOIN debts ON debts.workspace_id = workspace.id ${debtId === undefined ? "" : "AND debts.id = ?"}
     WHERE workspace.id = ? AND ${access === "writer" ? writerStillActive : `EXISTS (${activeWorkspaceMember})`}
     ORDER BY debts.direction, debts.created_at DESC, debts.id`)
-    .bind(...(debtId === undefined ? [] : [debtId]), member.workspaceId, member.workspaceId, member.id)
+    .bind(correctionKey ?? null, ...(debtId === undefined ? [] : [debtId]), member.workspaceId, member.workspaceId, member.id)
     .all<DebtRow | { id: null }>();
   if (!results.length) throw new RequestError("forbidden", 403);
-  return results.flatMap(row => row.id === null ? [] : [toDebt(row)]);
+  return results.filter((row): row is DebtRow => row.id !== null);
+}
+
+async function readDebts(db: D1Database, member: Membership, options?: DebtRead): Promise<Debt[]> {
+  return (await readDebtRows(db, member, options)).map(toDebt);
 }
 
 async function requireDebtWriter(db: D1Database, identity: string | null) {
@@ -109,6 +113,12 @@ export async function reviewDebtRepayment(db: D1Database, identity: string | nul
   return { debt, repayment: debt.repayments.find(repayment => repayment.id === repaymentId) ?? null };
 }
 
+function matchesRepaymentTerms(debt: Debt, input: unknown) {
+  if (!input || typeof input !== "object") return true;
+  return (!("currency" in input) || input.currency === debt.currency)
+    && (!("direction" in input) || input.direction === debt.direction);
+}
+
 export async function recordDebtRepayment(db: D1Database, identity: string | null, debtId: string, input: unknown, submissionId?: string): Promise<Debt> {
   const member = await requireDebtWriter(db, identity);
   const parsed = validateDebtRepayment(input);
@@ -116,9 +126,7 @@ export async function recordDebtRepayment(db: D1Database, identity: string | nul
   const { amount, repaidOn } = parsed.value;
   const id = submissionId === undefined ? crypto.randomUUID() : await submissionRecordId("debt-repayment", member, submissionId);
   const debt = await requireDebt(db, member, debtId, "writer");
-  if (input && typeof input === "object" && (
-    ("currency" in input && input.currency !== debt.currency) || ("direction" in input && input.direction !== debt.direction)
-  )) throw new RequestError("conflict", 409);
+  if (!matchesRepaymentTerms(debt, input)) throw new RequestError("conflict", 409);
   // Amounts have at most 12 whole digits and two fractional digits, so minor units bind as exact integers.
   // Evaluate the repayment sum inside the insertion so concurrent saves cannot both spend the same balance.
   await db.prepare(`INSERT INTO debt_repayments (id, debt_id, amount_minor, repaid_on, recorder_id, created_at)
@@ -138,7 +146,7 @@ export async function recordDebtRepayment(db: D1Database, identity: string | nul
     if (saved.amount !== amount || saved.repaidOn !== repaidOn) throw new RequestError("conflict", 409);
     return current;
   }
-  if (nativeMinorUnits(amount) > nativeMinorUnits(current.remainingBalance)) throw new RequestError("debt-repayment-over-balance", 409);
+  if (exceedsDebtRepaymentLimit(amount, current)) throw new RequestError("debt-repayment-over-balance", 409);
   throw new RequestError("conflict", 409);
 }
 
@@ -149,13 +157,10 @@ export async function readDebt(db: D1Database, identity: string | null, debtId: 
 export async function reviewDebtCorrection(db: D1Database, identity: string | null, debtId: string, submissionId: string) {
   const member = await requireDebtWriter(db, identity);
   const key = await submissionRecordId("debt-correction", member, submissionId);
-  const receipt = await db.prepare(`SELECT c.id FROM debt_corrections c JOIN debts ON debts.id = c.debt_id
-    WHERE c.debt_id = ? AND c.submission_key = ? AND debts.workspace_id = ? AND ${writerStillActive}`)
-    .bind(debtId, key, member.workspaceId, member.workspaceId, member.id).first<{ id: string }>();
-  const debt = await requireDebt(db, member, debtId, "writer");
-  const saved = debt.corrections.some(correction => correction.id === receipt?.id)
-    || debt.repayments.some(repayment => repayment.corrections.some(correction => correction.id === receipt?.id));
-  return { debt, saved };
+  // Read the receipt with the same snapshot as the Debt so a late save cannot look like a conflicting edit.
+  const [row] = await readDebtRows(db, member, { debtId, access: "writer", correctionKey: key });
+  if (!row) throw new RequestError("not-found", 404);
+  return { debt: toDebt(row), saved: Boolean(row.correctionSaved) };
 }
 
 const repaymentTotal = "COALESCE((SELECT SUM(amount_minor) FROM debt_repayments WHERE debt_id = debts.id), 0)";
@@ -219,7 +224,7 @@ function repaymentInDebt(debt: Debt, repaymentId: string) {
 }
 
 function checkRepaymentCorrection(debt: Debt, repayment: DebtRepayment, amount: string) {
-  if (nativeMinorUnits(amount) > nativeMinorUnits(debt.remainingBalance) + nativeMinorUnits(repayment.amount)) {
+  if (exceedsDebtRepaymentLimit(amount, debt, repayment)) {
     throw new RequestError("debt-repayment-over-balance", 409);
   }
 }
@@ -231,6 +236,7 @@ export async function correctDebtRepayment(db: D1Database, identity: string | nu
   const { amount, repaidOn } = parsed.value;
   const debt = await requireDebt(db, member, debtId, "writer");
   const repayment = repaymentInDebt(debt, repaymentId);
+  if (!matchesRepaymentTerms(debt, input)) throw new RequestError("debt-repayment-terms-locked", 409);
   const revision = requireReviewedRevision(input, repayment.revision);
   checkRepaymentCorrection(debt, repayment, amount);
 

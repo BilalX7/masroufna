@@ -4709,6 +4709,12 @@ test("Debt Corrections preserve changed details, restrict access and leave finan
   assert.deepEqual(await (await request(repayPath, { member: "dad", method: "PATCH", body: { ...repaymentEdit, amount: "500.26" } })).json(),
     { error: "debt-repayment-over-balance" });
   assert.deepEqual(await (await request(path, { member: "viewer" })).json(), current);
+  for (const terms of [{ currency: "USD" }, { direction: "we-owe" }]) {
+    const rejected = await request(repayPath, { member: "mom", method: "PATCH", body: { ...repaymentEdit, ...terms } });
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(await rejected.json(), { error: "debt-repayment-terms-locked" });
+  }
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), current);
   const repaid = await request(repayPath, { member: "mom", method: "PATCH", body: repaymentEdit });
   assert.equal(repaid.status, 200);
   const saved = await repaid.json() as import("../shared/debts.ts").Debt;
@@ -4782,4 +4788,55 @@ test("A failed Debt Correction rolls back its audited previous values", async t 
   const saved = await (await request(path, { member: "viewer" })).json() as import("../shared/debts.ts").Debt;
   assert.equal(saved.remainingBalance, "280");
   assert.equal(saved.corrections.length, 1);
+});
+
+test("Reviewing an uncertain Debt Correction reads the receipt and current Debt in one snapshot", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const original = { otherParty: "Karim", direction: "we-owe", amount: "300", currency: "USD", revision: 0 };
+  const created = await request("debts", { member: "mom", method: "POST", body: original });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as { id: string };
+  const key = crypto.randomUUID();
+  const path = `debts/${id}`;
+  const write = () => request(path, { member: "mom", method: "PATCH", submissionId: key, body: { ...original, amount: "280" } });
+  let wrote = false;
+  const racingDb = new Proxy(db, {
+    get(target, operation) {
+      if (operation === "prepare") return (sql: string) => {
+        const statement = target.prepare(sql);
+        return new Proxy(statement, {
+          get(prepared, method) {
+            if (method === "bind") return (...values: unknown[]) => {
+              const bound = prepared.bind(...values);
+              return new Proxy(bound, {
+                get(query, call) {
+                  if (call === "all") return async () => {
+                    // The uncertain write arrives just before the public review reads the Debt rows.
+                    if (!wrote) {
+                      wrote = true;
+                      assert.equal((await write()).status, 200);
+                    }
+                    return query.all();
+                  };
+                  const value = Reflect.get(query, call);
+                  return typeof value === "function" ? value.bind(query) : value;
+                },
+              });
+            };
+            const value = Reflect.get(prepared, method);
+            return typeof value === "function" ? value.bind(prepared) : value;
+          },
+        });
+      };
+      const value = Reflect.get(target, operation);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const response = await localRequests(racingDb)(`${path}/corrections/submissions/${key}`, { member: "mom" });
+  assert.equal(response.status, 200);
+  assert.equal(wrote, true);
+  const review = await response.json() as { debt: import("../shared/debts.ts").Debt; saved: boolean };
+  assert.equal(review.debt.remainingBalance, "280");
+  assert.equal(review.saved, true);
 });

@@ -152,7 +152,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
       }}
       onClose={refresh => { setRepayingId(null); if (refresh) reload(); }} />}
     {canManage && editingDebt && editing && (editing.repaymentId
-      ? editingRepayment && <DebtRepaymentForm key={editingRepayment.id} debt={editingDebt} editing={editingRepayment} lang={lang}
+      ? editingRepayment && <DebtRepaymentForm key={editingRepayment.id} debt={editingDebt} currentRepayment={editingRepayment} lang={lang}
         onChanged={updateDebt} onSaved={finishCorrection} onClose={closeCorrection} />
       : <DebtForm key={editingDebt.id} editing={editingDebt} lang={lang} direction={editingDebt.direction}
         onSaved={finishCorrection} onClose={closeCorrection} />)}

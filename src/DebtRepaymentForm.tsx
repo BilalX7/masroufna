@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { dateToday } from "../shared/calendar.ts";
-import { validateDebtRepayment, type Debt, type DebtRepayment } from "../shared/debts.ts";
+import { exceedsDebtRepaymentLimit, validateDebtRepayment, type Debt, type DebtRepayment } from "../shared/debts.ts";
 import type { Language } from "../shared/expenses.ts";
-import { compareAmounts, sumNativeAmounts } from "../shared/money.ts";
+
 import { api, ApiError, failureCode } from "./api.ts";
 import { copy, errorMessage } from "./copy.ts";
 import { DebtSaveFeedback, useDebtSave } from "./DebtSaveFeedback.tsx";
@@ -12,41 +12,40 @@ import { useActionFeedback } from "./components/ActionFeedback.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input } from "./components/ui.tsx";
 
-export function DebtRepaymentForm({ debt, editing, lang, onChanged, onSaved, onClose }: {
-  debt: Debt; editing?: DebtRepayment; lang: Language; onChanged: (debt: Debt) => void;
+export function DebtRepaymentForm({ debt, currentRepayment, lang, onChanged, onSaved, onClose }: {
+  debt: Debt; currentRepayment?: DebtRepayment; lang: Language; onChanged: (debt: Debt) => void;
   onSaved: (debt: Debt) => void; onClose: (refresh: boolean) => void;
 }) {
   const t = copy[lang];
   const { showSuccess } = useActionFeedback();
-  const [reviewed] = useState(editing);
+  const [reviewedRepayment] = useState(currentRepayment);
   const [terms] = useState(() => ({ currency: debt.currency, direction: debt.direction }));
-  const [amount, setAmount] = useState(reviewed?.amount ?? "");
-  const title = reviewed ? t.editDebtRepayment : t.addDebtRepayment;
-  const [repaidOn, setRepaidOn] = useState(() => reviewed?.repaidOn ?? dateToday());
+  const [amount, setAmount] = useState(reviewedRepayment?.amount ?? "");
+  const title = reviewedRepayment ? t.editDebtRepayment : t.addDebtRepayment;
+  const [repaidOn, setRepaidOn] = useState(() => reviewedRepayment?.repaidOn ?? dateToday());
   const [fieldError, setFieldError] = useState<string | null>(null);
   const amountError = fieldError === "amount" || fieldError === "debt-repayment-over-balance";
   const dateError = fieldError === "debt-repayment-date";
   const operation = useDebtSave({
     async submit(draft: { amount: string; repaidOn: string }, submissionId) {
       try {
-        return reviewed
-          ? await api.correctDebtRepayment(debt.id, reviewed.id, { ...draft, revision: reviewed.revision }, submissionId)
+        return reviewedRepayment
+          ? await api.correctDebtRepayment(debt.id, reviewedRepayment.id, { ...draft, revision: reviewedRepayment.revision }, submissionId)
           : await api.recordDebtRepayment(debt.id, { ...draft, ...terms }, submissionId);
       } catch (error) {
         if (failureCode(error) === "debt-repayment-over-balance") {
-          const current = await (reviewed ? api.reviewDebtCorrection(debt.id, submissionId) : api.reviewDebtRepayment(debt.id, submissionId)).catch(() => null);
+          const current = await (reviewedRepayment ? api.reviewDebtCorrection(debt.id, submissionId) : api.reviewDebtRepayment(debt.id, submissionId)).catch(() => null);
           if (current) onChanged(current.debt);
-          setFieldError("debt-repayment-over-balance");
         }
         throw error;
       }
     },
     async review(submissionId) {
-      if (reviewed) {
+      if (reviewedRepayment) {
         const current = await api.reviewDebtCorrection(debt.id, submissionId);
         if (current.saved) return current.debt;
         onChanged(current.debt);
-        if (current.debt.repayments.find(entry => entry.id === reviewed.id)?.revision !== reviewed.revision) throw new ApiError("conflict");
+        if (current.debt.repayments.find(entry => entry.id === reviewedRepayment.id)?.revision !== reviewedRepayment.revision) throw new ApiError("conflict");
         return null;
       }
       const current = await api.reviewDebtRepayment(debt.id, submissionId);
@@ -57,10 +56,14 @@ export function DebtRepaymentForm({ debt, editing, lang, onChanged, onSaved, onC
     },
     onSaved(saved) {
       onSaved(saved);
-      showSuccess({ title: reviewed ? t.debtRepaymentCorrected : t.debtRepaymentSaved, detail: <bdi>{saved.otherParty}</bdi> });
+      showSuccess({ title: reviewedRepayment ? t.debtRepaymentCorrected : t.debtRepaymentSaved, detail: <bdi>{saved.otherParty}</bdi> });
     },
     onClose,
     showFieldError(code) {
+      if (code === "debt-repayment-over-balance") {
+        setFieldError(code);
+        return Boolean(reviewedRepayment);
+      }
       if (code !== "amount" && code !== "debt-repayment-date") return false;
       setFieldError(code);
       return true;
@@ -77,8 +80,7 @@ export function DebtRepaymentForm({ debt, editing, lang, onChanged, onSaved, onC
       setFieldError(parsed.error);
       return;
     }
-    const available = editing ? sumNativeAmounts([debt.remainingBalance, editing.amount]) : debt.remainingBalance;
-    if (compareAmounts(parsed.value.amount, available) > 0) {
+    if (exceedsDebtRepaymentLimit(parsed.value.amount, debt, currentRepayment)) {
       setFieldError("debt-repayment-over-balance");
       return;
     }
@@ -123,11 +125,11 @@ export function DebtRepaymentForm({ debt, editing, lang, onChanged, onSaved, onC
           </fieldset>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" type="button" disabled={busy} onClick={close}>{t.cancel}</Button>
-            <Button type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>{busy ? t.saving : needsReview ? t.reviewRecords : reviewed ? t.saveCorrection : t.addDebtRepayment}</Button>
+            <Button type="submit" className="flex-1 rounded-full motion-safe:transition-transform motion-safe:active:scale-95" disabled={busy}>{busy ? t.saving : needsReview ? t.reviewRecords : reviewedRepayment ? t.saveCorrection : t.addDebtRepayment}</Button>
           </div>
         </form>
       </div>
     </dialog>
-    <DebtSaveFeedback lang={lang} kind={reviewed ? "correction" : "repayment"} operation={operation} retry={() => save()} onViewLatest={reviewed ? close : undefined} />
+    <DebtSaveFeedback lang={lang} kind={reviewedRepayment ? "correction" : "repayment"} operation={operation} retry={() => save()} onViewLatest={reviewedRepayment ? close : undefined} />
   </>;
 }

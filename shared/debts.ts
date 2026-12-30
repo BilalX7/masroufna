@@ -1,6 +1,6 @@
 import { dateToday, isCalendarDate } from "./calendar.ts";
 import type { Currency, Member } from "./expenses.ts";
-import { parseAmount } from "./money.ts";
+import { nativeMinorUnits, parseAmount } from "./money.ts";
 
 export const debtsPath = "/api/debts";
 export const debtSubmissionsPath = `${debtsPath}/submissions/`;
@@ -64,4 +64,8 @@ export function validateDebtRepayment(input: unknown, today = dateToday()) {
   const { repaidOn } = fields;
   if (!isCalendarDate(repaidOn) || repaidOn > today) return { error: "debt-repayment-date" } as const;
   return { value: { amount, repaidOn } } as const;
+}
+
+export function exceedsDebtRepaymentLimit(amount: string, debt: Debt, repayment?: DebtRepayment) {
+  return nativeMinorUnits(amount) > nativeMinorUnits(debt.remainingBalance) + nativeMinorUnits(repayment?.amount ?? "0");
 }
