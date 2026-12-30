@@ -91,3 +91,4 @@ Ticket numbers follow the issue tracker within each feature.
 
 - [01 — Create and edit a Savings Goal](savings-goals/01-create-and-edit-a-savings-goal.md)
 - [02 — Contribute from a Wallet and see progress](savings-goals/02-contribute-from-a-wallet-and-see-progress.md)
+- [03 — Release earmarked savings](savings-goals/03-release-earmarked-savings.md)
