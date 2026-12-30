@@ -5088,3 +5088,72 @@ test("A failed updated-balance read rolls repayment deletion and its Corrections
   assert.equal(deleted.status, 200);
   assert.equal((await deleted.json() as { debt: Debt }).debt.remainingBalance, "100");
 });
+
+test("The Workspace open Debt count follows settlement, reopening and deletion across both directions", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const count = (member?: string) => request("debts/open-count", { member });
+  const expectCount = async (expected: number, member = "viewer") => {
+    const response = await count(member);
+    assert.equal(response.status, 200);
+    const summary = await response.json() as { count: number; workspaceId: string };
+    assert.equal(summary.count, expected);
+    assert.ok(summary.workspaceId);
+  };
+  assert.equal((await count()).status, 401);
+  await expectCount(0);
+
+  const create = async (otherParty: string, direction: string, amount: string, currency = "USD", member = "mom") => {
+    const response = await request("debts", { member, method: "POST", body: { otherParty, direction, amount, currency } });
+    assert.equal(response.status, 201);
+    return response.json() as Promise<Debt>;
+  };
+  const repay = async (debt: Debt, amount: string) => {
+    const response = await request(`debts/${debt.id}/repayments`, { member: "dad", method: "POST",
+      body: { amount, repaidOn: "2026-04-13" } });
+    assert.equal(response.status, 201);
+    return response.json() as Promise<Debt>;
+  };
+  const borrowing = await create("Maya", "we-owe", "300");
+  const lend = await create("Karim", "owed-to-us", "999999999999.99", "LBP");
+  const lastPiaster = await repay(lend, "999999999999.98");
+  assert.equal(lastPiaster.remainingBalance, "0.01");
+  await repay(await create("Lina", "we-owe", "50"), "50");
+  await expectCount(2);
+  await expectCount(2, "mom");
+  await expectCount(2, "dad");
+
+  const token = "5c".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  await expectCount(0, "pilot-other");
+  await create("Other Debt", "we-owe", "100", "USD", "pilot-other");
+  await expectCount(1, "pilot-other");
+  await expectCount(2);
+
+  const settled = await repay(borrowing, "300");
+  await expectCount(1);
+  const repayment = settled.repayments[0];
+  const repaymentPath = `debts/${borrowing.id}/repayments/${repayment.id}`;
+  const corrected = await request(repaymentPath, { member: "dad", method: "PATCH",
+    body: { amount: "280", repaidOn: repayment.repaidOn, revision: repayment.revision } });
+  assert.equal(corrected.status, 200);
+  await expectCount(2);
+
+  const settledAgain = await repay(await corrected.json() as Debt, "20");
+  await expectCount(1);
+  const final = settledAgain.repayments.find(entry => entry.amount === "20")!;
+  const removed = await request(`debts/${borrowing.id}/repayments/${final.id}`, { member: "mom", method: "DELETE",
+    body: repaymentDeletionReview(settledAgain, final) });
+  assert.equal(removed.status, 200);
+  await expectCount(2);
+
+  for (const debt of [lastPiaster, (await removed.json() as { debt: Debt }).debt]) {
+    const response = await request(`debts/${debt.id}`, { member: "mom", method: "DELETE", body: debtDeletionReview(debt) });
+    assert.equal(response.status, 200);
+  }
+  await expectCount(0);
+  await expectCount(1, "pilot-other");
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'viewer'").run();
+  assert.equal((await count("viewer")).status, 403);
+});

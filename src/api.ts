@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { debtsPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type RepaymentDeletionReview } from "../shared/debts.ts";
+import { debtsPath, openDebtCountPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type OpenDebtCount, type RepaymentDeletionReview } from "../shared/debts.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -30,6 +30,7 @@ export function balanceWarning(error: unknown) {
 export const failureCode = (error: unknown) => error instanceof ApiError ? error.code : "unavailable";
 export const hostedSessionExpired = "masroufna-session-expired";
 export const workspaceAccessNeedsRefresh = "masroufna-access-refresh";
+export const openDebtCountInvalidated = "masroufna-open-debt-count-invalidated";
 export const walletOverviewInvalidated = "masroufna-wallet-overview-invalidated";
 export function invalidateWalletOverview() {
   window.dispatchEvent(new Event(walletOverviewInvalidated));
@@ -66,6 +67,16 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   }
   if (data === null) throw new ApiError("unavailable");
   return data as T;
+}
+
+function refreshOpenDebtCountAfter<T>(result: Promise<T>, signal?: AbortSignal) {
+  return result.finally(() => {
+    if (!signal?.aborted) window.dispatchEvent(new Event(openDebtCountInvalidated));
+  });
+}
+
+function debtRequest<T>(path: string, body?: object, method?: "POST" | "PATCH", signal?: AbortSignal, submissionId?: string) {
+  return refreshOpenDebtCountAfter(request<T>(path, body, method, signal, submissionId), signal);
 }
 
 function historyParams(after: string | null, filters: Record<string, string | undefined>) {
@@ -136,26 +147,31 @@ function isWallet(wallet: Wallet): boolean {
 const movementPath = { transfer: transfersPath, exchange: exchangesPath };
 
 export const api = {
-  debts: (signal?: AbortSignal) => request<Debt[]>(debtsPath, undefined, undefined, signal),
-  debtDetails: (id: string) => request<Debt>(debtPath(id)),
-  deleteDebt: (id: string, reviewed: DebtDeletionReview) => deleteReviewedRecord(debtPath(id), reviewed),
+  openDebtCount: async (signal: AbortSignal) => {
+    const summary = await request<OpenDebtCount>(openDebtCountPath, undefined, undefined, signal);
+    if (typeof summary.workspaceId !== "string" || !Number.isSafeInteger(summary.count) || summary.count < 0) throw new ApiError("unavailable");
+    return summary;
+  },
+  debts: (signal?: AbortSignal) => debtRequest<Debt[]>(debtsPath, undefined, undefined, signal),
+  debtDetails: (id: string) => debtRequest<Debt>(debtPath(id)),
+  deleteDebt: (id: string, reviewed: DebtDeletionReview) => refreshOpenDebtCountAfter(deleteReviewedRecord(debtPath(id), reviewed)),
   deleteDebtRepayment: async (debtId: string, repaymentId: string, reviewed: RepaymentDeletionReview) => {
-    const result = await deleteReviewedRecord<{ deleted: true; debt: Debt }>(`${debtRepaymentsPath(debtId)}/${repaymentId}`, reviewed);
+    const result = await refreshOpenDebtCountAfter(deleteReviewedRecord<{ deleted: true; debt: Debt }>(`${debtRepaymentsPath(debtId)}/${repaymentId}`, reviewed));
     if (result.debt?.id !== debtId) throw new ApiError("unavailable");
     return result;
   },
-  reviewDebtSubmission: (submissionId: string) => request<{ debt: Debt | null }>(`${debtSubmissionsPath}${submissionId}`),
-  recordDebt: (draft: DebtInput, submissionId: string) => request<Debt>(debtsPath, draft, "POST", undefined, submissionId),
+  reviewDebtSubmission: (submissionId: string) => debtRequest<{ debt: Debt | null }>(`${debtSubmissionsPath}${submissionId}`),
+  recordDebt: (draft: DebtInput, submissionId: string) => debtRequest<Debt>(debtsPath, draft, "POST", undefined, submissionId),
   recordDebtRepayment: (id: string, draft: DebtRepaymentInput & Pick<Debt, "currency" | "direction">, submissionId: string) =>
-    request<Debt>(debtRepaymentsPath(id), draft, "POST", undefined, submissionId),
+    debtRequest<Debt>(debtRepaymentsPath(id), draft, "POST", undefined, submissionId),
   correctDebt: (id: string, draft: DebtInput & { revision: number }, submissionId: string) =>
-    request<Debt>(debtPath(id), draft, "PATCH", undefined, submissionId),
+    debtRequest<Debt>(debtPath(id), draft, "PATCH", undefined, submissionId),
   correctDebtRepayment: (debtId: string, repaymentId: string, draft: DebtRepaymentInput & { revision: number }, submissionId: string) =>
-    request<Debt>(`${debtRepaymentsPath(debtId)}/${repaymentId}`, draft, "PATCH", undefined, submissionId),
+    debtRequest<Debt>(`${debtRepaymentsPath(debtId)}/${repaymentId}`, draft, "PATCH", undefined, submissionId),
   reviewDebtCorrection: (id: string, submissionId: string) =>
-    request<{ debt: Debt; saved: boolean }>(`${debtPath(id)}/corrections/submissions/${submissionId}`),
+    debtRequest<{ debt: Debt; saved: boolean }>(`${debtPath(id)}/corrections/submissions/${submissionId}`),
   reviewDebtRepayment: (id: string, submissionId: string) =>
-    request<{ debt: Debt; repayment: DebtRepayment | null }>(`${debtRepaymentsPath(id)}/submissions/${submissionId}`),
+    debtRequest<{ debt: Debt; repayment: DebtRepayment | null }>(`${debtRepaymentsPath(id)}/submissions/${submissionId}`),
   session: (signal?: AbortSignal) => request<Session>("/api/session", undefined, undefined, signal),
   localSignIn: (parentId: string) => request<Session>("/api/local/sign-in", { parentId }),
   signOut: () => request<Session>("/api/local/sign-out", {}),

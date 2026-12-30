@@ -3,12 +3,14 @@ import type { Currency, Member } from "./expenses.ts";
 import { nativeMinorUnits, parseAmount } from "./money.ts";
 
 export const debtsPath = "/api/debts";
+export const openDebtCountPath = `${debtsPath}/open-count`;
+export type OpenDebtCount = { workspaceId: string; count: number };
 export const debtSubmissionsPath = `${debtsPath}/submissions/`;
 export const debtPath = (debtId: string) => `${debtsPath}/${debtId}`;
 export const debtRepaymentsPath = (debtId: string) => `${debtPath(debtId)}/repayments`;
 export const debtDetailsRoute = /^\/api\/debts\/([^/]+)(?:\/corrections\/submissions\/([^/]+))?$/;
 export const debtRepaymentRoute = /^\/api\/debts\/([^/]+)\/repayments(?:\/submissions\/([^/]+)|\/([^/]+))?$/;
-export const isDebtsPath = (path: string) => path === debtsPath || path.startsWith(debtSubmissionsPath) || debtDetailsRoute.test(path) || debtRepaymentRoute.test(path);
+export const isDebtsPath = (path: string) => path === debtsPath || path === openDebtCountPath || path.startsWith(debtSubmissionsPath) || debtDetailsRoute.test(path) || debtRepaymentRoute.test(path);
 export const debtDirections = ["we-owe", "owed-to-us"] as const;
 export const maxDebtPartyLength = 120;
 

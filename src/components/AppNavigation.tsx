@@ -3,7 +3,9 @@ import { ArrowLeftRight, Ellipsis, HandCoins, Home, Plus, Settings, Users, Walle
 import logo from "../../assets/brand/masroufna-logo.png";
 import type { Language } from "../../shared/expenses.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
-import { copy } from "../copy.ts";
+import type { OpenDebtCount } from "../../shared/debts.ts";
+import { api, openDebtCountInvalidated } from "../api.ts";
+import { copy, numberText } from "../copy.ts";
 import { Button } from "./ui.tsx";
 
 export const transactionTabs = ["transactions", "history", "income"] as const;
@@ -15,17 +17,52 @@ export function isTransactionTab(destination: Destination): destination is Trans
   return transactionTabs.some(tab => tab === destination);
 }
 
-function NavigationItem({ label, icon: Icon, current, onClick }: {
+function useOpenDebtCount(workspaceId: string) {
+  const [summary, setSummary] = useState<OpenDebtCount | null>(null);
+  useEffect(() => {
+    let pending: AbortController | undefined;
+    function refresh() {
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      api.openDebtCount(request.signal).then(result => {
+        if (!request.signal.aborted) setSummary(result.workspaceId === workspaceId ? result : null);
+      }, () => {
+        if (!request.signal.aborted) setSummary(null);
+      });
+    }
+
+    refresh();
+    window.addEventListener(openDebtCountInvalidated, refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      pending?.abort();
+      window.removeEventListener(openDebtCountInvalidated, refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [workspaceId]);
+  return summary?.workspaceId === workspaceId ? summary.count : 0;
+}
+
+function DebtCountBadge({ number }: { number: string }) {
+  return <span aria-hidden="true" dir="ltr" className="money grid min-h-5 min-w-5 shrink-0 place-items-center rounded-full bg-destructive px-1.5 text-xs leading-none font-semibold text-white">
+    {number}
+  </span>;
+}
+
+function NavigationItem({ label, icon: Icon, current, onClick, debtCount }: {
   label: string; icon: LucideIcon; current: boolean; onClick: () => void;
+  debtCount?: { number: string; description: string };
 }) {
-  return <button type="button" className="app-navigation-item" aria-current={current ? "page" : undefined} onClick={onClick}>
+  return <button type="button" className="app-navigation-item" aria-current={current ? "page" : undefined} aria-description={debtCount?.description} onClick={onClick}>
     <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-    {label}
+    {label}{debtCount && <DebtCountBadge number={debtCount.number} />}
   </button>;
 }
 
-export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, isOwner }: {
+export function AppNavigation({ lang, workspaceId, current, onNavigate, onAdd, addDisabled, isOwner }: {
   lang: Language;
+  workspaceId: string;
   current: Destination;
   onNavigate: (destination: Destination) => void;
   onAdd?: (target: AddTarget, trigger: HTMLButtonElement) => void;
@@ -33,6 +70,9 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
   isOwner: boolean;
 }) {
   const t = copy[lang];
+  const count = useOpenDebtCount(workspaceId);
+  const number = numberText(String(count), {}, lang);
+  const debtCount = count > 0 ? { number, description: t.openDebtCountDescription.replace("{count}", number) } : undefined;
   const [moreOpen, setMoreOpen] = useState(false);
   const more = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -51,7 +91,7 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
   const addTarget = current === "history" ? "expense" : current === "income" ? "income" : "choose";
   const addLabel = addTarget === "expense" ? t.addExpense : addTarget === "income" ? t.addIncome : t.addTransaction;
   const transactions = <NavigationItem label={t.transactions} icon={ArrowLeftRight} current={isTransactionTab(current)} onClick={() => navigate("transactions")} />;
-  const debts = <NavigationItem label={t.debts} icon={HandCoins} current={current === "debts"} onClick={() => navigate("debts")} />;
+  const debts = <NavigationItem debtCount={debtCount} label={t.debts} icon={HandCoins} current={current === "debts"} onClick={() => navigate("debts")} />;
   return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-owner={isOwner}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
       <img src={logo} alt="" width="40" height="40" className="size-10 shrink-0 rounded-md" />
@@ -77,8 +117,15 @@ export function AppNavigation({ lang, current, onNavigate, onAdd, addDisabled, i
       if (event.key === "Escape" && moreOpen) { event.preventDefault(); setMoreOpen(false); moreButton.current?.focus(); }
     }}>
       <button ref={moreButton} type="button" className="app-navigation-item w-full" aria-expanded={moreOpen}
+        aria-description={moreOpen ? undefined : debtCount?.description}
         aria-controls={moreOpen ? "app-navigation-more" : undefined} aria-current={current === "debts" || current === "members" || current === "settings" ? "page" : undefined}
-        onClick={() => setMoreOpen(open => !open)}><Ellipsis size={20} strokeWidth={1.8} aria-hidden />{t.more}</button>
+        onClick={() => setMoreOpen(open => !open)}>
+        <span className="flex items-center gap-1">
+          <Ellipsis size={20} strokeWidth={1.8} aria-hidden />
+          {!moreOpen && debtCount && <DebtCountBadge number={debtCount.number} />}
+        </span>
+        {t.more}
+      </button>
       {moreOpen && <div id="app-navigation-more" className="app-navigation-menu absolute end-0 bottom-full mb-3 grid min-w-36 gap-1 rounded-2xl border border-border bg-card p-2 shadow-lg">
         {debts}
         {isOwner && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => navigate("members")} />}

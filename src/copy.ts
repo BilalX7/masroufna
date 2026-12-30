@@ -3,7 +3,7 @@ import type { ErrorCode } from "../shared/request-errors.ts";
 
 export const copy = {
   en: {
-    debts: "Debts", debtsSubtitle: "What we owe, and what others owe us",
+    debts: "Debts", openDebtCountDescription: "Open debts {count}", debtsSubtitle: "What we owe, and what others owe us",
     debtDirections: { "we-owe": "We owe", "owed-to-us": "Owed to us" },
     debtDirection: "Direction", debtView: "Debt view", noDebts: "No debts here",
     addDebt: "Record Debt", debtOtherParty: "Other party", debtAmount: "Agreed or outstanding amount",
@@ -265,7 +265,7 @@ export const copy = {
     deleteConflict: "This expense changed. Close this dialog and review it before deleting.",
   },
   ar: {
-    debts: "الديون", debtsSubtitle: "شو علينا، وشو إلنا",
+    debts: "الديون", openDebtCountDescription: "عدد الديون المفتوحة {count}", debtsSubtitle: "شو علينا، وشو إلنا",
     debtDirections: { "we-owe": "علينا", "owed-to-us": "إلنا" },
     debtDirection: "الاتجاه", debtView: "عرض الديون", noDebts: "ما في ديون هون",
     addDebt: "تسجيل دين", debtOtherParty: "الطرف التاني", debtAmount: "المبلغ المتفق عليه أو المتبقّي",

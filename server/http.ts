@@ -17,8 +17,8 @@ import { pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
-import { debtsPath, debtSubmissionsPath, debtRepaymentRoute, debtDetailsRoute } from "../shared/debts.ts";
-import { correctDebt, correctDebtRepayment, deleteDebt, deleteDebtRepayment, readDebt, reviewDebtCorrection, listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
+import { debtsPath, openDebtCountPath, debtSubmissionsPath, debtRepaymentRoute, debtDetailsRoute } from "../shared/debts.ts";
+import { correctDebt, correctDebtRepayment, deleteDebt, deleteDebtRepayment, readDebt, readOpenDebtCount, reviewDebtCorrection, listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
 import { RequestError } from "./request-error.ts";
 import { isRecordId } from "./request-id.ts";
 import { workspaceWalletDeletion } from "./workspace-wallet-deletion.ts";
@@ -255,6 +255,10 @@ export async function walletsResponse(request: Request, db: D1Database, identity
 
 export async function debtsResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
   try {
+    if (url.pathname === openDebtCountPath) {
+      if (request.method !== "GET") return problem("request", 405);
+      return json(await readOpenDebtCount(db, identity));
+    }
     const repayment = debtRepaymentRoute.exec(url.pathname);
     if (repayment) {
       const [, debtId, submissionId, repaymentId] = repayment;

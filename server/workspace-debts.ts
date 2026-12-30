@@ -1,4 +1,4 @@
-import { debtDeletionReview, exceedsDebtRepaymentLimit, validateDebtInput, validateDebtRepayment, type Debt, type DebtCorrection, type DebtInput, type DebtPreviousValues, type DebtRepayment, type RepaymentPreviousValues } from "../shared/debts.ts";
+import { debtDeletionReview, exceedsDebtRepaymentLimit, validateDebtInput, validateDebtRepayment, type Debt, type DebtCorrection, type DebtInput, type DebtPreviousValues, type DebtRepayment, type OpenDebtCount, type RepaymentPreviousValues } from "../shared/debts.ts";
 import { canManageExpenses } from "../shared/expenses.ts";
 import { formatNativeMinorUnits, nativeMinorUnits } from "../shared/money.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
@@ -70,6 +70,20 @@ async function requireDebtWriter(db: D1Database, identity: string | null) {
   const member = await requireActiveMembership(db, identity);
   if (!canManageExpenses(member.role)) throw new RequestError("forbidden", 403);
   return member;
+}
+
+export async function readOpenDebtCount(db: D1Database, identity: string | null): Promise<OpenDebtCount> {
+  const member = await requireActiveMembership(db, identity);
+  // Use the same exact minor units as the Debt balance without fetching the repayment or Correction histories.
+  const { results } = await db.prepare(`SELECT debts.agreed_amount AS agreedAmount, ${repaymentTotal} AS repaidMinor
+    FROM workspaces workspace LEFT JOIN debts ON debts.workspace_id = workspace.id
+    WHERE workspace.id = ? AND EXISTS (${activeWorkspaceMember})`)
+    .bind(member.workspaceId, member.workspaceId, member.id)
+    .all<{ agreedAmount: string | null; repaidMinor: number }>();
+  if (!results.length) throw new RequestError("forbidden", 403);
+  const count = results.filter(({ agreedAmount, repaidMinor }) =>
+    agreedAmount !== null && nativeMinorUnits(agreedAmount) > BigInt(repaidMinor)).length;
+  return { workspaceId: member.workspaceId, count };
 }
 
 export async function listDebts(db: D1Database, identity: string | null): Promise<Debt[]> {
