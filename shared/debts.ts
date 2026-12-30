@@ -69,3 +69,16 @@ export function validateDebtRepayment(input: unknown, today = dateToday()) {
 export function exceedsDebtRepaymentLimit(amount: string, debt: Debt, repayment?: DebtRepayment) {
   return nativeMinorUnits(amount) > nativeMinorUnits(debt.remainingBalance) + nativeMinorUnits(repayment?.amount ?? "0");
 }
+
+export type DebtDeletionReview = { revision: number; repaymentSnapshot: string };
+export type RepaymentDeletionReview = { revision: number; debtRevision: number };
+
+export function debtDeletionReview(debt: Debt): DebtDeletionReview {
+  // Match the database order so the same reviewed repayments serialize identically in both places.
+  const repayments = [...debt.repayments].sort(({ id: left }, { id: right }) => left === right ? 0 : left < right ? -1 : 1);
+  return { revision: debt.revision, repaymentSnapshot: JSON.stringify(repayments.map(({ id, revision }) => [id, revision])) };
+}
+
+export function repaymentDeletionReview(debt: Debt, repayment: DebtRepayment): RepaymentDeletionReview {
+  return { revision: repayment.revision, debtRevision: debt.revision };
+}

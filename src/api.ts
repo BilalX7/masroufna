@@ -6,7 +6,7 @@ import { pilotAcceptancePath, pilotInvitationReviewPath, type InvitationAcceptan
 import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, workspaceInvitationsPath, type CreatedWorkspaceInvitation, type InvitationSubmissionReview, type InvitedRole, type PendingWorkspaceInvitation, type WorkspaceMember, type WorkspaceMembers } from "../shared/workspace-invitations.ts";
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
-import { debtsPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtInput, type DebtRepayment, type DebtRepaymentInput } from "../shared/debts.ts";
+import { debtsPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type RepaymentDeletionReview } from "../shared/debts.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -75,10 +75,14 @@ function historyParams(after: string | null, filters: Record<string, string | un
   return params;
 }
 
-async function deleteTransaction(path: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) {
-  const result = await request<IncomeDeletion>(path, { revision, confirmedBalances }, "DELETE");
+async function deleteReviewedRecord<Result extends { deleted: true }>(path: string, reviewed: object): Promise<Result> {
+  const result = await request<Result>(path, reviewed, "DELETE");
   if (result?.deleted !== true) throw new ApiError("unavailable");
   return result;
+}
+
+async function deleteTransaction(path: string, revision: number, confirmedBalances?: ProjectedWalletBalance[]) {
+  return deleteReviewedRecord<IncomeDeletion>(path, { revision, confirmedBalances });
 }
 
 async function mutateWalletLifecycle(path: string, body: object, method: "PATCH" | "DELETE", key: string) {
@@ -133,6 +137,13 @@ const movementPath = { transfer: transfersPath, exchange: exchangesPath };
 
 export const api = {
   debts: (signal?: AbortSignal) => request<Debt[]>(debtsPath, undefined, undefined, signal),
+  debtDetails: (id: string) => request<Debt>(debtPath(id)),
+  deleteDebt: (id: string, reviewed: DebtDeletionReview) => deleteReviewedRecord(debtPath(id), reviewed),
+  deleteDebtRepayment: async (debtId: string, repaymentId: string, reviewed: RepaymentDeletionReview) => {
+    const result = await deleteReviewedRecord<{ deleted: true; debt: Debt }>(`${debtRepaymentsPath(debtId)}/${repaymentId}`, reviewed);
+    if (result.debt?.id !== debtId) throw new ApiError("unavailable");
+    return result;
+  },
   reviewDebtSubmission: (submissionId: string) => request<{ debt: Debt | null }>(`${debtSubmissionsPath}${submissionId}`),
   recordDebt: (draft: DebtInput, submissionId: string) => request<Debt>(debtsPath, draft, "POST", undefined, submissionId),
   recordDebtRepayment: (id: string, draft: DebtRepaymentInput & Pick<Debt, "currency" | "direction">, submissionId: string) =>

@@ -18,7 +18,7 @@ import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
 import { debtsPath, debtSubmissionsPath, debtRepaymentRoute, debtDetailsRoute } from "../shared/debts.ts";
-import { correctDebt, correctDebtRepayment, readDebt, reviewDebtCorrection, listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
+import { correctDebt, correctDebtRepayment, deleteDebt, deleteDebtRepayment, readDebt, reviewDebtCorrection, listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
 import { RequestError } from "./request-error.ts";
 import { isRecordId } from "./request-id.ts";
 import { workspaceWalletDeletion } from "./workspace-wallet-deletion.ts";
@@ -260,10 +260,13 @@ export async function debtsResponse(request: Request, url: URL, db: D1Database, 
       const [, debtId, submissionId, repaymentId] = repayment;
       if (!isRecordId(debtId)) return problem("not-found", 404);
       if (submissionId && request.method === "GET") return json(await reviewDebtRepayment(db, identity, debtId, submissionId));
-      if (repaymentId && request.method === "PATCH") {
+      if (repaymentId && (request.method === "PATCH" || request.method === "DELETE")) {
         if (!isRecordId(repaymentId)) return problem("not-found", 404);
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
-        return json(await correctDebtRepayment(db, identity, debtId, repaymentId, await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined));
+        const input = await jsonBody(request);
+        return json(request.method === "DELETE"
+          ? await deleteDebtRepayment(db, identity, debtId, repaymentId, input)
+          : await correctDebtRepayment(db, identity, debtId, repaymentId, input, request.headers.get("Idempotency-Key") ?? undefined));
       }
       if (!submissionId && !repaymentId && request.method === "POST") {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
@@ -282,9 +285,12 @@ export async function debtsResponse(request: Request, url: URL, db: D1Database, 
       if (request.method === "GET") return json(submissionId
         ? await reviewDebtCorrection(db, identity, debtId, submissionId)
         : await readDebt(db, identity, debtId));
-      if (!submissionId && request.method === "PATCH") {
+      if (!submissionId && (request.method === "PATCH" || request.method === "DELETE")) {
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
-        return json(await correctDebt(db, identity, debtId, await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined));
+        const input = await jsonBody(request);
+        return json(request.method === "DELETE"
+          ? await deleteDebt(db, identity, debtId, input)
+          : await correctDebt(db, identity, debtId, input, request.headers.get("Idempotency-Key") ?? undefined));
       }
       return problem("request", 405);
     }

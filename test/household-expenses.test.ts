@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { debtDeletionReview, repaymentDeletionReview, type Debt } from "../shared/debts.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -4839,4 +4840,198 @@ test("Reviewing an uncertain Debt Correction reads the receipt and current Debt 
   const review = await response.json() as { debt: import("../shared/debts.ts").Debt; saved: boolean };
   assert.equal(review.debt.remainingBalance, "280");
   assert.equal(review.saved, true);
+});
+
+test("Deleting the final Debt Repayment reopens the Debt and removes only the deleted repayment and its history", async t => {
+  const request = localRequests(await testHousehold(t));
+  const draft = { otherParty: "Maya", direction: "we-owe", amount: "300", currency: "USD" };
+  const create = await request("debts", { member: "mom", method: "POST", body: draft });
+  assert.equal(create.status, 201);
+  const { id } = await create.json() as { id: string };
+  const path = `debts/${id}`;
+  const record = async (amount: string, repaidOn: string, submissionId = crypto.randomUUID()) => {
+    const response = await request(`${path}/repayments`, { member: "mom", method: "POST", submissionId, body: { amount, repaidOn } });
+    assert.equal(response.status, 201);
+    return response.json() as Promise<import("../shared/debts.ts").Debt>;
+  };
+  const debtCorrection = await request(path, { member: "dad", method: "PATCH", body: { ...draft, otherParty: "Lina", revision: 0 } });
+  assert.equal(debtCorrection.status, 200);
+  const first = (await record("210", "2026-04-12")).repayments[0];
+  const firstCorrection = await request(`${path}/repayments/${first.id}`, { member: "dad", method: "PATCH",
+    body: { amount: "200", repaidOn: first.repaidOn, revision: first.revision },
+  });
+  assert.equal(firstCorrection.status, 200);
+  const finalKey = crypto.randomUUID();
+  const remaining = await record("90", "2026-04-13", finalKey);
+  const final = remaining.repayments[0];
+  const repaymentPath = `${path}/repayments/${final.id}`;
+  const correct = await request(repaymentPath, { member: "dad", method: "PATCH", body: { amount: "100", repaidOn: "2026-04-13", revision: final.revision } });
+  assert.equal(correct.status, 200);
+  const settled = await correct.json() as import("../shared/debts.ts").Debt;
+  assert.equal(settled.remainingBalance, "0");
+  assert.equal(settled.repayments[0].corrections.length, 1);
+
+  const deletion = await request(repaymentPath, { member: "dad", method: "DELETE", body: {
+    revision: settled.repayments[0].revision, debtRevision: settled.revision,
+  } });
+  assert.equal(deletion.status, 200);
+  const { debt } = await deletion.json() as { debt: import("../shared/debts.ts").Debt };
+  assert.equal(debt.remainingBalance, "100");
+  assert.deepEqual(debt.repayments, settled.repayments.slice(1));
+  assert.equal(debt.repayments[0].corrections.length, 1);
+  assert.deepEqual(debt.corrections, settled.corrections);
+  assert.equal(debt.corrections.length, 1);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), debt);
+  assert.equal((await request(repaymentPath, { member: "mom", method: "PATCH", body: { amount: "95", repaidOn: "2026-04-13", revision: 1 } })).status, 404);
+  assert.equal((await request(`${path}/repayments`, { member: "mom", method: "POST", submissionId: finalKey, body: { amount: "90", repaidOn: "2026-04-13" } })).status, 409);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), debt);
+});
+
+test("Deleting a Debt removes its records together and leaves Wallet Balances and all financial reports intact", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const invitation = "5b".repeat(32);
+  await addPilotInvitation(db, invitation, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token: invitation } })).status, 200);
+  const month = "2026-04";
+  assert.equal((await request("expenses", { member: "mom", method: "POST", body: {
+    amount: "20", currency: "USD", category: "groceries", paidOn: "2026-04-12", payerId: "mom",
+  } })).status, 201);
+  assert.equal((await request("income", { member: "dad", method: "POST", body: {
+    amount: "50", currency: "USD", category: "income-salary", receivedOn: "2026-04-12",
+  } })).status, 201);
+  assert.equal((await request(`monthly-budgets?month=${month}`, { member: "mom", method: "PATCH", body: {
+    overallLimit: "100", revision: 0,
+  } })).status, 200);
+  assert.equal((await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(), body: [
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "500", isDefault: true },
+  ] })).status, 200);
+  const paths = ["wallets", "transactions", `transactions?month=${month}`, `expenses?month=${month}`, `income?month=${month}`, `monthly-budgets?month=${month}`];
+  const draft = { otherParty: "Maya", direction: "owed-to-us", amount: "350", currency: "USD" };
+  const someOtherDebt = await request("debts", { member: "mom", method: "POST", body: { ...draft, otherParty: "Karim" } });
+  assert.equal(someOtherDebt.status, 201);
+  const kept = await someOtherDebt.json() as Debt;
+  const key = crypto.randomUUID();
+  const save = () => request("debts", { member: "mom", method: "POST", submissionId: key, body: draft });
+  const created = await save();
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as Debt;
+  const path = `debts/${id}`;
+  const correctedDebt = await request(path, { member: "dad", method: "PATCH", body: { ...draft, otherParty: "Lina", revision: 0 } });
+  assert.equal(correctedDebt.status, 200);
+  const repaid = await request(`${path}/repayments`, { member: "mom", method: "POST", body: { amount: "100", repaidOn: "2026-04-14" } });
+  assert.equal(repaid.status, 201);
+  const repayment = (await repaid.json() as Debt).repayments[0];
+  const repaymentPath = `${path}/repayments/${repayment.id}`;
+  const corrected = await request(repaymentPath, { member: "dad", method: "PATCH", body: { amount: "90", repaidOn: repayment.repaidOn, revision: 0 } });
+  assert.equal(corrected.status, 200);
+  const debt = await corrected.json() as Debt;
+  assert.equal(debt.corrections.length, 1);
+  assert.equal(debt.repayments[0].corrections.length, 1);
+  const before = await readWorkspaceViews(request, paths);
+  const remove = (member?: string) => request(path, { member, method: "DELETE", body: debtDeletionReview(debt) });
+  const removeRepayment = (member: string) => request(repaymentPath, { member, method: "DELETE", body: repaymentDeletionReview(debt, debt.repayments[0]) });
+
+  assert.equal((await remove()).status, 401);
+  assert.equal((await remove("viewer")).status, 403);
+  assert.equal((await removeRepayment("viewer")).status, 403);
+  assert.equal((await remove("pilot-other")).status, 404);
+  assert.equal((await removeRepayment("pilot-other")).status, 404);
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'dad'").run();
+  assert.equal((await remove("dad")).status, 403);
+  assert.equal((await removeRepayment("dad")).status, 403);
+
+  const deleted = await remove("mom");
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { deleted: true });
+  assert.equal((await request(path, { member: "viewer" })).status, 404);
+  assert.equal((await removeRepayment("mom")).status, 404);
+  assert.equal((await save()).status, 409);
+  assert.deepEqual(await (await request("debts", { member: "viewer" })).json(), [kept]);
+  assert.deepEqual(await readWorkspaceViews(request, paths), before);
+});
+
+test("Debt deletion rejects concurrent changes to the reviewed record and repayment collection", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const input = { otherParty: "Maya", direction: "owed-to-us", amount: "100", currency: "USD" };
+  const created = await request("debts", { member: "mom", method: "POST", body: input });
+  assert.equal(created.status, 201);
+  const original = await created.json() as Debt;
+  const path = `debts/${original.id}`;
+  const pay = () => request(`${path}/repayments`, { member: "mom", method: "POST", body: { amount: "20", repaidOn: "2026-04-14" } });
+
+  // Run the competing operation after the deletion reads its review and before its guarded statement reaches D1.
+  function delayedDelete(change: () => Promise<Response>, expected: number) {
+    return localRequests(new Proxy(db, {
+      get(target, key) {
+        if (key === "prepare") return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.startsWith("DELETE FROM debt")) return statement;
+          return { bind: (...values: unknown[]) => ({
+            async run() {
+              assert.equal((await change()).status, expected);
+              return statement.bind(...values).run();
+            },
+          }) };
+        };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }));
+  }
+  const remove = (from: typeof request, debt: Debt) => from(path, { member: "dad", method: "DELETE", body: debtDeletionReview(debt) });
+  assert.equal((await remove(delayedDelete(pay, 201), original)).status, 409);
+  const withRepayment = await (await request(path, { member: "viewer" })).json() as Debt;
+  assert.equal(withRepayment.repayments.length, 1);
+  const repayment = withRepayment.repayments[0];
+  const repaymentPath = `${path}/repayments/${repayment.id}`;
+  const changeRepayment = () => request(repaymentPath, { member: "mom", method: "PATCH",
+    body: { amount: "30", repaidOn: repayment.repaidOn, revision: repayment.revision },
+  });
+  assert.equal((await remove(delayedDelete(changeRepayment, 200), withRepayment)).status, 409);
+  const afterCorrection = await (await request(path, { member: "viewer" })).json() as Debt;
+  assert.equal(afterCorrection.remainingBalance, "70");
+
+  const changeDebt = () => request(path, { member: "mom", method: "PATCH",
+    body: { ...input, otherParty: "Lina", revision: afterCorrection.revision },
+  });
+  const staleRepayment = await delayedDelete(changeDebt, 200)(repaymentPath, { member: "dad", method: "DELETE",
+    body: repaymentDeletionReview(afterCorrection, afterCorrection.repayments[0]),
+  });
+  assert.equal(staleRepayment.status, 409);
+  const latest = await (await request(path, { member: "viewer" })).json() as Debt;
+  assert.equal(latest.otherParty, "Lina");
+  assert.equal(latest.remainingBalance, "70");
+  assert.equal((await remove(request, afterCorrection)).status, 409);
+  assert.equal((await remove(request, latest)).status, 200);
+});
+
+test("Failed Debt deletion rolls back its repayments, history, and deletion receipt", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const draft = { otherParty: "Maya", direction: "we-owe", amount: "100", currency: "USD" };
+  const key = crypto.randomUUID();
+  const save = () => request("debts", { member: "mom", method: "POST", submissionId: key, body: draft });
+  const created = await save();
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as Debt;
+  const path = `debts/${id}`;
+  const repaid = await request(`${path}/repayments`, { member: "dad", method: "POST", body: { amount: "100", repaidOn: "2026-04-14" } });
+  assert.equal(repaid.status, 201);
+  const repayment = (await repaid.json() as Debt).repayments[0];
+  const repaymentPath = `${path}/repayments/${repayment.id}`;
+  const corrected = await request(repaymentPath, { member: "dad", method: "PATCH", body: { amount: "90", repaidOn: repayment.repaidOn, revision: 0 } });
+  assert.equal(corrected.status, 200);
+  const debt = await corrected.json() as Debt;
+  const remove = () => request(path, { member: "mom", method: "DELETE", body: debtDeletionReview(debt) });
+  await db.prepare(`CREATE TRIGGER fail_debt_removal BEFORE DELETE ON debt_repayments BEGIN
+    SELECT RAISE(ABORT, 'simulated repayment deletion failure');
+  END`).run();
+  assert.equal((await remove()).status, 500);
+  assert.deepEqual(await (await request(path, { member: "viewer" })).json(), debt);
+  assert.equal((await save()).status, 201);
+  await db.prepare("DROP TRIGGER fail_debt_removal").run();
+  assert.equal((await remove()).status, 200);
+  assert.equal((await save()).status, 409);
 });

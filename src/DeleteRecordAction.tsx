@@ -11,12 +11,12 @@ import { useActionFeedback } from "./components/ActionFeedback.tsx";
 
 const actionMotion = "motion-safe:transition-transform motion-safe:active:scale-95";
 
-export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, triggerLabel, labels, summary, note, onConfirm, onDeleted, onRefresh, feedback }: {
+export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = false, triggerLabel, labels, summary, note, onConfirm, onDeleted, onRefresh, feedback }: {
   lang: Language; iconOnly?: boolean; disabled?: boolean; triggerLabel?: string;
   labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string; forbidden?: string };
   summary: ReactNode; note: string | null;
-  onConfirm: (confirmedBalances?: ProjectedWalletBalance[]) => Promise<unknown>; onDeleted: () => void; onRefresh: () => void;
-  feedback?: { successTitle: string; revision: number; lookup: () => Promise<{ revision: number }> };
+  onConfirm: (confirmedBalances?: ProjectedWalletBalance[]) => Promise<Result>; onDeleted: (result: Result) => void; onRefresh: () => void;
+  feedback?: { successTitle: string; revision: number | string; lookup: () => Promise<{ revision: number | string }> };
 }) {
   const t = copy[lang];
   const dialog = useRef<HTMLDialogElement>(null);
@@ -72,7 +72,7 @@ export function DeleteRecordAction({ lang, iconOnly = false, disabled = false, t
         showSuccess({ title: reviewed.feedback.successTitle, detail: <>{reviewed.summary}
           {restored.length > 0 && <p>{t.walletRestored} · <bdi>{restored.join(", ")}</bdi></p>}</> });
       }
-      onDeleted();
+      onDeleted(result);
     } catch (failure) {
       if (active.current) {
         const balances = balanceWarning(failure);

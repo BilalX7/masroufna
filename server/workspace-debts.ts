@@ -1,4 +1,4 @@
-import { exceedsDebtRepaymentLimit, validateDebtInput, validateDebtRepayment, type Debt, type DebtCorrection, type DebtInput, type DebtPreviousValues, type DebtRepayment, type RepaymentPreviousValues } from "../shared/debts.ts";
+import { debtDeletionReview, exceedsDebtRepaymentLimit, validateDebtInput, validateDebtRepayment, type Debt, type DebtCorrection, type DebtInput, type DebtPreviousValues, type DebtRepayment, type RepaymentPreviousValues } from "../shared/debts.ts";
 import { canManageExpenses } from "../shared/expenses.ts";
 import { formatNativeMinorUnits, nativeMinorUnits } from "../shared/money.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
@@ -80,6 +80,12 @@ export async function reviewDebtSubmission(db: D1Database, identity: string | nu
   return { debt: debt ?? null };
 }
 
+const neverDeleted = "NOT EXISTS (SELECT 1 FROM deleted_debt_record_ids WHERE id = ?)";
+
+async function wasDebtRecordDeleted(db: D1Database, id: string) {
+  return Boolean(await db.prepare("SELECT 1 FROM deleted_debt_record_ids WHERE id = ?").bind(id).first());
+}
+
 export async function recordDebt(db: D1Database, identity: string | null, input: unknown, submissionId?: string): Promise<Debt> {
   const member = await requireDebtWriter(db, identity);
   const parsed = validateDebtInput(input);
@@ -87,14 +93,17 @@ export async function recordDebt(db: D1Database, identity: string | null, input:
   const { otherParty, direction, amount, currency, dueDate } = parsed.value;
   const id = submissionId === undefined ? crypto.randomUUID() : await submissionRecordId("debt", member, submissionId);
   const saved = await db.prepare(`INSERT INTO debts (id, workspace_id, other_party, direction, agreed_amount, currency, due_date, created_at)
-    SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive}
+    SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${writerStillActive} AND ${neverDeleted}
     ON CONFLICT(id) DO NOTHING RETURNING ${fields}`)
-    .bind(id, member.workspaceId, otherParty, direction, amount, currency, dueDate, new Date().toISOString(), member.workspaceId, member.id)
+    .bind(id, member.workspaceId, otherParty, direction, amount, currency, dueDate, new Date().toISOString(), member.workspaceId, member.id, id)
     .first<DebtFields>();
   if (saved) return { ...saved, remainingBalance: saved.agreedAmount, repayments: [], corrections: [] };
 
   const [previous] = await readDebts(db, member, { debtId: id, access: "writer" });
-  if (!previous) throw new RequestError("forbidden", 403);
+  if (!previous) {
+    if (await wasDebtRecordDeleted(db, id)) throw new RequestError("conflict", 409);
+    throw new RequestError("forbidden", 403);
+  }
   if (previous.otherParty !== otherParty || previous.direction !== direction || previous.agreedAmount !== amount ||
     previous.currency !== currency || previous.dueDate !== dueDate) throw new RequestError("conflict", 409);
   return previous;
@@ -134,11 +143,11 @@ export async function recordDebtRepayment(db: D1Database, identity: string | nul
     FROM debts
     WHERE debts.id = ? AND workspace_id = ? AND agreed_amount = ? AND direction = ? AND currency = ?
       AND ${writerStillActive}
-      AND ? <= ? - COALESCE((SELECT SUM(amount_minor) FROM debt_repayments WHERE debt_id = debts.id), 0)
+      AND ${neverDeleted} AND ? <= ? - COALESCE((SELECT SUM(amount_minor) FROM debt_repayments WHERE debt_id = debts.id), 0)
     ON CONFLICT(id) DO NOTHING`)
     .bind(id, Number(nativeMinorUnits(amount)), repaidOn, member.id, new Date().toISOString(), debtId, member.workspaceId,
       debt.agreedAmount, debt.direction, debt.currency, member.workspaceId, member.id,
-      Number(nativeMinorUnits(amount)), Number(nativeMinorUnits(debt.agreedAmount))).run();
+      id, Number(nativeMinorUnits(amount)), Number(nativeMinorUnits(debt.agreedAmount))).run();
 
   const current = await requireDebt(db, member, debtId, "writer");
   const saved = current.repayments.find(repayment => repayment.id === id);
@@ -146,6 +155,8 @@ export async function recordDebtRepayment(db: D1Database, identity: string | nul
     if (saved.amount !== amount || saved.repaidOn !== repaidOn) throw new RequestError("conflict", 409);
     return current;
   }
+
+  if (await wasDebtRecordDeleted(db, id)) throw new RequestError("conflict", 409);
   if (exceedsDebtRepaymentLimit(amount, current)) throw new RequestError("debt-repayment-over-balance", 409);
   throw new RequestError("conflict", 409);
 }
@@ -265,4 +276,45 @@ export async function correctDebtRepayment(db: D1Database, identity: string | nu
   requireReviewedRevision(input, latest.revision);
   checkRepaymentCorrection(current, latest, amount);
   throw new RequestError("conflict", 409);
+}
+
+export async function deleteDebt(db: D1Database, identity: string | null, debtId: string, input: unknown) {
+  const member = await requireDebtWriter(db, identity);
+  const debt = await requireDebt(db, member, debtId, "writer");
+  const revision = requireReviewedRevision(input, debt.revision);
+  const snapshot = input && typeof input === "object" && "repaymentSnapshot" in input ? input.repaymentSnapshot : undefined;
+  if (typeof snapshot !== "string") throw new RequestError("request");
+  if (snapshot !== debtDeletionReview(debt).repaymentSnapshot) throw new RequestError("conflict", 409);
+
+  // Match both the reviewed Debt and the exact collection of repayments that will be removed.
+  // The deletion triggers run in the same statement and roll back with it.
+  const result = await db.prepare(`DELETE FROM debts
+    WHERE id = ? AND workspace_id = ? AND revision = ? AND ${writerStillActive}
+      AND ? = (SELECT json_group_array(json_array(id, revision) ORDER BY id) FROM debt_repayments WHERE debt_id = debts.id)`)
+    .bind(debtId, member.workspaceId, revision, member.workspaceId, member.id, snapshot).run();
+  if (!result.meta.changes) {
+    await requireDebt(db, member, debtId, "writer");
+    throw new RequestError("conflict", 409);
+  }
+  return { deleted: true as const };
+}
+
+export async function deleteDebtRepayment(db: D1Database, identity: string | null, debtId: string, repaymentId: string, input: unknown) {
+  const member = await requireDebtWriter(db, identity);
+  const debt = await requireDebt(db, member, debtId, "writer");
+  const repayment = repaymentInDebt(debt, repaymentId);
+  const revision = requireReviewedRevision(input, repayment.revision);
+  const reviewedDebt = input && typeof input === "object" && "debtRevision" in input ? input.debtRevision : undefined;
+  const debtRevision = requireReviewedRevision({ revision: reviewedDebt }, debt.revision);
+  const result = await db.prepare(`DELETE FROM debt_repayments
+    WHERE id = ? AND debt_id = ? AND revision = ?
+      AND EXISTS (SELECT 1 FROM debts WHERE id = debt_repayments.debt_id AND workspace_id = ? AND revision = ?)
+      AND ${writerStillActive}`)
+    .bind(repaymentId, debtId, revision, member.workspaceId, debtRevision, member.workspaceId, member.id).run();
+  const current = await requireDebt(db, member, debtId, "writer");
+  if (!result.meta.changes) {
+    repaymentInDebt(current, repaymentId);
+    throw new RequestError("conflict", 409);
+  }
+  return { deleted: true as const, debt: current };
 }

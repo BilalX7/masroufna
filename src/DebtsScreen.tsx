@@ -10,6 +10,7 @@ import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input } from "./components/ui.tsx";
 import { DebtRepaymentForm } from "./DebtRepaymentForm.tsx";
+import { DeleteDebtAction, DeleteRepaymentAction } from "./DebtDeleteActions.tsx";
 import { DebtSaveFeedback, useDebtSave } from "./DebtSaveFeedback.tsx";
 
 import { DebtCorrectionHistory, DebtDate, RepaymentCorrectionHistory } from "./DebtCorrectionHistory.tsx";
@@ -18,8 +19,19 @@ function directionChoices(lang: Language) {
   return debtDirections.map(value => ({ value, label: copy[lang].debtDirections[value] }));
 }
 
+function focusRepaymentHistory(debtId: string) {
+  requestAnimationFrame(() => {
+    const history = document.getElementById(`debt-history-${debtId}`);
+    if (history instanceof HTMLDetailsElement) {
+      history.open = true;
+      history.querySelector("summary")?.focus();
+    }
+  });
+}
+
 export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: boolean }) {
   const t = copy[lang];
+  const pageHeading = useRef<HTMLHeadingElement>(null);
   const [direction, setDirection] = useState<DebtDirection>("we-owe");
   const [debts, setDebts] = useState<Debt[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -60,6 +72,11 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
     setDebts(current => current?.map(entry => entry.id === debt.id ? debt : entry) ?? null);
   }
 
+  function removeDebt(id: string) {
+    setDebts(current => current?.filter(entry => entry.id !== id) ?? null);
+    requestAnimationFrame(() => pageHeading.current?.focus());
+  }
+
   const repaying = debts?.find(debt => debt.id === repayingId);
   const editingDebt = debts?.find(debt => debt.id === editing?.debtId);
   const editingRepayment = editingDebt?.repayments.find(entry => entry.id === editing?.repaymentId);
@@ -79,7 +96,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
   return <section className="grid gap-5" aria-labelledby="debts-title">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 id="debts-title" className="text-3xl font-bold sm:text-4xl">{t.debts}</h1>
+        <h1 ref={pageHeading} tabIndex={-1} id="debts-title" className="text-3xl font-bold sm:text-4xl">{t.debts}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t.debtsSubtitle}</p>
       </div>
       {canManage && <Button className="rounded-full" aria-haspopup="dialog" disabled={!debts} onClick={() => setAdding(true)}>
@@ -122,7 +139,13 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
                   <Amount value={repayment.amount} currency={debt.currency} className="money font-semibold" />
                 </div>
                 <RepaymentCorrectionHistory repayment={repayment} lang={lang} />
-                {canManage && <CorrectButton label={t.editDebtRepayment} onClick={() => setEditing({ debtId: debt.id, repaymentId: repayment.id })} />}
+                {canManage && <div className="mt-2 flex flex-wrap gap-2">
+                  <CorrectButton label={t.editDebtRepayment} onClick={() => setEditing({ debtId: debt.id, repaymentId: repayment.id })} />
+                  <DeleteRepaymentAction debt={debt} repayment={repayment} lang={lang} onDeleted={updated => {
+                    updateDebt(updated);
+                    focusRepaymentHistory(updated.id);
+                  }} onRefresh={() => reload(debt.id)} />
+                </div>}
               </li>)}
             </ul>}
         </details>
@@ -131,6 +154,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
           {debt.remainingBalance !== "0" && <Button variant="outline" className="rounded-full motion-safe:transition-transform motion-safe:active:scale-95" aria-haspopup="dialog"
             onClick={() => setRepayingId(debt.id)}><Plus size={17} strokeWidth={1.8} aria-hidden />{t.addDebtRepayment}</Button>}
           <CorrectButton label={t.editDebt} onClick={() => setEditing({ debtId: debt.id })} />
+          <DeleteDebtAction debt={debt} lang={lang} onDeleted={() => removeDebt(debt.id)} onRefresh={() => reload(debt.id)} />
         </div>}
       </li>)}
     </ul>}
@@ -142,13 +166,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
       onSaved={saved => {
         updateDebt(saved);
         setRepayingId(null);
-        if (saved.remainingBalance === "0") requestAnimationFrame(() => {
-          const history = document.getElementById(`debt-history-${saved.id}`);
-          if (history instanceof HTMLDetailsElement) {
-            history.open = true;
-            history.querySelector("summary")?.focus();
-          }
-        });
+        if (saved.remainingBalance === "0") focusRepaymentHistory(saved.id);
       }}
       onClose={refresh => { setRepayingId(null); if (refresh) reload(); }} />}
     {canManage && editingDebt && editing && (editing.repaymentId
