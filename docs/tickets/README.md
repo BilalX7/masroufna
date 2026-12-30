@@ -83,3 +83,4 @@ Ticket numbers follow the issue tracker within each feature.
 
 - [01 — Record and view a Debt](debts-and-loans/01-record-and-view-a-debt.md)
 - [02 — Record repayments and see what’s left](debts-and-loans/02-record-repayments-and-see-what-is-left.md)
+- [03 — Correct a Debt or repayment](debts-and-loans/03-correct-a-debt-or-repayment.md)
