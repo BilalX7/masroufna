@@ -85,3 +85,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [02 — Record repayments and see what’s left](debts-and-loans/02-record-repayments-and-see-what-is-left.md)
 - [03 — Correct a Debt or repayment](debts-and-loans/03-correct-a-debt-or-repayment.md)
 - [04 — Delete a Debt or repayment](debts-and-loans/04-delete-a-debt-or-repayment.md)
+- [05 — Show the open Debt count in navigation](debts-and-loans/05-show-the-open-debt-count-in-navigation.md)
