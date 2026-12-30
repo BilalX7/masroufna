@@ -45,7 +45,8 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
   const dialog = useModalDialog(() => { if (!submitting.current && !failure && !warning) onClose(); });
   const currencyChanged = current !== undefined && current.currency !== draft.currency;
   const openingChanged = current !== undefined && current.openingBalance !== parseOpeningBalance(draft.openingBalance);
-  const currencyConflict = currencyChanged && (current?.hasFinancialReferences || current?.hasSavingsEarmarks);
+  const currencyLocked = current?.hasFinancialReferences || current?.hasSavingsEarmarks;
+  const currencyConflict = currencyChanged && currencyLocked;
 
   function set<K extends keyof WalletInput>(key: K, value: WalletInput[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -146,9 +147,9 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
             {fieldError("wallet-name", "wallet-name-taken")}
           </label>
           <div className="field-grid stack-narrow items-start">
-            <fieldset disabled={current?.hasFinancialReferences || current?.hasSavingsEarmarks} className="min-w-0">
+            <fieldset disabled={currencyLocked} className="min-w-0">
               <CurrencyPills lang={lang} value={draft.currency} onChange={value => set("currency", value)} invalid={error === "currency"} />
-              {(current?.hasFinancialReferences || current?.hasSavingsEarmarks) && <p className="mt-1 text-sm text-muted-foreground">{t.walletCurrencyLocked}</p>}
+              {currencyLocked && <p className="mt-1 text-sm text-muted-foreground">{t.walletCurrencyLocked}</p>}
               {fieldError("currency")}
             </fieldset>
             <label className="grid gap-1.5 text-sm font-semibold">{t.walletType}

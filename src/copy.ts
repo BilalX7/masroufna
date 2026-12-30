@@ -557,7 +557,9 @@ export const copy = {
 };
 
 const errors: Record<ErrorCode, Record<Language, string>> = {
+  "goal-currency-changed": { en: "The goal’s currency changed. Review the latest Wallets before saving.", ar: "تغيّرت عملة الهدف. راجع المحافظ المتاحة قبل الحفظ." },
   "goal-currency-locked": { en: "The goal’s currency is fixed after its first contribution.", ar: "عملة الهدف بتصير ثابتة بعد أول مساهمة." },
+  "contribution-conflict": { en: "The goal or Wallet changed while saving this contribution. Review the latest details before trying again.", ar: "تغيّر الهدف أو المحفظة وقت حفظ المساهمة. راجع آخر التفاصيل قبل ما تجرّب مرّة تانية." },
   "contribution-capacity": { en: "This Wallet has less available than the requested amount. Check the latest amount you can set aside.", ar: "المبلغ المتاح بهالمحفظة أقل من المبلغ المطلوب. راجع المبلغ اللي فيك تخصّصه." },
   "contribution-submission-used": { en: "This contribution was already submitted with different details.", ar: "تم إرسال هالمساهمة من قبل بتفاصيل مختلفة." },
   "wallet-savings-earmarked": { en: "This Wallet holds money earmarked for Savings Goals. Release those savings before archiving or deleting the Wallet.", ar: "هالمحفظة فيها مصاري مخصّصة لأهداف الادّخار. حرّر هالمبالغ قبل أرشفة المحفظة أو حذفها." },

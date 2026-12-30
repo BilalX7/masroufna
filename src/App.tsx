@@ -393,7 +393,7 @@ export function App() {
             onChanged={invalidateHistory} onAddIncome={event => openAdd("income", event.currentTarget)} />
         </div>}
         {destination === "members" && isOwner && <div hidden={screen.type !== "members"}><Members key={session.workspaceId} lang={lang} onMemberRemoved={memberRemoved} /></div>}
-        {screen.type === "goals" && <SavingsGoalsScreen key={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage} onOpenWallets={() => navigate("wallets")} />}
+        {screen.type === "goals" && <SavingsGoalsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage} onOpenWallets={() => navigate("wallets")} />}
         {screen.type === "debts" && <DebtsScreen key={membershipScope} lang={lang} canManage={canManage} />}
         {destination === "wallets" && <div hidden={screen.type !== "wallets"}><Suspense fallback={<p role="status">{t.loading}</p>}><WalletsScreen key={membershipScope} scope={membershipScope} lang={lang} isOwner={isOwner} canManage={canManage}
           visible={screen.type === "wallets"} version={historyVersion} onChanged={invalidateHistory}

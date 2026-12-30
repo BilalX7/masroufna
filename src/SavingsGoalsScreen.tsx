@@ -12,8 +12,8 @@ import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input } from "./components/ui.tsx";
 import { SavingsGoalActivity } from "./SavingsGoalActivity.tsx";
 
-export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: {
-  lang: Language; canManage: boolean; isOwner: boolean; onOpenWallets: () => void;
+export function SavingsGoalsScreen({ scope, lang, canManage, isOwner, onOpenWallets }: {
+  scope: string; lang: Language; canManage: boolean; isOwner: boolean; onOpenWallets: () => void;
 }) {
   const t = copy[lang];
   const [overview, setOverview] = useState<SavingsGoals | null>(null);
@@ -89,14 +89,14 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
         <Wallet size={18} strokeWidth={1.8} aria-hidden />{overview.trackingActive ? t.manageGoalWallets : t.setUpWallets}
       </Button>}
     </aside>}
-    {activityGoal && <SavingsGoalActivity goal={activityGoal} lang={lang} canManage={canManage}
+    {activityGoal && <SavingsGoalActivity scope={scope} goal={activityGoal} lang={lang} canManage={canManage}
       onClose={() => setActivityGoal(null)}
       onSaved={entry => {
         setActivityGoal(null);
         reload();
         requestAnimationFrame(() => heading.current?.focus());
         showSuccess({ title: t.goalContributionSaved, detail: <>
-          <bdi>{activityGoal.name}</bdi> · <Amount value={entry.amount} currency={activityGoal.currency} className="money" />
+          <bdi>{activityGoal.name}</bdi> · <Amount value={entry.amount} currency={entry.currency} className="money" />
         </> });
       }} />}
     {canManage && draft && <GoalForm lang={lang} goal={draft.goal} onClose={() => setDraft(null)}

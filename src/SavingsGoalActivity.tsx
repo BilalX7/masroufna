@@ -10,23 +10,26 @@ import { Amount } from "./components/Amount.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 
-export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }: {
-  goal: SavingsGoal; lang: Language; canManage: boolean;
+export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onSaved }: {
+  scope: string; goal: SavingsGoal; lang: Language; canManage: boolean;
   onClose: () => void; onSaved: (entry: SavingsContribution) => void;
 }) {
   const t = copy[lang];
   const title = useId();
+  const storageKey = `masroufna-pending-contribution:${scope}:${goal.id}`;
+  const [pendingSubmission] = useState(() => canManage ? sessionStorage.getItem(storageKey) : null);
   const [activity, setActivity] = useState<SavingsContributionReview | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [walletId, setWalletId] = useState("");
   const [amount, setAmount] = useState("");
   const [fieldError, setFieldError] = useState<"wallet-required" | "amount" | "contribution-capacity" | null>(null);
-  const [saveError, setSaveError] = useState<unknown>(null);
+  const [saveError, setSaveError] = useState<unknown>(pendingSubmission ? "unavailable" : null);
   const [reviewError, setReviewError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [needsReview, setNeedsReview] = useState(false);
-  const [submissionId] = useState(() => crypto.randomUUID());
+  const [needsReview, setNeedsReview] = useState(Boolean(pendingSubmission));
+  const [submissionId] = useState(() => pendingSubmission ?? crypto.randomUUID());
+  const wasUncertain = useRef(Boolean(pendingSubmission));
   const pending = useRef(false);
   const dialog = useModalDialog(close);
 
@@ -48,22 +51,35 @@ export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }:
     if (!pending.current) onClose();
   }
 
+  function saved(entry: SavingsContribution) {
+    sessionStorage.removeItem(storageKey);
+    onSaved(entry);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current) return;
     if (needsReview) { setSaveError("unavailable"); return; }
-    const validated = validateSavingsContribution({ amount, walletId });
-    if (validated.error !== undefined) { setFieldError(validated.error); return; }
+    if (!activity) return;
+    const validated = validateSavingsContribution({ amount, walletId, currency: activity.currency });
+    if (validated.error !== undefined) {
+      if (validated.error === "currency") setSaveError(validated.error);
+      else setFieldError(validated.error);
+      return;
+    }
     if (!selected || selected.available === "0") { setFieldError("wallet-required"); return; }
     if (compareAmounts(validated.value.amount, selected.available) > 0) { setFieldError("contribution-capacity"); return; }
     setFieldError(null);
     pending.current = true;
     setBusy(true);
     try {
-      onSaved(await api.recordSavingsContribution(goal.id, validated.value, submissionId));
+      sessionStorage.setItem(storageKey, submissionId);
+      saved(await api.recordSavingsContribution(goal.id, validated.value, submissionId));
     } catch (failure) {
       const code = failureCode(failure);
-      setNeedsReview(code === "unavailable");
+      if (code === "unavailable") wasUncertain.current = true;
+      else if (!wasUncertain.current) sessionStorage.removeItem(storageKey);
+      setNeedsReview(code === "unavailable" || code === "contribution-submission-used");
       setSaveError(code);
     } finally {
       pending.current = false;
@@ -79,9 +95,11 @@ export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }:
     try {
       if (needsReview) {
         const { contribution } = await api.reviewSavingsContribution(goal.id, submissionId);
-        if (contribution) { onSaved(contribution); return; }
+        if (contribution) { saved(contribution); return; }
       }
-      setActivity(await api.savingsContributions(goal.id));
+      const latest = await api.savingsContributions(goal.id);
+      if (latest.currency !== activity?.currency) setWalletId("");
+      setActivity(latest);
       setNeedsReview(false);
       setSaveError(null);
     } catch (failure) {
@@ -127,13 +145,13 @@ export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }:
                       aria-invalid={fieldError === "wallet-required" || undefined}
                       aria-describedby={fieldError === "wallet-required" ? `${title}-wallet-error` : undefined}>
                       <option value="">{t.goalChooseWallet}</option>
-                      {activity.wallets.map(wallet => <option key={wallet.id} value={wallet.id} disabled={wallet.available === "0"}>
-                        {wallet.name} · {numberText(wallet.available, {}, lang)} {goal.currency}
+                      {activity.wallets.map(wallet => <option dir="ltr" className="money" key={wallet.id} value={wallet.id} disabled={wallet.available === "0"}>
+                        {wallet.name} · {`\u2066${numberText(wallet.available)} ${activity.currency}\u2069`}
                       </option>)}
                     </Select>
                     {fieldFeedback("wallet")}
                     {selected && <p className="text-muted-foreground">{t.goalCanContribute}{" "}
-                      <Amount value={selected.available} currency={goal.currency} className="money font-semibold" />
+                      <Amount value={selected.available} currency={activity.currency} className="money font-semibold" />
                     </p>}
                   </div>
                   <div className="grid gap-1.5 text-sm">
@@ -156,7 +174,7 @@ export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }:
             <dl className="grid gap-2 rounded-2xl border border-border p-3 text-sm">
               {activity.earmarks.map(({ wallet, amount }) => <div key={wallet.id} className="flex flex-wrap justify-between gap-2">
                 <dt><bdi className="[overflow-wrap:anywhere]">{wallet.name}</bdi></dt>
-                <dd><Amount value={amount} currency={goal.currency} className="money font-semibold" /></dd>
+                <dd><Amount value={amount} currency={activity.currency} className="money font-semibold" /></dd>
               </div>)}
             </dl>
           </section>}
@@ -167,7 +185,7 @@ export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }:
                 {activity.contributions.map(entry => <li key={entry.id} className="grid gap-1 py-3">
                   <div className="flex flex-wrap justify-between gap-x-2">
                     <bdi className="font-semibold [overflow-wrap:anywhere]">{entry.wallet.name}</bdi>
-                    <Amount value={entry.amount} currency={goal.currency} className="money font-semibold" />
+                    <Amount value={entry.amount} currency={entry.currency} className="money font-semibold" />
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
                     <bdi>{parentName(entry.recordedBy, lang)}</bdi>
@@ -185,7 +203,7 @@ export function SavingsGoalActivity({ goal, lang, canManage, onClose, onSaved }:
       description={saveError === "unavailable" ? t.goalContributionUncertain : errorMessage(saveError, lang)}
       pending={busy} onDismiss={() => setSaveError(null)} actions={<>
         <Button variant="outline" disabled={busy} onClick={() => setSaveError(null)}>{t.backToDraft}</Button>
-        {(needsReview || saveError === "contribution-capacity" || saveError === "wallet-unavailable" || saveError === "conflict") &&
+        {(needsReview || saveError === "contribution-capacity" || saveError === "wallet-unavailable" || saveError === "goal-currency-changed" || saveError === "contribution-conflict") &&
           <Button disabled={busy} onClick={review}>{t.reviewRecords}</Button>}
       </>}>
         {reviewError != null && <p role="alert" className="text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}

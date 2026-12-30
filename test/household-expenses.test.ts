@@ -5268,7 +5268,7 @@ test("Savings Contributions share exact Wallet capacity across goals and can be 
   const lira = await create("School in Lira", "LBP", "90000000.25");
   const contributions = (id: string) => `savings-goals/${id}/contributions`;
   const fund = (goal: typeof trip, walletId: string, amount: string, member?: string, key?: string) =>
-    write(contributions(goal.id), { walletId, amount, recordedAt: "2001-01-01T00:00:00.000Z" }, member, key);
+    write(contributions(goal.id), { walletId, amount, currency: goal.currency, recordedAt: "2001-01-01T00:00:00.000Z" }, member, key);
   const reports = ["transactions", "income?month=2026-12", "expenses?month=2026-12", "monthly-budgets?month=2026-12"];
   const read = async (path: string) => {
     const response = await request(path, { member: "viewer" });
@@ -5279,6 +5279,7 @@ test("Savings Contributions share exact Wallet capacity across goals and can be 
   assert.equal((await fund(trip, wallet("Cash").id, "200")).status, 201);
   assert.equal((await fund(school, wallet("Cash").id, "150", "dad")).status, 201);
   const review = await read(contributions(trip.id)) as import("../shared/savings-goals.ts").SavingsContributionReview;
+  assert.equal(review.currency, "USD");
   assert.deepEqual(review.wallets, [
     { id: wallet("Bank").id, name: "Bank", available: "200" },
     { id: wallet("Cash").id, name: "Cash", available: "150" },
@@ -5303,6 +5304,9 @@ test("Savings Contributions share exact Wallet capacity across goals and can be 
   assert.deepEqual(saved.wallet, { id: wallet("Cash").id, name: "Cash" });
   assert.equal((await fund(trip, wallet("Cash").id, "49.99")).status, 201);
   assert.equal((await fund(trip, wallet("Bank").id, "25.25")).status, 201);
+  const staleCurrency = await write(contributions(lira.id), { walletId: wallet("Lira").id, amount: "1", currency: "USD" });
+  assert.equal(staleCurrency.status, 409);
+  assert.deepEqual(await staleCurrency.json(), { error: "goal-currency-changed" });
   assert.equal((await fund(lira, wallet("Lira").id, "90,000,000.25")).status, 201);
   const overview = await read("savings-goals") as import("../shared/savings-goals.ts").SavingsGoals;
   assert.equal(overview.goals.find((goal: typeof trip) => goal.id === trip.id)?.savedAmount, "375.25");
@@ -5334,13 +5338,14 @@ test("Savings Contributions prevent Wallet retirement and stay private to their 
     { name: "Cash", currency: "USD", type: "cash", openingBalance: "200", isDefault: true },
     { name: "Spare", currency: "USD", type: "bank", openingBalance: "30", isDefault: false },
     { name: "Empty", currency: "USD", type: "cash", openingBalance: "0", isDefault: false },
+    { name: "Race Wallet", currency: "USD", type: "cash", openingBalance: "0", isDefault: false },
   ]);
   assert.equal(setup.status, 200);
-  const { wallets: [cash, empty, spare] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const { wallets: [cash, empty, raceWallet, spare] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
   const created = await save("savings-goals", { name: "Reserve", currency: "USD", targetAmount: "100" });
   const goal = await created.json() as import("../shared/savings-goals.ts").SavingsGoal;
   const path = `savings-goals/${goal.id}/contributions`;
-  const fund = (walletId: string, member = "dad") => save(path, { walletId, amount: "20" }, member);
+  const fund = (walletId: string, member = "dad") => save(path, { walletId, amount: "20", currency: "USD" }, member);
   const previewPath = (id: string) => `wallets/${id}/deletion`;
   const preview = async (id: string) => {
     const response = await request(previewPath(id), { member: "mom" });
@@ -5365,6 +5370,17 @@ test("Savings Contributions prevent Wallet retirement and stay private to their 
 
   assert.equal((await save(`wallets/${empty.id}/archive`, { revision: empty.revision, archived: true }, "mom", "PATCH")).status, 200);
   assert.equal((await fund(empty.id)).status, 409);
+  const racingArchive = await duringBatchWrite(db, delayed =>
+    save(`wallets/${raceWallet.id}/archive`, { revision: raceWallet.revision, archived: true }, "mom", "PATCH", delayed), async () => {
+    const income = await save("income", { walletId: raceWallet.id, amount: "25", currency: "USD", receivedOn: raceWallet.openingDate,
+      category: "income-salary", includedInOpeningBalance: false }, "dad");
+    assert.equal(income.status, 201);
+    assert.equal((await fund(raceWallet.id)).status, 201);
+    return save("expenses", { walletId: raceWallet.id, amount: "25", currency: "USD", paidOn: raceWallet.openingDate,
+      category: "groceries", payerId: "dad", includedInOpeningBalance: false }, "dad");
+  }, { readBatches: 1, changeStatus: 201 });
+  assert.equal(racingArchive.status, 409);
+  assert.deepEqual(await racingArchive.json(), { error: "wallet-savings-earmarked" });
   const expense = await save("expenses", { walletId: cash.id, amount: "200", currency: "USD", paidOn: cash.openingDate,
     category: "savings", payerId: "dad", includedInOpeningBalance: false }, "dad");
   assert.equal(expense.status, 201);
@@ -5389,8 +5405,9 @@ test("Savings Contributions prevent Wallet retirement and stay private to their 
     currency: "USD", openingBalance: "200", isDefault: true, type: "cash" }, "mom", "PATCH");
   assert.equal(renamed.status, 200);
   const details = await request(path, { member: "viewer" });
-  assert.equal((await details.json() as import("../shared/savings-goals.ts").SavingsContributionReview).contributions
-    .find(entry => entry.wallet.id === cash.id)?.wallet.name, "Cash");
+  const activity = await details.json() as import("../shared/savings-goals.ts").SavingsContributionReview;
+  assert.equal(activity.contributions.find(entry => entry.wallet.id === cash.id)?.wallet.name, "Cash");
+  assert.equal(activity.earmarks.find(entry => entry.wallet.id === cash.id)?.wallet.name, "New cash name");
   await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'dad'").run();
   assert.equal((await fund(cash.id)).status, 403);
   assert.equal((await request(path, { member: "dad" })).status, 403);
