@@ -1,13 +1,14 @@
 import { canManageExpenses, type Currency } from "../shared/expenses.ts";
-import { validateSavingsGoal, type SavingsGoal, type SavingsGoals } from "../shared/savings-goals.ts";
-import { goalEarmarkAmounts, netSavedAmount } from "./savings-earmarks.ts";
+import { validateSavingsGoal, type SavingsGoal, type SavingsGoals, type SavingsShortfall } from "../shared/savings-goals.ts";
+import { goalEarmarkAmounts, netSavedAmount, signedSavingsAmount } from "./savings-earmarks.ts";
+import { fundingWalletsQuery, walletSavingsCoverage, type FundingWallet } from "./workspace-savings-coverage.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { RequestError } from "./request-error.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 
 const goalFields = "id, name, target_amount AS targetAmount, currency, deadline, revision";
-type GoalRow = Omit<SavingsGoal, "savedAmount" | "currencyLocked"> & { earmarkAmounts?: string };
+type GoalRow = Omit<SavingsGoal, "savedAmount" | "currencyLocked" | "shortfalls"> & { earmarkAmounts?: string };
 
 function asGoal({ earmarkAmounts = "[]", ...row }: GoalRow): SavingsGoal {
   return {
@@ -29,18 +30,40 @@ function validatedGoal(input: unknown) {
 }
 
 export async function listSavingsGoals(db: D1Database, identity: string | null): Promise<SavingsGoals> {
-  const { workspaceId, id } = await requireActiveMembership(db, identity);
-  const [workspaceResult, goalsResult] = await db.batch([
+  const member = await requireActiveMembership(db, identity);
+  const { workspaceId, id } = member;
+  const [workspaceResult, goalsResult, walletsResult, earmarksResult] = await db.batch([
     db.prepare(`SELECT wallet_tracking_active AS trackingActive,
       (SELECT json_group_array(DISTINCT currency) FROM wallets WHERE workspace_id = ws.id AND archived = 0) AS currencies
       FROM workspaces ws WHERE id = ? AND EXISTS (${activeWorkspaceMember})`).bind(workspaceId, workspaceId, id),
     db.prepare(`SELECT ${goalFields}, ${goalEarmarkAmounts} AS earmarkAmounts FROM savings_goals WHERE workspace_id = ? AND EXISTS (${activeWorkspaceMember})
       ORDER BY created_at DESC, id`).bind(workspaceId, workspaceId, id),
+    fundingWalletsQuery(db, member, { withSavingsHistory: true }),
+    db.prepare(`SELECT a.goal_id AS goalId, a.wallet_id AS walletId, json_group_array(${signedSavingsAmount}) AS amounts
+      FROM savings_activity a JOIN savings_goals g ON g.id = a.goal_id
+      WHERE g.workspace_id = ? AND EXISTS (${activeWorkspaceMember})
+      GROUP BY a.goal_id, a.wallet_id ORDER BY a.wallet_id`).bind(workspaceId, workspaceId, id),
   ]);
   const workspace = workspaceResult.results[0] as { trackingActive: number; currencies: string } | undefined;
   if (!workspace) throw new RequestError("forbidden", 403);
+  const walletShortfalls = new Map<string, SavingsShortfall>();
+  for (const wallet of walletsResult.results as FundingWallet[]) {
+    const { shortfall } = walletSavingsCoverage(wallet);
+    if (shortfall) walletShortfalls.set(wallet.id, shortfall);
+  }
+  const goalShortfalls = new Map<string, SavingsShortfall[]>();
+  for (const { goalId, walletId, amounts } of earmarksResult.results as { goalId: string; walletId: string; amounts: string }[]) {
+    const shortfall = walletShortfalls.get(walletId);
+    if (!shortfall || netSavedAmount(amounts) === "0") continue;
+    const warnings = goalShortfalls.get(goalId);
+    if (warnings) warnings.push(shortfall);
+    else goalShortfalls.set(goalId, [shortfall]);
+  }
   return {
-    goals: (goalsResult.results as GoalRow[]).map(asGoal),
+    goals: (goalsResult.results as GoalRow[]).map(row => {
+      const shortfalls = goalShortfalls.get(row.id);
+      return { ...asGoal(row), ...(shortfalls && { shortfalls }) };
+    }),
     fundingCurrencies: workspace.trackingActive ? JSON.parse(workspace.currencies) as Currency[] : [],
     trackingActive: workspace.trackingActive === 1,
   };

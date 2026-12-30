@@ -3,13 +3,14 @@ import { Goal, History, Pencil, Plus, Wallet, X } from "lucide-react";
 import { goalFieldsByError, maxGoalNameLength, validateSavingsGoal, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import type { Language } from "../shared/expenses.ts";
 import { budgetProgress, compareAmounts } from "../shared/money.ts";
-import { api, failureCode } from "./api.ts";
+import { api, failureCode, walletOverviewInvalidated } from "./api.ts";
 import { copy, errorMessage, readableDate } from "./copy.ts";
 import { ActionErrorDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input } from "./components/ui.tsx";
+import { SavingsShortfalls } from "./components/SavingsShortfalls.tsx";
 import { SavingsGoalActivity } from "./SavingsGoalActivity.tsx";
 
 export function SavingsGoalsScreen({ scope, lang, canManage, isOwner, onOpenWallets }: {
@@ -27,11 +28,26 @@ export function SavingsGoalsScreen({ scope, lang, canManage, isOwner, onOpenWall
   useEffect(() => {
     const controller = new AbortController();
     api.savingsGoals(controller.signal).then(data => {
-      if (!controller.signal.aborted) setOverview(data);
+      if (!controller.signal.aborted) {
+        setOverview(data);
+        setError(null);
+      }
     }, failure => {
       if (!controller.signal.aborted) setError(failureCode(failure));
     });
-    return () => controller.abort();
+    function refresh() {
+      controller.abort();
+      if (document.visibilityState === "visible") setAttempt(previous => previous + 1);
+    }
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(walletOverviewInvalidated, refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(walletOverviewInvalidated, refresh);
+    };
   }, [attempt]);
 
   function reload() {
@@ -44,9 +60,10 @@ export function SavingsGoalsScreen({ scope, lang, canManage, isOwner, onOpenWall
     setOverview(current => current && {
       ...current,
       goals: current.goals.some(entry => entry.id === goal.id)
-        ? current.goals.map(entry => entry.id === goal.id ? goal : entry) : [goal, ...current.goals],
+        ? current.goals.map(entry => entry.id === goal.id ? { ...goal, shortfalls: entry.shortfalls } : entry) : [goal, ...current.goals],
     });
     setDraft(null);
+    if (draft?.goal) setAttempt(previous => previous + 1);
     showSuccess({ title: draft?.goal ? t.goalUpdated : t.goalCreated, detail: <bdi>{goal.name}</bdi> });
     if (!draft?.goal) requestAnimationFrame(() => heading.current?.focus());
   }
@@ -134,6 +151,7 @@ function GoalCard({ goal, lang, onEdit, onActivity }: {
     </dl>
     <progress className="goal-progress h-2 w-full overflow-hidden rounded-full" aria-label={t.goalProgress}
       max={100} value={budgetProgress(goal.savedAmount, goal.targetAmount).percent} />
+    <SavingsShortfalls shortfalls={goal.shortfalls} lang={lang} />
     {onActivity && <Button variant="outline" className="justify-self-start rounded-full text-sm" aria-haspopup="dialog"
       aria-label={t.goalNamedActivity.replace("{name}", goal.name)} onClick={onActivity}>
       <History size={16} strokeWidth={1.8} aria-hidden />{t.goalActivity}

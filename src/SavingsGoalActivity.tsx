@@ -3,9 +3,10 @@ import { Minus, Plus, X } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
 import { compareAmounts } from "../shared/money.ts";
 import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsActivityEntry, type SavingsContributionReview, type SavingsGoal } from "../shared/savings-goals.ts";
-import { api, failureCode } from "./api.ts";
+import { api, failureCode, walletOverviewInvalidated } from "./api.ts";
 import { copy, errorMessage, numberText, parentName, readableDateTime } from "./copy.ts";
 import { ActionErrorDialog } from "./components/ActionFeedback.tsx";
+import { SavingsShortfalls } from "./components/SavingsShortfalls.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { ChoicePills } from "./components/ChoicePills.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
@@ -41,10 +42,24 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     api.savingsActivity(goal.id, controller.signal).then(latest => {
       if (controller.signal.aborted) return;
       setActivity(latest);
+      setLoadError(null);
     }, failure => {
       if (!controller.signal.aborted) setLoadError(failureCode(failure));
     });
-    return () => controller.abort();
+    function refresh() {
+      if (pending.current) return;
+      controller.abort();
+      if (document.visibilityState === "visible") setAttempt(value => value + 1);
+    }
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener(walletOverviewInvalidated, refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener(walletOverviewInvalidated, refresh);
+    };
   }, [goal.id, attempt]);
 
   const releasing = kind === "release";
@@ -163,6 +178,7 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
         </div>}
         {!activity && loadError == null && <p role="status">{t.loading}</p>}
         {activity && <>
+          <SavingsShortfalls shortfalls={activity.shortfalls} lang={lang} />
           {canManage && <section className="grid gap-3 rounded-2xl bg-muted p-4" aria-labelledby={`${title}-contribute`}>
             <h3 id={`${title}-contribute`} className="sr-only">{t.goalActivityAction}</h3>
             <fieldset disabled={busy} className="min-w-0">

@@ -4,11 +4,11 @@ import type { Currency } from "../shared/expenses.ts";
 import { RequestError } from "./request-error.ts";
 import { netSavedAmount, walletEarmarkAmounts } from "./savings-earmarks.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
-import { walletFromRow, walletMovementGuard, walletMovementValues, walletProjection, type WalletRow } from "./wallet-balances.ts";
+import { walletMovementGuard, walletMovementValues } from "./wallet-balances.ts";
+import { fundingWalletsQuery, walletSavingsCoverage, type FundingWallet } from "./workspace-savings-coverage.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { requireGoalWriter } from "./workspace-savings-goals.ts";
 
-type FundingWallet = WalletRow & { earmarked: string };
 type ReleaseWallet = Pick<FundingWallet, "currency" | "earmarked">;
 type ActivityRow = {
   id: string; goalId: string; amount: string; kind: SavingsActivityKind; currency: Currency; recordedAt: string; walletId: string; walletName: string;
@@ -26,22 +26,9 @@ function asEntry(row: ActivityRow): SavingsActivityEntry {
   };
 }
 
-function contributionCapacity(wallet: FundingWallet) {
-  const balance = nativeMinorUnits(walletFromRow(wallet).balance);
-  const earmarked = nativeMinorUnits(netSavedAmount(wallet.earmarked));
-  return balance > earmarked ? balance - earmarked : 0n;
-}
-
 function goalCurrency(db: D1Database, actor: Membership, goalId: string) {
   return db.prepare(`SELECT currency FROM savings_goals WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
     .bind(actor.workspaceId, goalId, actor.workspaceId, actor.id);
-}
-
-function fundingWalletsQuery(db: D1Database, actor: Membership, walletId?: string) {
-  return db.prepare(`SELECT ${walletProjection}, ${walletEarmarkAmounts()} AS earmarked FROM wallets w
-    JOIN workspaces ws ON ws.id = w.workspace_id WHERE w.workspace_id = ? AND ws.wallet_tracking_active = 1 AND w.archived = 0
-    AND EXISTS (${activeWorkspaceMember}) ${walletId ? "AND w.id = ?" : ""} ORDER BY w.name_key, w.id`)
-    .bind(actor.workspaceId, actor.workspaceId, actor.id, ...(walletId ? [walletId] : []));
 }
 
 function releaseWalletQuery(db: D1Database, actor: Membership, walletId: string, goalId: string) {
@@ -79,12 +66,16 @@ export async function reviewSavingsActivity(db: D1Database, identity: string | n
   }
   const wallets = (walletsResult.results as FundingWallet[]).filter(wallet => wallet.currency === goal.currency);
   const activity = (historyResult.results as ActivityRow[]).map(row => ({ ...asEntry(row), kind: row.kind }));
+  const earmarks = currentEarmarks(activity, new Map(wallets.map(wallet => [wallet.id, wallet.name])));
+  const backingWallets = new Set(earmarks.map(({ wallet }) => wallet.id));
+  const coverage = wallets.map(wallet => ({ wallet, ...walletSavingsCoverage(wallet) }));
   return {
     currency: goal.currency,
     activity,
     contributions: activity.filter(entry => entry.kind === "contribution").map(({ kind: _, ...entry }) => entry),
-    earmarks: currentEarmarks(activity, new Map(wallets.map(wallet => [wallet.id, wallet.name]))),
-    wallets: wallets.map(wallet => ({ id: wallet.id, name: wallet.name, available: formatNativeMinorUnits(contributionCapacity(wallet)) })),
+    earmarks,
+    shortfalls: coverage.flatMap(({ wallet, shortfall }) => shortfall && backingWallets.has(wallet.id) ? [shortfall] : []),
+    wallets: coverage.map(({ wallet, available }) => ({ id: wallet.id, name: wallet.name, available: formatNativeMinorUnits(available) })),
   };
 }
 
@@ -110,7 +101,7 @@ function contributionGuard(wallet: FundingWallet) {
     sql: `EXISTS (SELECT 1 FROM workspaces WHERE id = g.workspace_id AND wallet_tracking_active = 1)
       AND w.revision = ? AND ${walletMovementGuard} AND ${walletEarmarkAmounts()} = ?`,
     values: [wallet.revision, ...walletMovementValues(wallet), wallet.earmarked],
-    available: contributionCapacity(wallet),
+    available: walletSavingsCoverage(wallet).available,
   };
 }
 
@@ -135,7 +126,7 @@ export async function recordSavingsActivity(db: D1Database, identity: string | n
   for (let attempt = 0; attempt < 3; attempt++) {
     const [goalResult, walletResult, receiptResult] = await db.batch([
       goalCurrency(db, actor, goalId),
-      releasing ? releaseWalletQuery(db, actor, walletId, goalId) : fundingWalletsQuery(db, actor, walletId),
+      releasing ? releaseWalletQuery(db, actor, walletId, goalId) : fundingWalletsQuery(db, actor, { walletId }),
       activityReceipt(db, actor, id),
     ]);
     const goal = goalResult.results[0] as { currency: Currency } | undefined;

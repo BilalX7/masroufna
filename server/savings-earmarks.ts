@@ -1,15 +1,15 @@
 import { sumNativeAmounts } from "../shared/money.ts";
 import { RequestError } from "./request-error.ts";
 
-const signedAmount = "CASE kind WHEN 'release' THEN '-' || amount ELSE amount END";
+export const signedSavingsAmount = "CASE kind WHEN 'release' THEN '-' || amount ELSE amount END";
 
 export const walletHasSavingsHistory = "EXISTS (SELECT 1 FROM savings_activity WHERE wallet_id = w.id)";
-export const goalEarmarkAmounts = `(SELECT json_group_array(${signedAmount}) FROM savings_activity WHERE goal_id = savings_goals.id)`;
+export const goalEarmarkAmounts = `(SELECT json_group_array(${signedSavingsAmount}) FROM savings_activity WHERE goal_id = savings_goals.id)`;
 
 // Keep an exact, deterministic snapshot for comparisons at the write boundary.
 export function walletEarmarkAmounts(goal?: "g.id" | "?") {
   return `(SELECT json_group_array(amount) FROM (
-    SELECT ${signedAmount} AS amount FROM savings_activity
+    SELECT ${signedSavingsAmount} AS amount FROM savings_activity
     WHERE wallet_id = w.id ${goal ? `AND goal_id = ${goal}` : ""} ORDER BY id))`;
 }
 

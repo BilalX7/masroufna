@@ -5582,3 +5582,126 @@ test("Savings Releases migration preserves existing contribution history and pro
   assert.equal(goal.savedAmount, "100.25");
   assert.equal(goal.currencyLocked, true);
 });
+
+test("Savings Goals show the same Wallet shortfall without reducing either goal's earmarks", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const post = (path: string, body: object, member = "dad") =>
+    request(path, { member, method: "POST", body, submissionId: crypto.randomUUID() });
+  const setup = await post("wallets/activate", [
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "500", isDefault: true },
+    { name: "Bank", currency: "USD", type: "bank", openingBalance: "100", isDefault: false },
+  ], "mom");
+  assert.equal(setup.status, 200);
+  const { wallets: [bank, cash] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  async function create(name: string, walletId: string, amount: string) {
+    const created = await post("savings-goals", { name, currency: "USD", targetAmount: amount });
+    assert.equal(created.status, 201);
+    const { id } = await created.json() as import("../shared/savings-goals.ts").SavingsGoal;
+    assert.equal((await post(`savings-goals/${id}/contributions`, { walletId, currency: "USD", amount })).status, 201);
+    return id;
+  }
+  const trip = await create("Trip", cash.id, "200");
+  const tuition = await create("Tuition", cash.id, "150");
+  const unrelated = await create("Unrelated", bank.id, "25");
+  const spend = await post("expenses", {
+    walletId: cash.id, amount: "200", currency: "USD", paidOn: cash.openingDate,
+    category: "groceries", payerId: "dad", includedInOpeningBalance: false,
+  });
+  assert.equal(spend.status, 201);
+  const cashAfter = await request(`wallets/${cash.id}`, { member: "viewer" });
+  assert.equal((await cashAfter.json() as import("../shared/wallets.ts").Wallet).balance, "300");
+
+  const readGoals = async (member = "viewer") => {
+    const res = await request("savings-goals", { member });
+    assert.equal(res.status, 200);
+    return (await res.json() as import("../shared/savings-goals.ts").SavingsGoals).goals;
+  };
+  const warning = { wallet: { id: cash.id, name: "Cash" }, currency: "USD", amount: "50" };
+  const goals = await readGoals();
+  for (const [id, saved] of [[trip, "200"], [tuition, "150"]]) {
+    const goal = goals.find(goal => goal.id === id);
+    assert.equal(goal?.savedAmount, saved);
+    assert.deepEqual(goal?.shortfalls, [warning]);
+  }
+  assert.deepEqual(goals.find(goal => goal.id === unrelated)?.shortfalls ?? [], []);
+  const detail = await request(`savings-goals/${trip}/contributions`, { member: "viewer" });
+  assert.equal(detail.status, 200);
+  assert.deepEqual((await detail.json() as import("../shared/savings-goals.ts").SavingsContributionReview).shortfalls, [warning]);
+
+  const token = "a4".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await post("pilot-invitations/accept", { token }, "pilot-other")).status, 200);
+  assert.deepEqual(await readGoals("pilot-other"), []);
+  assert.equal((await request(`savings-goals/${trip}/contributions`, { member: "pilot-other" })).status, 404);
+
+  const replenished = await post("income", {
+    walletId: cash.id, amount: "50", currency: "USD", receivedOn: cash.openingDate,
+    category: "income-salary", includedInOpeningBalance: false,
+  });
+  assert.equal(replenished.status, 201);
+  assert.ok((await readGoals()).every(goal => !goal.shortfalls?.length));
+});
+
+test("Wallet shortfalls follow Transfers, Balance Adjustments, Corrections and releases", async t => {
+  const request = localRequests(await testHousehold(t));
+  const write = (path: string, body: object, method = "POST", member = "dad") =>
+    request(path, { member, method, body, submissionId: crypto.randomUUID() });
+  const setup = await write("wallets/activate", [
+    { name: "Bank", currency: "USD", type: "bank", openingBalance: "100", isDefault: false },
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true },
+    { name: "Other", currency: "USD", type: "bank", openingBalance: "0", isDefault: false },
+  ], "POST", "mom");
+  assert.equal(setup.status, 200);
+  const { wallets: [bank, cash, other] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const created = await write("savings-goals", { name: "Emergency", targetAmount: "100", currency: "USD" });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as import("../shared/savings-goals.ts").SavingsGoal;
+  const path = `savings-goals/${id}`;
+  const savings = (walletId: string, amount: string) => ({ walletId, amount, currency: "USD" });
+  assert.equal((await write(`${path}/contributions`, savings(bank.id, "75"))).status, 201);
+  assert.equal((await write(`${path}/contributions`, savings(cash.id, "50.25"))).status, 201);
+  const check = async (expected: Record<string, string>, saved = "125.25") => {
+    const overview = await request("savings-goals", { member: "viewer" });
+    assert.equal(overview.status, 200);
+    const { goals: [goal] } = await overview.json() as import("../shared/savings-goals.ts").SavingsGoals;
+    const activity = await request(`${path}/contributions`, { member: "viewer" });
+    assert.equal(activity.status, 200);
+    const detail = await activity.json() as import("../shared/savings-goals.ts").SavingsContributionReview;
+    const byWallet = (warnings: import("../shared/savings-goals.ts").SavingsShortfall[]) =>
+      Object.fromEntries(warnings.map(warning => [warning.wallet.name, warning.amount]));
+    assert.equal(goal.savedAmount, saved);
+    assert.deepEqual(byWallet(goal.shortfalls ?? []), expected);
+    assert.deepEqual(byWallet(detail.shortfalls), expected);
+  };
+  const transfer = { fromWalletId: bank.id, toWalletId: other.id, effectiveDate: bank.openingDate, afterOpeningCounts: true, amount: "30", note: null };
+  const moved = await write("transfers", transfer);
+  assert.equal(moved.status, 201);
+  const movement = await moved.json() as { id: string; revision: number };
+  await check({ Bank: "5" });
+  const adjustment = await write("adjustments", {
+    walletId: cash.id, currency: "USD", reviewedBalance: "100", reviewedOn: cash.openingDate,
+    countedAmount: "49.75", reason: "Counted cash",
+  });
+  assert.equal(adjustment.status, 201);
+  await check({ Bank: "5", Cash: "0.5" });
+  const corrected = await write(`transfers/${movement.id}`, { ...transfer, amount: "25", revision: movement.revision }, "PATCH");
+  assert.equal(corrected.status, 200);
+  await check({ Cash: "0.5" });
+
+  const overdraw = { ...transfer, amount: "76" };
+  const confirmation = await write("transfers", overdraw);
+  assert.equal(confirmation.status, 409);
+  const warning = await confirmation.json() as { error: string; balances: { id: string; balance: string }[] };
+  assert.equal(warning.error, "wallet-negative-balance");
+  assert.equal(warning.balances.find(wallet => wallet.id === bank.id)?.balance, "-1");
+  await check({ Cash: "0.5" });
+  assert.equal((await write("transfers", { ...overdraw, confirmedBalances: warning.balances })).status, 201);
+  await check({ Bank: "76", Cash: "0.5" });
+  assert.equal((await write(`${path}/releases`, savings(cash.id, "0.50"))).status, 201);
+  await check({ Bank: "76" }, "124.75");
+  assert.equal((await write("income", {
+    walletId: bank.id, amount: "76", currency: "USD", receivedOn: bank.openingDate, category: "income-salary", includedInOpeningBalance: false,
+  })).status, 201);
+  await check({}, "124.75");
+});

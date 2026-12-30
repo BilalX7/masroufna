@@ -21,6 +21,7 @@ export type SavingsGoal = SavingsGoalInput & {
   deadline: string | null;
   savedAmount: string;
   currencyLocked?: true;
+  shortfalls?: SavingsShortfall[];
   revision: number;
 };
 
@@ -37,11 +38,13 @@ export type SavingsActivityEntry = {
 };
 export type SavingsActivity = SavingsActivityEntry & { kind: SavingsActivityKind };
 export type SavingsEarmark = { wallet: ContributionWallet; amount: string };
+export type SavingsShortfall = SavingsEarmark & { currency: Currency };
 export type SavingsContributionReview = {
   currency: Currency;
   activity: SavingsActivity[];
   contributions: SavingsActivityEntry[];
   earmarks: SavingsEarmark[];
+  shortfalls: SavingsShortfall[];
   wallets: (ContributionWallet & { available: string })[];
 };
 
