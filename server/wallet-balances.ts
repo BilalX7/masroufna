@@ -2,6 +2,7 @@ import type { Income } from "../shared/income.ts";
 import { compareAmounts, sumNativeAmounts } from "../shared/money.ts";
 import { balanceAfterEffects, currentWalletEffects, requiresWalletAssignment, isHistoricalWalletMovement,
   type ProjectedWalletBalance, type Wallet, type WalletLink, type WalletEffect } from "../shared/wallets.ts";
+import { netSavedAmount } from "./savings-earmarks.ts";
 import { RequestError } from "./request-error.ts";
 
 const applicableIncome = `(SELECT json_group_array(original_amount) FROM (
@@ -39,16 +40,16 @@ export const walletProjection = `w.id, w.name, w.currency, w.type, w.opening_bal
   ${applicableAdjustments} AS applicableAdjustments`;
 
 export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "hasSavingsEarmarks" | "income" | "expenses" | "transfers" | "adjustments" | "openingBalanceCorrections"> & {
-  isDefault: number; archived: number; hasFinancialReferences?: number; hasSavingsEarmarks?: number; applicableIncome: string; applicablePayments: string;
+  isDefault: number; archived: number; hasFinancialReferences?: number; savingsAmounts?: string; applicableIncome: string; applicablePayments: string;
   applicableTransfers: string; applicableAdjustments: string;
 };
 
-export function walletFromRow({ hasSavingsEarmarks, applicableIncome, applicablePayments, applicableTransfers, applicableAdjustments, ...row }: WalletRow): Wallet {
+export function walletFromRow({ savingsAmounts, applicableIncome, applicablePayments, applicableTransfers, applicableAdjustments, ...row }: WalletRow): Wallet {
   return { ...row, balance: sumNativeAmounts([row.openingBalance, ...JSON.parse(applicableIncome) as string[],
     ...(JSON.parse(applicablePayments) as string[]).map(amount => `-${amount}`), ...JSON.parse(applicableTransfers) as string[],
     ...JSON.parse(applicableAdjustments) as string[]]),
     isDefault: row.isDefault === 1, archived: row.archived === 1, hasFinancialReferences: row.hasFinancialReferences === 1,
-    ...(hasSavingsEarmarks === 1 && { hasSavingsEarmarks: true }) };
+    ...(netSavedAmount(savingsAmounts) !== "0" && { hasSavingsEarmarks: true }) };
 }
 
 export class NegativeWalletBalance extends RequestError {

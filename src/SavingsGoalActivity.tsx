@@ -1,34 +1,37 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Plus, X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
 import { compareAmounts } from "../shared/money.ts";
-import { validateSavingsContribution, type SavingsContribution, type SavingsContributionReview, type SavingsGoal } from "../shared/savings-goals.ts";
+import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsContribution, type SavingsContributionReview, type SavingsGoal } from "../shared/savings-goals.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, errorMessage, numberText, parentName, readableDateTime } from "./copy.ts";
 import { ActionErrorDialog } from "./components/ActionFeedback.tsx";
 import { Amount } from "./components/Amount.tsx";
+import { ChoicePills } from "./components/ChoicePills.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input, Select } from "./components/ui.tsx";
 
 export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onSaved }: {
   scope: string; goal: SavingsGoal; lang: Language; canManage: boolean;
-  onClose: () => void; onSaved: (entry: SavingsContribution) => void;
+  onClose: () => void; onSaved: (entry: SavingsActivity) => void;
 }) {
   const t = copy[lang];
   const title = useId();
-  const storageKey = `masroufna-pending-contribution:${scope}:${goal.id}`;
+  const submissionStorage = (kind: SavingsActivityKind) => `masroufna-pending-${kind}:${scope}:${goal.id}`;
+  const [kind, setKind] = useState<SavingsActivityKind>(() => canManage && sessionStorage.getItem(submissionStorage("release")) ? "release" : "contribution");
+  const storageKey = submissionStorage(kind);
   const [pendingSubmission] = useState(() => canManage ? sessionStorage.getItem(storageKey) : null);
   const [activity, setActivity] = useState<SavingsContributionReview | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [walletId, setWalletId] = useState("");
   const [amount, setAmount] = useState("");
-  const [fieldError, setFieldError] = useState<"wallet-required" | "amount" | "contribution-capacity" | null>(null);
+  const [fieldError, setFieldError] = useState<"wallet-required" | "amount" | "contribution-capacity" | "release-exceeds-earmark" | null>(null);
   const [saveError, setSaveError] = useState<unknown>(pendingSubmission ? "unavailable" : null);
   const [reviewError, setReviewError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [needsReview, setNeedsReview] = useState(Boolean(pendingSubmission));
-  const [submissionId] = useState(() => pendingSubmission ?? crypto.randomUUID());
+  const [submissionId, setSubmissionId] = useState(() => pendingSubmission ?? crypto.randomUUID());
   const wasUncertain = useRef(Boolean(pendingSubmission));
   const pending = useRef(false);
   const dialog = useModalDialog(close);
@@ -44,8 +47,30 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     return () => controller.abort();
   }, [goal.id, attempt]);
 
-  const selected = activity?.wallets.find(wallet => wallet.id === walletId);
-  const fundingAvailable = activity?.wallets.some(wallet => wallet.available !== "0");
+  const releasing = kind === "release";
+  const choices = releasing
+    ? activity?.earmarks.map(({ wallet, amount }) => ({ ...wallet, available: amount })) ?? []
+    : activity?.wallets ?? [];
+  const selected = choices.find(wallet => wallet.id === walletId);
+  const amountAvailable = choices.some(wallet => wallet.available !== "0");
+  const limitError = releasing ? "release-exceeds-earmark" : "contribution-capacity";
+  const conflictError = releasing ? "release-conflict" : "contribution-conflict";
+  const submissionUsed = releasing ? "release-submission-used" : "contribution-submission-used";
+  const SaveIcon = releasing ? Minus : Plus;
+
+  function changeKind(next: SavingsActivityKind) {
+    if (pending.current || kind === next) return;
+    const key = sessionStorage.getItem(submissionStorage(next));
+    setKind(next);
+    setWalletId("");
+    setAmount("");
+    setFieldError(null);
+    setSubmissionId(key ?? crypto.randomUUID());
+    setNeedsReview(Boolean(key));
+    setSaveError(key ? "unavailable" : null);
+    setReviewError(null);
+    wasUncertain.current = Boolean(key);
+  }
 
   function close() {
     if (!pending.current) onClose();
@@ -53,7 +78,7 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
 
   function saved(entry: SavingsContribution) {
     sessionStorage.removeItem(storageKey);
-    onSaved(entry);
+    onSaved({ ...entry, kind });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -61,25 +86,25 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     if (pending.current) return;
     if (needsReview) { setSaveError("unavailable"); return; }
     if (!activity) return;
-    const validated = validateSavingsContribution({ amount, walletId, currency: activity.currency });
+    const validated = validateSavingsActivity({ amount, walletId, currency: activity.currency });
     if (validated.error !== undefined) {
       if (validated.error === "currency") setSaveError(validated.error);
       else setFieldError(validated.error);
       return;
     }
     if (!selected || selected.available === "0") { setFieldError("wallet-required"); return; }
-    if (compareAmounts(validated.value.amount, selected.available) > 0) { setFieldError("contribution-capacity"); return; }
+    if (compareAmounts(validated.value.amount, selected.available) > 0) { setFieldError(limitError); return; }
     setFieldError(null);
     pending.current = true;
     setBusy(true);
     try {
       sessionStorage.setItem(storageKey, submissionId);
-      saved(await api.recordSavingsContribution(goal.id, validated.value, submissionId));
+      saved(await api.recordSavingsActivity(goal.id, kind, validated.value, submissionId));
     } catch (failure) {
       const code = failureCode(failure);
       if (code === "unavailable") wasUncertain.current = true;
       else if (!wasUncertain.current) sessionStorage.removeItem(storageKey);
-      setNeedsReview(code === "unavailable" || code === "contribution-submission-used");
+      setNeedsReview(code === "unavailable" || code === submissionUsed);
       setSaveError(code);
     } finally {
       pending.current = false;
@@ -94,11 +119,11 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     setReviewError(null);
     try {
       if (needsReview) {
-        const { contribution } = await api.reviewSavingsContribution(goal.id, submissionId);
-        if (contribution) { saved(contribution); return; }
+        const entry = await api.reviewSavingsActivity(goal.id, kind, submissionId);
+        if (entry) { saved(entry); return; }
       }
       const latest = await api.savingsContributions(goal.id);
-      if (latest.currency !== activity?.currency) setWalletId("");
+      if (latest.currency !== activity?.currency || (releasing && !latest.earmarks.some(({ wallet }) => wallet.id === walletId))) setWalletId("");
       setActivity(latest);
       setNeedsReview(false);
       setSaveError(null);
@@ -134,10 +159,14 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
         {!activity && loadError == null && <p role="status">{t.loading}</p>}
         {activity && <>
           {canManage && <section className="grid gap-3 rounded-2xl bg-muted p-4" aria-labelledby={`${title}-contribute`}>
-            <h3 id={`${title}-contribute`} className="font-semibold">{t.goalContribute}</h3>
-            {activity.wallets.length === 0 ? <p className="text-sm text-muted-foreground">{t.goalFunding}</p> :
+            <h3 id={`${title}-contribute`} className="sr-only">{t.goalActivityAction}</h3>
+            <fieldset disabled={busy} className="min-w-0">
+              <ChoicePills label={t.goalActivityAction} name={`${title}-action`} value={kind}
+                choices={[{ value: "contribution", label: t.goalContribute }, { value: "release", label: t.goalRelease }]} onChange={changeKind} />
+            </fieldset>
+            {choices.length === 0 ? <p className="text-sm text-muted-foreground">{releasing ? t.goalNothingToRelease : t.goalFunding}</p> :
               <form onSubmit={submit} noValidate className="grid gap-3">
-                <fieldset className="grid min-w-0 gap-3" disabled={busy || !fundingAvailable}>
+                <fieldset className="grid min-w-0 gap-3" disabled={busy || !amountAvailable}>
                   <div className="grid gap-1.5 text-sm">
                     <label htmlFor={`${title}-wallet`} className="font-semibold">{t.wallet}</label>
                     <Select id={`${title}-wallet`} className="rounded-xl" value={walletId}
@@ -145,27 +174,27 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
                       aria-invalid={fieldError === "wallet-required" || undefined}
                       aria-describedby={fieldError === "wallet-required" ? `${title}-wallet-error` : undefined}>
                       <option value="">{t.goalChooseWallet}</option>
-                      {activity.wallets.map(wallet => <option dir="ltr" className="money" key={wallet.id} value={wallet.id} disabled={wallet.available === "0"}>
+                      {choices.map(wallet => <option dir="ltr" className="money" key={wallet.id} value={wallet.id} disabled={wallet.available === "0"}>
                         {wallet.name} · {`\u2066${numberText(wallet.available)} ${activity.currency}\u2069`}
                       </option>)}
                     </Select>
                     {fieldFeedback("wallet")}
-                    {selected && <p className="text-muted-foreground">{t.goalCanContribute}{" "}
+                    {selected && <p className="text-muted-foreground">{releasing ? t.goalCanRelease : t.goalCanContribute}{" "}
                       <Amount value={selected.available} currency={activity.currency} className="money font-semibold" />
                     </p>}
                   </div>
                   <div className="grid gap-1.5 text-sm">
-                    <label htmlFor={`${title}-amount`} className="font-semibold">{t.goalContributionAmount}</label>
+                    <label htmlFor={`${title}-amount`} className="font-semibold">{releasing ? t.goalReleaseAmount : t.goalContributionAmount}</label>
                     <Input id={`${title}-amount`} dir="ltr" className="money rounded-xl" inputMode="decimal" value={amount}
                       onChange={event => { setAmount(event.target.value); setFieldError(null); }}
-                      aria-invalid={(fieldError === "amount" || fieldError === "contribution-capacity") || undefined}
+                      aria-invalid={(fieldError === "amount" || fieldError === limitError) || undefined}
                       aria-describedby={fieldError && fieldError !== "wallet-required" ? `${title}-amount-error` : undefined} />
                     {fieldFeedback("amount")}
                   </div>
                 </fieldset>
-                {!fundingAvailable && <p className="text-sm text-muted-foreground">{t.goalNoCapacity}</p>}
-                <Button type="submit" className="justify-self-end" disabled={busy || !fundingAvailable}>
-                  <Plus size={18} strokeWidth={1.8} aria-hidden />{busy ? t.saving : t.goalSaveContribution}
+                {!amountAvailable && <p className="text-sm text-muted-foreground">{t.goalNoCapacity}</p>}
+                <Button type="submit" className="justify-self-end" disabled={busy || !amountAvailable}>
+                  <SaveIcon size={18} strokeWidth={1.8} aria-hidden />{busy ? t.saving : releasing ? t.goalSaveRelease : t.goalSaveContribution}
                 </Button>
               </form>}
           </section>}
@@ -179,12 +208,15 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
             </dl>
           </section>}
           <section className="grid gap-2" aria-labelledby={`${title}-history`}>
-            <h3 id={`${title}-history`} className="font-semibold">{t.goalContributionHistory}</h3>
-            {activity.contributions.length === 0 ? <p className="text-sm text-muted-foreground">{t.goalNoContributions}</p> :
+            <h3 id={`${title}-history`} className="font-semibold">{t.goalActivityHistory}</h3>
+            {activity.activity.length === 0 ? <p className="text-sm text-muted-foreground">{t.goalNoActivity}</p> :
               <ul className="grid divide-y divide-border rounded-2xl border border-border px-3 text-sm">
-                {activity.contributions.map(entry => <li key={entry.id} className="grid gap-1 py-3">
+                {activity.activity.map(entry => <li key={entry.id} className="grid gap-1 py-3">
                   <div className="flex flex-wrap justify-between gap-x-2">
-                    <bdi className="font-semibold [overflow-wrap:anywhere]">{entry.wallet.name}</bdi>
+                    <div className="grid min-w-0 gap-0.5">
+                      <span className="font-semibold">{entry.kind === "release" ? t.goalReleaseEntry : t.goalContributionEntry}</span>
+                      <bdi className="text-muted-foreground [overflow-wrap:anywhere]">{entry.wallet.name}</bdi>
+                    </div>
                     <Amount value={entry.amount} currency={entry.currency} className="money font-semibold" />
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
@@ -199,11 +231,11 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
         </>}
       </div>
     </dialog>
-    {saveError != null && <ActionErrorDialog lang={lang} title={t.goalContributionFailed}
-      description={saveError === "unavailable" ? t.goalContributionUncertain : errorMessage(saveError, lang)}
+    {saveError != null && <ActionErrorDialog lang={lang} title={releasing ? t.goalReleaseFailed : t.goalContributionFailed}
+      description={saveError === "unavailable" ? (releasing ? t.goalReleaseUncertain : t.goalContributionUncertain) : errorMessage(saveError, lang)}
       pending={busy} onDismiss={() => setSaveError(null)} actions={<>
         <Button variant="outline" disabled={busy} onClick={() => setSaveError(null)}>{t.backToDraft}</Button>
-        {(needsReview || saveError === "contribution-capacity" || saveError === "wallet-unavailable" || saveError === "goal-currency-changed" || saveError === "contribution-conflict") &&
+        {(needsReview || saveError === limitError || saveError === "wallet-unavailable" || saveError === "goal-currency-changed" || saveError === conflictError) &&
           <Button disabled={busy} onClick={review}>{t.reviewRecords}</Button>}
       </>}>
         {reviewError != null && <p role="alert" className="text-sm text-destructive">{errorMessage(reviewError, lang)}</p>}

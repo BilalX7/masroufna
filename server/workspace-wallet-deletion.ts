@@ -2,7 +2,7 @@ import { compareAmounts } from "../shared/money.ts";
 import { transactionKinds, type TransactionKind } from "../shared/transactions.ts";
 import { balanceAfterEffects, type WalletDeletionPreview } from "../shared/wallets.ts";
 import { transferEffects } from "../shared/transfers.ts";
-import { checkWalletEarmarks, requireNoSavingsEarmarks, walletHasSavingsEarmarks } from "./savings-earmarks.ts";
+import { checkWalletEarmarks, requireNoSavingsEarmarks, walletEarmarkAmounts } from "./savings-earmarks.ts";
 import { RequestError } from "./request-error.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { assertSameMembership, requireWorkspaceOwner, type Membership } from "./workspace-memberships.ts";
@@ -11,7 +11,7 @@ import { requireBalanceConfirmation, walletFromRow, walletHasFinancialReferences
 
 const walletFields = [
   "id", "name", "currency", "type", "openingBalance", "openingDate", "isDefault", "archived", "revision",
-  "applicableIncome", "applicablePayments", "applicableTransfers", "applicableAdjustments", "hasSavingsEarmarks",
+  "applicableIncome", "applicablePayments", "applicableTransfers", "applicableAdjustments", "savingsAmounts",
 ] as const;
 
 // Use the same ordered snapshot for the preview, the confirmation token, and the write guard.
@@ -32,7 +32,7 @@ const deletionSnapshot = `WITH target AS (
   SELECT 'adjustment', a.id, a.revision, NULL, NULL, NULL, NULL
     FROM wallet_adjustments a JOIN target t ON a.wallet_id = t.id AND a.workspace_id = t.workspace_id
 ), affected AS (
-  SELECT ${walletProjection}, (w.id = t.id AND ${walletHasSavingsEarmarks}) AS hasSavingsEarmarks FROM wallets w JOIN target t ON w.workspace_id = t.workspace_id
+  SELECT ${walletProjection}, CASE WHEN w.id = t.id THEN ${walletEarmarkAmounts()} ELSE '[]' END AS savingsAmounts FROM wallets w JOIN target t ON w.workspace_id = t.workspace_id
   WHERE w.id = t.id OR w.id IN (SELECT fromWalletId FROM linked UNION SELECT toWalletId FROM linked)
   ORDER BY w.id
 )
@@ -50,7 +50,7 @@ async function readPlan(db: D1Database, owner: Membership, id: string) {
   const [rows, records] = JSON.parse(snapshot) as [WalletRow[], LinkedRow[]];
   const target = rows.find(row => row.id === id);
   if (!target) throw new RequestError("wallet-not-found", 404);
-  requireNoSavingsEarmarks(target.hasSavingsEarmarks);
+  requireNoSavingsEarmarks(target.savingsAmounts);
   const { name, currency, balance } = walletFromRow(target);
   const effects = records.flatMap(([, , , from, to, originalAmount, receivedAmount]) =>
     from && to && originalAmount ? transferEffects({ from: { id: from }, to: { id: to }, originalAmount,

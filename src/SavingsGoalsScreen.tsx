@@ -95,7 +95,7 @@ export function SavingsGoalsScreen({ scope, lang, canManage, isOwner, onOpenWall
         setActivityGoal(null);
         reload();
         requestAnimationFrame(() => heading.current?.focus());
-        showSuccess({ title: t.goalContributionSaved, detail: <>
+        showSuccess({ title: entry.kind === "release" ? t.goalReleaseSaved : t.goalContributionSaved, detail: <>
           <bdi>{activityGoal.name}</bdi> · <Amount value={entry.amount} currency={entry.currency} className="money" />
         </> });
       }} />}

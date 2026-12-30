@@ -6,6 +6,7 @@ export const savingsGoalsPath = "/api/savings-goals";
 export const savingsGoalPath = (id: string) => `${savingsGoalsPath}/${id}`;
 export const isSavingsGoalsPath = (path: string) => path === savingsGoalsPath || path.startsWith(`${savingsGoalsPath}/`);
 export const savingsContributionsPath = (id: string) => `${savingsGoalPath(id)}/contributions`;
+export const savingsReleasesPath = (id: string) => `${savingsGoalPath(id)}/releases`;
 export const maxGoalNameLength = 120;
 
 export type SavingsGoalInput = {
@@ -23,7 +24,8 @@ export type SavingsGoal = SavingsGoalInput & {
   revision: number;
 };
 
-export type SavingsContributionInput = { walletId: string; amount: string; currency: Currency };
+export type SavingsActivityKind = "contribution" | "release";
+export type SavingsActivityInput = { walletId: string; amount: string; currency: Currency };
 type ContributionWallet = { id: string; name: string };
 export type SavingsContribution = {
   id: string;
@@ -33,9 +35,11 @@ export type SavingsContribution = {
   recordedAt: string;
   recordedBy: Member;
 };
+export type SavingsActivity = SavingsContribution & { kind: SavingsActivityKind };
 export type SavingsEarmark = { wallet: ContributionWallet; amount: string };
 export type SavingsContributionReview = {
   currency: Currency;
+  activity: SavingsActivity[];
   contributions: SavingsContribution[];
   earmarks: SavingsEarmark[];
   wallets: (ContributionWallet & { available: string })[];
@@ -47,8 +51,8 @@ export type SavingsGoals = {
   trackingActive: boolean;
 };
 
-export function validateSavingsContribution(input: unknown) {
-  const fields = (input && typeof input === "object" ? input : {}) as Partial<Record<keyof SavingsContributionInput, unknown>>;
+export function validateSavingsActivity(input: unknown) {
+  const fields = (input && typeof input === "object" ? input : {}) as Partial<Record<keyof SavingsActivityInput, unknown>>;
   const { walletId, currency } = fields;
   if (typeof walletId !== "string" || !walletId) return { error: "wallet-required" } as const;
   const amount = parseAmount(fields.amount);

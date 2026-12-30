@@ -1,4 +1,4 @@
-import { recordSavingsContribution, reviewContributionSubmission, reviewSavingsContributions } from "./workspace-savings-contributions.ts";
+import { recordSavingsActivity, reviewActivitySubmission, reviewSavingsActivity } from "./workspace-savings-activity.ts";
 import { savingsGoalsPath } from "../shared/savings-goals.ts";
 import { json, jsonBody, problem, sameOrigin } from "./http.ts";
 import { isRecordId } from "./request-id.ts";
@@ -10,15 +10,16 @@ export async function savingsGoalsResponse(request: Request, url: URL, db: D1Dat
     if (url.pathname !== savingsGoalsPath) {
       const [id, activity, submissions, key, ...extra] = url.pathname.slice(savingsGoalsPath.length + 1).split("/");
       if (!isRecordId(id) || extra.length) return problem("not-found", 404);
-      if (activity === "contributions") {
+      if (activity === "contributions" || activity === "releases") {
+        const kind = activity === "contributions" ? "contribution" : "release";
         if (submissions === "submissions" && key && request.method === "GET") {
-          return json(await reviewContributionSubmission(db, identity, id, key));
+          return json(await reviewActivitySubmission(db, identity, id, key, kind));
         }
         if (submissions !== undefined) return problem("not-found", 404);
-        if (request.method === "GET") return json(await reviewSavingsContributions(db, identity, id));
+        if (request.method === "GET" && kind === "contribution") return json(await reviewSavingsActivity(db, identity, id));
         if (request.method !== "POST") return problem("request", 405);
         if (!sameOrigin(request, url)) return problem("forbidden", 403);
-        return json(await recordSavingsContribution(db, identity, id, await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
+        return json(await recordSavingsActivity(db, identity, id, await jsonBody(request), request.headers.get("Idempotency-Key"), kind), 201);
       }
       if (activity !== undefined) return problem("not-found", 404);
       if (request.method !== "PATCH") return problem("request", 405);

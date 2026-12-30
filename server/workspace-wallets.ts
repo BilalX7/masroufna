@@ -2,7 +2,7 @@ import { dateToday } from "../shared/calendar.ts";
 import { compareAmounts } from "../shared/money.ts";
 import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, walletCorrectionReasonMaxLength, type WalletDeletionResult,
   type Wallet, type WalletOverview, type WalletInput, type OpeningBalanceCorrection } from "../shared/wallets.ts";
-import { checkWalletEarmarks, requireNoSavingsEarmarks, walletHasSavingsEarmarks } from "./savings-earmarks.ts";
+import { checkWalletEarmarks, requireNoSavingsEarmarks, walletEarmarkAmounts } from "./savings-earmarks.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
@@ -13,7 +13,7 @@ import { asAdjustment, adjustmentSource, type AdjustmentRow } from "./workspace-
 import { asIncome, incomeDetails, type IncomeRow, asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 
 export const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
-const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences, ${walletHasSavingsEarmarks} AS hasSavingsEarmarks`;
+const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences, ${walletEarmarkAmounts()} AS savingsAmounts`;
 const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived, revision";
 type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "applicableTransfers" | "applicableAdjustments" | "hasFinancialReferences">;
 const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]",
@@ -156,12 +156,12 @@ export async function editWallet(db: D1Database, identity: string | null, id: st
       SELECT ?, ?, w.id, w.revision + 1, ?, ?, ?, ?, ? FROM wallets w
       WHERE w.id = ? AND w.workspace_id = ? AND w.revision = ? AND w.archived = 0 AND ${ownerStillActive}
         AND NOT EXISTS (SELECT 1 FROM wallets other WHERE other.workspace_id = w.workspace_id AND other.name_key = ? AND other.id <> w.id)
-        AND (? = 0 OR (NOT ${walletHasFinancialReferences} AND NOT ${walletHasSavingsEarmarks}))
+        AND (? = 0 OR (NOT ${walletHasFinancialReferences} AND ${walletEarmarkAmounts()} = ?))
         AND (? = 0 OR (${walletMovementGuard}))
       ON CONFLICT DO NOTHING`)
       .bind(editId, key, payload, owner.id, new Date().toISOString(), openingChanged || currencyChanged ? current.currency : null,
         openingChanged || currencyChanged ? current.openingBalance : null, id, owner.workspaceId, current.revision,
-        owner.workspaceId, owner.id, nameKey, Number(currencyChanged), Number(openingChanged), ...walletMovementValues(row)),
+        owner.workspaceId, owner.id, nameKey, Number(currencyChanged), row.savingsAmounts ?? "[]", Number(openingChanged), ...walletMovementValues(row)),
     db.prepare(`UPDATE wallets SET is_default = 0, revision = revision + 1
       WHERE workspace_id = ? AND currency = ? AND is_default = 1 AND id <> ? AND ? = 1
       AND EXISTS (SELECT 1 FROM wallet_edits WHERE id = ?)`).bind(owner.workspaceId, next.currency, id, Number(next.isDefault), editId),
@@ -241,7 +241,7 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
     throw new RequestError("wallet-not-found", 404);
   }
   requireReviewedRevision({ revision }, row.revision);
-  if (action !== "restore") requireNoSavingsEarmarks(row.hasSavingsEarmarks);
+  if (action !== "restore") requireNoSavingsEarmarks(row.savingsAmounts);
   if (action === "delete" && row.hasFinancialReferences) throw new RequestError("wallet-delete-referenced", 409);
   if (action !== "delete" && Boolean(row.archived) === (action === "archive")) throw new RequestError("conflict", 409);
   const candidates = rows.filter(wallet => !wallet.archived && wallet.currency === row.currency && wallet.id !== id);
@@ -257,8 +257,9 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
   const defaultGuard = action !== "archive" || !row.isDefault ? "" : replacement ?
     `AND EXISTS (SELECT 1 FROM wallets other WHERE ${eligibleReplacement} AND other.id = ? AND other.revision = ?)` :
     `AND NOT EXISTS (SELECT 1 FROM wallets other WHERE ${eligibleReplacement})`;
-  const eligibility = action === "delete" ? `AND NOT ${walletHasFinancialReferences} AND NOT ${walletHasSavingsEarmarks}` :
-    action === "archive" ? `AND NOT ${walletHasSavingsEarmarks} AND ${walletMovementGuard} ${defaultGuard}` : "";
+  const eligibility = action === "restore" ? "" : `AND ${walletEarmarkAmounts()} = ? ${action === "delete"
+    ? `AND NOT ${walletHasFinancialReferences}`
+    : `AND ${walletMovementGuard} ${defaultGuard}`}`;
   const operationId = crypto.randomUUID();
   // An operation's receipt authorizes its writes once. Replays can acknowledge it after a later restore or deletion.
   const applied = "EXISTS (SELECT 1 FROM wallet_lifecycle_submissions WHERE id = ?)";
@@ -267,7 +268,8 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
       SELECT ?, ?, w.id, w.workspace_id, ?, ? FROM wallets w
       WHERE w.id = ? AND w.workspace_id = ? AND w.revision = ? AND w.archived = ? AND ${ownerStillActive} ${eligibility}
       ON CONFLICT(submission_id) DO NOTHING`).bind(operationId, key, action, payload, id, owner.workspaceId, row.revision, row.archived,
-        owner.workspaceId, owner.id, ...(action === "archive" ? walletMovementValues(row) : []), ...(replacement ? [replacement.id, replacement.revision] : [])),
+        owner.workspaceId, owner.id, ...(action === "restore" ? [] : [row.savingsAmounts ?? "[]"]),
+        ...(action === "archive" ? walletMovementValues(row) : []), ...(replacement ? [replacement.id, replacement.revision] : [])),
     action === "delete" ? db.prepare(`DELETE FROM wallets WHERE id = ? AND ${applied}`).bind(id, operationId) :
       db.prepare(`UPDATE wallets SET archived = ?, is_default = 0, revision = revision + 1 WHERE id = ? AND ${applied}`)
         .bind(Number(action === "archive"), id, operationId),
