@@ -52,8 +52,11 @@ function greatestCommonDivisor(left: bigint, right: bigint): bigint {
   return left < 0n ? -left : left;
 }
 
+export const nativeMinorUnits = (amount: string) => scaledInteger(amount, amountDecimals);
+export const formatNativeMinorUnits = (amount: bigint) => formatMinorUnits(amount).replace(/\.0+$|(?<=\.\d)0$/, "");
+
 export function sumNativeAmounts(amounts: string[]): string {
-  return formatMinorUnits(amounts.reduce((total, amount) => total + scaledInteger(amount, amountDecimals), 0n)).replace(/\.0+$|(?<=\.\d)0$/, "");
+  return formatNativeMinorUnits(amounts.reduce((total, amount) => total + nativeMinorUnits(amount), 0n));
 }
 
 type OriginalMoney = Pick<Expense["payment"], "originalAmount" | "currency" | "rate">;

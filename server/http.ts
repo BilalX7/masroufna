@@ -17,8 +17,8 @@ import { pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import type { householdExpenses } from "./household-expenses.ts";
 import { transcribeExpense } from "./expense-transcription.ts";
 import { acceptPilotInvitation } from "./pilot-invitations.ts";
-import { debtsPath, debtSubmissionsPath } from "../shared/debts.ts";
-import { listDebts, recordDebt, reviewDebtSubmission } from "./workspace-debts.ts";
+import { debtsPath, debtSubmissionsPath, debtRepaymentRoute } from "../shared/debts.ts";
+import { listDebts, recordDebt, recordDebtRepayment, reviewDebtRepayment, reviewDebtSubmission } from "./workspace-debts.ts";
 import { RequestError } from "./request-error.ts";
 import { isRecordId } from "./request-id.ts";
 import { workspaceWalletDeletion } from "./workspace-wallet-deletion.ts";
@@ -255,10 +255,22 @@ export async function walletsResponse(request: Request, db: D1Database, identity
 
 export async function debtsResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
   try {
-    if (url.pathname !== debtsPath) {
+    const repayment = debtRepaymentRoute.exec(url.pathname);
+    if (repayment) {
+      const [, debtId, submissionId] = repayment;
+      if (!isRecordId(debtId)) return problem("not-found", 404);
+      if (submissionId && request.method === "GET") return json(await reviewDebtRepayment(db, identity, debtId, submissionId));
+      if (!submissionId && request.method === "POST") {
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await recordDebtRepayment(db, identity, debtId, await jsonBody(request), request.headers.get("Idempotency-Key") ?? undefined), 201);
+      }
+      return problem("request", 405);
+    }
+    if (url.pathname.startsWith(debtSubmissionsPath)) {
       if (request.method !== "GET") return problem("request", 405);
       return json(await reviewDebtSubmission(db, identity, url.pathname.slice(debtSubmissionsPath.length)));
     }
+    if (url.pathname !== debtsPath) return problem("not-found", 404);
     if (request.method === "GET") return json(await listDebts(db, identity));
     if (request.method === "POST") {
       if (!sameOrigin(request, url)) return problem("forbidden", 403);

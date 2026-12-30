@@ -4,11 +4,19 @@ import { debtDirections, maxDebtPartyLength, validateDebtInput, type Debt, type 
 import type { Language } from "../shared/expenses.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, errorMessage, readableDate } from "./copy.ts";
-import { ActionErrorDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
+import { useActionFeedback } from "./components/ActionFeedback.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { ChoicePills, CurrencyPills } from "./components/ChoicePills.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input } from "./components/ui.tsx";
+import { DebtRepaymentForm } from "./DebtRepaymentForm.tsx";
+import { DebtSaveFeedback, useDebtSave } from "./DebtSaveFeedback.tsx";
+
+function DebtDate({ value, lang }: { value: string; lang: Language }) {
+  return <time dir="ltr" className="money" dateTime={value}>
+    <bdi dir={lang === "ar" ? "rtl" : "ltr"}>{readableDate(value, lang)}</bdi>
+  </time>;
+}
 
 function directionChoices(lang: Language) {
   return debtDirections.map(value => ({ value, label: copy[lang].debtDirections[value] }));
@@ -21,6 +29,7 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [repayingId, setRepayingId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,6 +53,11 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
     setAdding(false);
   }
 
+  function updateDebt(debt: Debt) {
+    setDebts(current => current?.map(entry => entry.id === debt.id ? debt : entry) ?? null);
+  }
+
+  const repaying = debts?.find(debt => debt.id === repayingId);
   const visibleDebts = debts?.filter(debt => debt.direction === direction);
   return <section className="grid gap-5" aria-labelledby="debts-title">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -69,27 +83,39 @@ export function DebtsScreen({ lang, canManage }: { lang: Language; canManage: bo
     </div>}
     {!!visibleDebts?.length && <ul className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {visibleDebts.map(debt => <li key={debt.id} className="history-card grid min-w-0 gap-4 p-5">
-        <h2 dir="auto" className="text-lg font-semibold [overflow-wrap:anywhere]">{debt.otherParty}</h2>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h2 dir="auto" className="text-lg font-semibold [overflow-wrap:anywhere]">{debt.otherParty}</h2>
+          {debt.remainingBalance === "0" && <span className="rounded-full bg-sage-soft px-2.5 py-1 text-xs font-semibold text-primary">{t.debtSettled}</span>}
+        </div>
         <dl className="grid gap-2">
           <div><dt className="text-sm text-muted-foreground">{t.debtRemaining}</dt>
             <dd><Amount value={debt.remainingBalance} currency={debt.currency} className="money text-xl font-bold" /></dd></div>
           {debt.dueDate && <div className="flex flex-wrap items-baseline gap-x-2">
             <dt className="text-sm text-muted-foreground">{t.debtDueDate}</dt>
-            <dd><time dir="ltr" className="money" dateTime={debt.dueDate}>
-              <bdi dir={lang === "ar" ? "rtl" : "ltr"}>{readableDate(debt.dueDate, lang)}</bdi>
-            </time></dd>
+            <dd><DebtDate value={debt.dueDate} lang={lang} /></dd>
           </div>}
         </dl>
         <details className="border-t border-border pt-3 text-sm">
           <summary className="cursor-pointer font-semibold">{t.debtHistory}</summary>
-          <p className="mt-2 text-muted-foreground">{t.debtNoRepayments}</p>
+          {debt.repayments.length === 0 ? <p className="mt-2 text-muted-foreground">{t.debtNoRepayments}</p>
+            : <ul className="mt-2 divide-y divide-border">
+              {debt.repayments.map(repayment => <li key={repayment.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+                <DebtDate value={repayment.repaidOn} lang={lang} />
+                <Amount value={repayment.amount} currency={debt.currency} className="money font-semibold" />
+              </li>)}
+            </ul>}
         </details>
+        {canManage && debt.remainingBalance !== "0" && <Button variant="outline" className="justify-self-start rounded-full" aria-haspopup="dialog"
+          onClick={() => setRepayingId(debt.id)}><Plus size={17} strokeWidth={1.8} aria-hidden />{t.addDebtRepayment}</Button>}
       </li>)}
     </ul>}
     {adding && canManage && <DebtForm lang={lang} direction={direction} onSaved={showSaved} onClose={refresh => {
       setAdding(false);
       if (refresh) reload();
     }} />}
+    {repaying && canManage && <DebtRepaymentForm key={repaying.id} debt={repaying} lang={lang} onChanged={updateDebt}
+      onSaved={saved => { updateDebt(saved); setRepayingId(null); }}
+      onClose={refresh => { setRepayingId(null); if (refresh) reload(); }} />}
   </section>;
 }
 
@@ -99,52 +125,28 @@ function DebtForm({ lang, direction, onSaved, onClose }: {
   const t = copy[lang];
   const { showSuccess } = useActionFeedback();
   const [draft, setDraft] = useState<DebtInput>({ otherParty: "", amount: "", direction, currency: "USD", dueDate: null });
-  const [submissionId] = useState(() => crypto.randomUUID());
-  const saving = useRef(false);
   const dueDate = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<unknown>(null);
-  const [failure, setFailure] = useState<unknown>(null);
-  const [shouldReload, setShouldReload] = useState(false);
-  const [needsReview, setNeedsReview] = useState(false);
-  const [review, setReview] = useState<"idle" | "checking" | "missing" | "failed">("idle");
-  const close = () => onClose(shouldReload);
-  const dialog = useModalDialog(() => { if (!saving.current && failure == null) close(); });
-
-  function showSaved(debt: Debt) {
-    onSaved(debt);
-    showSuccess({ title: t.debtSaved, detail: <bdi>{debt.otherParty}</bdi> });
-  }
-
-  async function checkSavedDebt() {
-    setReview("checking");
-    try {
-      const { debt } = await api.reviewDebtSubmission(submissionId);
-      if (debt) {
-        showSaved(debt);
-      } else {
-        setNeedsReview(false);
-        setReview("missing");
-      }
-    } catch {
-      setReview("failed");
-    }
-  }
+  const operation = useDebtSave({
+    submit: api.recordDebt,
+    review: async submissionId => (await api.reviewDebtSubmission(submissionId)).debt,
+    onSaved(debt) {
+      onSaved(debt);
+      showSuccess({ title: t.debtSaved, detail: <bdi>{debt.otherParty}</bdi> });
+    },
+    onClose,
+  });
+  const { busy, failure, needsReview, close } = operation;
+  const dialog = useModalDialog(() => { if (failure == null) close(); });
 
   function update<K extends keyof DebtInput>(field: K, value: DebtInput[K]) {
     setDraft(current => ({ ...current, [field]: value }));
     setFieldError(null);
   }
 
-  async function save(event?: FormEvent<HTMLFormElement>) {
+  function save(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
-    if (saving.current) return;
-    if (needsReview) {
-      setFailure("unavailable");
-      return;
-    }
-    setFailure(null);
-    setReview("idle");
+    if (!operation.prepare()) return;
     if (dueDate.current?.validity.badInput) {
       setFieldError("debt-due-date");
       return;
@@ -154,28 +156,9 @@ function DebtForm({ lang, direction, onSaved, onClose }: {
       setFieldError(parsed.error);
       return;
     }
-    saving.current = true;
-    setBusy(true);
-    try {
-      const debt = await api.recordDebt(parsed.value, submissionId);
-      showSaved(debt);
-    } catch (error) {
-      const code = failureCode(error);
-      if (code === "unavailable") setNeedsReview(true);
-      if (code === "unavailable" || code === "conflict") setShouldReload(true);
-      setFailure(code);
-    } finally {
-      saving.current = false;
-      setBusy(false);
-    }
+    void operation.save(parsed.value);
   }
 
-  const reviewDescription = {
-    idle: t.debtSaveUncertain,
-    checking: t.debtSaveUncertain,
-    missing: t.debtNotRecorded,
-    failed: t.debtReviewFailed,
-  }[review];
   const invalidMessage = (code: string) => fieldError === code && <span id={code} role="alert" className="text-sm text-destructive">{errorMessage(code, lang)}</span>;
 
   return <>
@@ -216,13 +199,6 @@ function DebtForm({ lang, direction, onSaved, onClose }: {
         </form>
       </div>
     </dialog>
-    {failure != null && <ActionErrorDialog lang={lang} title={t.debtSaveFailed}
-      description={failure === "conflict" ? t.debtReplayConflict : failure === "unavailable" ? reviewDescription : errorMessage(failure, lang)}
-      pending={review === "checking"} onDismiss={() => setFailure(null)} actions={<>
-        <Button variant="outline" disabled={review === "checking"} onClick={() => setFailure(null)}>{t.backToDraft}</Button>
-        {failure === "unavailable" && (review === "missing"
-          ? <Button onClick={() => void save()}>{t.retry}</Button>
-          : <Button disabled={review === "checking"} onClick={() => void checkSavedDebt()}>{review === "checking" ? t.loading : t.reviewRecords}</Button>)}
-      </>} />}
+    <DebtSaveFeedback lang={lang} kind="debt" operation={operation} retry={() => save()} />
   </>;
 }
