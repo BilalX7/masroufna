@@ -86,3 +86,7 @@ Ticket numbers follow the issue tracker within each feature.
 - [03 — Correct a Debt or repayment](debts-and-loans/03-correct-a-debt-or-repayment.md)
 - [04 — Delete a Debt or repayment](debts-and-loans/04-delete-a-debt-or-repayment.md)
 - [05 — Show the open Debt count in navigation](debts-and-loans/05-show-the-open-debt-count-in-navigation.md)
+
+## Savings Goals
+
+- [01 — Create and edit a Savings Goal](savings-goals/01-create-and-edit-a-savings-goal.md)
