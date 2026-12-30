@@ -1,7 +1,7 @@
 import type { Membership } from "./workspace-memberships.ts";
 import { RequestError } from "./request-error.ts";
 
-export async function submissionRecordId(kind: "expense" | "savings-goal" | "debt" | "debt-repayment" | "debt-correction" | "income" | "transfer" | "exchange" | "adjustment" | "workspace-invitation" | "wallet" | "wallet-activation" | "wallet-edit" | "wallet-lifecycle", actor: Membership, submissionId: string): Promise<string> {
+export async function submissionRecordId(kind: "expense" | "savings-goal" | "savings-contribution" | "debt" | "debt-repayment" | "debt-correction" | "income" | "transfer" | "exchange" | "adjustment" | "workspace-invitation" | "wallet" | "wallet-activation" | "wallet-edit" | "wallet-lifecycle", actor: Membership, submissionId: string): Promise<string> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)) throw new RequestError("request");
   // Preserve the existing Expense identity encoding. Other submissions use separate namespaces.
   const scope = [actor.workspaceId, actor.id, submissionId.toLowerCase()];

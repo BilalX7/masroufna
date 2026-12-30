@@ -1,15 +1,21 @@
 import { canManageExpenses, type Currency } from "../shared/expenses.ts";
 import { validateSavingsGoal, type SavingsGoal, type SavingsGoals } from "../shared/savings-goals.ts";
+import { sumNativeAmounts } from "../shared/money.ts";
+import { goalContributions } from "./savings-earmarks.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { RequestError } from "./request-error.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 
 const goalFields = "id, name, target_amount AS targetAmount, currency, deadline, revision";
-type GoalRow = Omit<SavingsGoal, "savedAmount">;
-const asGoal = (row: GoalRow): SavingsGoal => ({ ...row, savedAmount: "0" });
+type GoalRow = Omit<SavingsGoal, "savedAmount" | "currencyLocked"> & { contributions?: string };
 
-async function requireGoalWriter(db: D1Database, identity: string | null) {
+function asGoal({ contributions, ...row }: GoalRow): SavingsGoal {
+  const amounts = JSON.parse(contributions ?? "[]") as string[];
+  return { ...row, savedAmount: sumNativeAmounts(amounts), ...(amounts.length > 0 && { currencyLocked: true }) };
+}
+
+export async function requireGoalWriter(db: D1Database, identity: string | null) {
   const member = await requireActiveMembership(db, identity);
   if (!canManageExpenses(member.role)) throw new RequestError("forbidden", 403);
   return member;
@@ -27,7 +33,7 @@ export async function listSavingsGoals(db: D1Database, identity: string | null):
     db.prepare(`SELECT wallet_tracking_active AS trackingActive,
       (SELECT json_group_array(DISTINCT currency) FROM wallets WHERE workspace_id = ws.id AND archived = 0) AS currencies
       FROM workspaces ws WHERE id = ? AND EXISTS (${activeWorkspaceMember})`).bind(workspaceId, workspaceId, id),
-    db.prepare(`SELECT ${goalFields} FROM savings_goals WHERE workspace_id = ? AND EXISTS (${activeWorkspaceMember})
+    db.prepare(`SELECT ${goalFields}, ${goalContributions} AS contributions FROM savings_goals WHERE workspace_id = ? AND EXISTS (${activeWorkspaceMember})
       ORDER BY created_at DESC, id`).bind(workspaceId, workspaceId, id),
   ]);
   const workspace = workspaceResult.results[0] as { trackingActive: number; currencies: string } | undefined;
@@ -40,7 +46,7 @@ export async function listSavingsGoals(db: D1Database, identity: string | null):
 }
 
 function readGoal(db: D1Database, actor: Membership, id: string) {
-  return db.prepare(`SELECT ${goalFields}, creation_input AS creationInput FROM savings_goals
+  return db.prepare(`SELECT ${goalFields}, creation_input AS creationInput, ${goalContributions} AS contributions FROM savings_goals
     WHERE workspace_id = ? AND id = ? AND EXISTS (${activeWorkspaceMember})`)
     .bind(actor.workspaceId, id, actor.workspaceId, actor.id).first<GoalRow & { creationInput: string }>();
 }
@@ -73,11 +79,13 @@ export async function editSavingsGoal(db: D1Database, identity: string | null, i
   if (!current) throw new RequestError("not-found", 404);
   const goal = validatedGoal(input);
   const revision = requireReviewedRevision(input, current.revision);
-  const updated = await db.prepare(`UPDATE savings_goals SET name = ?, target_amount = ?, currency = ?, deadline = ?, revision = revision + 1
+  if (goal.currency !== current.currency && asGoal(current).currencyLocked) throw new RequestError("goal-currency-locked", 409);
+  const updated = await db.prepare(`UPDATE savings_goals AS g SET name = ?, target_amount = ?, currency = ?, deadline = ?, revision = revision + 1
     WHERE workspace_id = ? AND id = ? AND revision = ? AND ${writerStillActive}
-    RETURNING ${goalFields}`)
+      AND (? = g.currency OR NOT EXISTS (SELECT 1 FROM savings_contributions WHERE goal_id = g.id))
+    RETURNING ${goalFields}, ${goalContributions} AS contributions`)
     .bind(goal.name, goal.targetAmount, goal.currency, goal.deadline, actor.workspaceId, id,
-      revision, actor.workspaceId, actor.id).first<GoalRow>();
+      revision, actor.workspaceId, actor.id, goal.currency).first<GoalRow>();
   if (!updated) {
     assertSameMembership(actor, await requireGoalWriter(db, identity));
     throw new RequestError("conflict", 409);

@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Goal, Pencil, Plus, Wallet, X } from "lucide-react";
+import { Goal, History, Pencil, Plus, Wallet, X } from "lucide-react";
 import { goalFieldsByError, maxGoalNameLength, validateSavingsGoal, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import type { Language } from "../shared/expenses.ts";
-import { budgetProgress } from "../shared/money.ts";
+import { budgetProgress, compareAmounts } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
 import { copy, errorMessage, readableDate } from "./copy.ts";
 import { ActionErrorDialog, useActionFeedback } from "./components/ActionFeedback.tsx";
@@ -10,6 +10,7 @@ import { Amount } from "./components/Amount.tsx";
 import { CurrencyPills } from "./components/ChoicePills.tsx";
 import { useModalDialog } from "./components/useModalDialog.ts";
 import { Button, Input } from "./components/ui.tsx";
+import { SavingsGoalActivity } from "./SavingsGoalActivity.tsx";
 
 export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: {
   lang: Language; canManage: boolean; isOwner: boolean; onOpenWallets: () => void;
@@ -18,6 +19,7 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
   const [overview, setOverview] = useState<SavingsGoals | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
+  const [activityGoal, setActivityGoal] = useState<SavingsGoal | null>(null);
   const [draft, setDraft] = useState<{ goal?: SavingsGoal } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const { showSuccess } = useActionFeedback();
@@ -79,7 +81,7 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
     </div>}
     {!!overview?.goals.length && <ul className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {overview.goals.map(goal => <li key={goal.id}><GoalCard goal={goal} lang={lang}
-        onEdit={canManage ? () => setDraft({ goal }) : undefined} /></li>)}
+        onEdit={canManage ? () => setDraft({ goal }) : undefined} onActivity={() => setActivityGoal(goal)} /></li>)}
     </ul>}
     {showFunding && <aside className="history-card mt-4 flex flex-wrap items-center justify-between gap-3 p-5">
       <p className="text-sm text-muted-foreground">{t.goalFunding}</p>
@@ -87,6 +89,16 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
         <Wallet size={18} strokeWidth={1.8} aria-hidden />{overview.trackingActive ? t.manageGoalWallets : t.setUpWallets}
       </Button>}
     </aside>}
+    {activityGoal && <SavingsGoalActivity goal={activityGoal} lang={lang} canManage={canManage}
+      onClose={() => setActivityGoal(null)}
+      onSaved={entry => {
+        setActivityGoal(null);
+        reload();
+        requestAnimationFrame(() => heading.current?.focus());
+        showSuccess({ title: t.goalContributionSaved, detail: <>
+          <bdi>{activityGoal.name}</bdi> · <Amount value={entry.amount} currency={activityGoal.currency} className="money" />
+        </> });
+      }} />}
     {canManage && draft && <GoalForm lang={lang} goal={draft.goal} onClose={() => setDraft(null)}
       onSaved={saved} onReview={async () => {
         const latest = await api.savingsGoals();
@@ -96,11 +108,15 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
   </section>;
 }
 
-function GoalCard({ goal, lang, onEdit }: { goal: SavingsGoal; lang: Language; onEdit?: () => void }) {
+function GoalCard({ goal, lang, onEdit, onActivity }: {
+  goal: SavingsGoal; lang: Language; onEdit?: () => void; onActivity?: () => void;
+}) {
   const t = copy[lang];
   return <article className="history-card grid gap-4 p-5 sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <h2 dir="auto" className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{goal.name}</h2>
+      {compareAmounts(goal.savedAmount, goal.targetAmount) >= 0 &&
+        <span className="rounded-full bg-sage-soft px-2.5 py-1 text-xs font-semibold text-primary">{t.goalReached}</span>}
       {onEdit && <Button variant="outline" className="rounded-full text-sm" aria-haspopup="dialog"
         aria-label={t.editNamedGoal.replace("{name}", goal.name)} onClick={onEdit}><Pencil size={16} strokeWidth={1.8} aria-hidden />{t.editGoal}</Button>}
     </div>
@@ -118,6 +134,10 @@ function GoalCard({ goal, lang, onEdit }: { goal: SavingsGoal; lang: Language; o
     </dl>
     <progress className="goal-progress h-2 w-full overflow-hidden rounded-full" aria-label={t.goalProgress}
       max={100} value={budgetProgress(goal.savedAmount, goal.targetAmount).percent} />
+    {onActivity && <Button variant="outline" className="justify-self-start rounded-full text-sm" aria-haspopup="dialog"
+      aria-label={t.goalNamedActivity.replace("{name}", goal.name)} onClick={onActivity}>
+      <History size={16} strokeWidth={1.8} aria-hidden />{t.goalActivity}
+    </Button>}
   </article>;
 }
 
@@ -224,10 +244,11 @@ function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
               className="rounded-xl" onChange={event => change("name", event.target.value)} {...errorProps("name")} />
             {fieldMessage("name")}
           </label>
-          <div>
+          <fieldset className="min-w-0" disabled={goal?.currencyLocked}>
             <CurrencyPills lang={lang} value={draft.currency} onChange={value => change("currency", value)} invalid={fieldError?.field === "currency"} />
             {fieldMessage("currency")}
-          </div>
+            {goal?.currencyLocked && <p className="mt-1.5 text-sm text-muted-foreground">{errorMessage("goal-currency-locked", lang)}</p>}
+          </fieldset>
           <label className="grid gap-1.5 text-sm font-semibold">
             {t.goalTarget}<Input ref={amount} dir="ltr" inputMode="decimal" value={draft.targetAmount}
               className="money rounded-xl" onChange={event => change("targetAmount", event.target.value)} {...errorProps("targetAmount")} />

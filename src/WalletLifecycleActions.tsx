@@ -110,6 +110,8 @@ export function WalletLifecycleActions({ lang, wallet, activeWallets, onRefresh 
     onRefresh();
   }
 
+  if (wallet.hasSavingsEarmarks && action === null) return <p className="text-sm text-muted-foreground">{errorMessage("wallet-savings-earmarked", lang)}</p>;
+
   const cannotArchive = !wallet.archived && wallet.balance !== "0";
 
   return <div className="grid gap-2">

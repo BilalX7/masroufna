@@ -7,7 +7,7 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { debtsPath, openDebtCountPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type OpenDebtCount, type RepaymentDeletionReview } from "../shared/debts.ts";
-import { isSavingsGoalsPath, savingsGoalPath, savingsGoalsPath, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
+import { isSavingsGoalsPath, savingsContributionsPath, savingsGoalPath, savingsGoalsPath, type SavingsContribution, type SavingsContributionInput, type SavingsContributionReview, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -154,6 +154,12 @@ export const api = {
     return summary;
   },
   savingsGoals: (signal?: AbortSignal) => request<SavingsGoals>(savingsGoalsPath, undefined, undefined, signal),
+  savingsContributions: (id: string, signal?: AbortSignal) =>
+    request<SavingsContributionReview>(savingsContributionsPath(id), undefined, undefined, signal),
+  recordSavingsContribution: (id: string, draft: SavingsContributionInput, key: string) =>
+    request<SavingsContribution>(savingsContributionsPath(id), draft, "POST", undefined, key),
+  reviewSavingsContribution: (id: string, key: string) =>
+    request<{ contribution: SavingsContribution | null }>(`${savingsContributionsPath(id)}/submissions/${key}`),
   createSavingsGoal: (draft: SavingsGoalInput, submissionId: string) =>
     request<SavingsGoal>(savingsGoalsPath, draft, "POST", undefined, submissionId),
   editSavingsGoal: (id: string, draft: SavingsGoalInput & { revision: number }) =>

@@ -2,6 +2,7 @@ import { dateToday } from "../shared/calendar.ts";
 import { compareAmounts } from "../shared/money.ts";
 import { validateWalletInput, walletNameKey, walletTotals, sameWalletInput, walletCorrectionReasonMaxLength, type WalletDeletionResult,
   type Wallet, type WalletOverview, type WalletInput, type OpeningBalanceCorrection } from "../shared/wallets.ts";
+import { checkWalletEarmarks, requireNoSavingsEarmarks, walletHasSavingsEarmarks } from "./savings-earmarks.ts";
 import { RequestError } from "./request-error.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
@@ -12,7 +13,7 @@ import { asAdjustment, adjustmentSource, type AdjustmentRow } from "./workspace-
 import { asIncome, incomeDetails, type IncomeRow, asExpense, expenseDetails, type ExpenseRow } from "./transaction-sources.ts";
 
 export const ownerStillActive = `EXISTS (${activeWorkspaceMember} AND workspace_role = 'owner')`;
-const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences`;
+const managementProjection = `${walletProjection}, ${walletHasFinancialReferences} AS hasFinancialReferences, ${walletHasSavingsEarmarks} AS hasSavingsEarmarks`;
 const projection = "id, name, currency, type, opening_balance AS openingBalance, opening_date AS openingDate, is_default AS isDefault, archived, revision";
 type CreatedWalletRow = Omit<WalletRow, "applicableIncome" | "applicablePayments" | "applicableTransfers" | "applicableAdjustments" | "hasFinancialReferences">;
 const createdWallet = (row: CreatedWalletRow) => walletFromRow({ ...row, applicableIncome: "[]", applicablePayments: "[]",
@@ -140,7 +141,7 @@ export async function editWallet(db: D1Database, identity: string | null, id: st
   if (current.archived) throw new RequestError("wallet-unavailable", 409);
   const currencyChanged = current.currency !== next.currency;
   const openingChanged = current.openingBalance !== next.openingBalance;
-  if (currencyChanged && current.hasFinancialReferences) throw new RequestError("wallet-currency-referenced", 409);
+  if (currencyChanged && (current.hasFinancialReferences || current.hasSavingsEarmarks)) throw new RequestError("wallet-currency-referenced", 409);
   if (currencyChanged && reviewedCurrency !== true) throw new RequestError("wallet-currency-review");
   if (openingChanged && (typeof reason !== "string" || !reason.trim())) throw new RequestError("wallet-opening-reason");
   const balance = walletFromRow({ ...row, openingBalance: next.openingBalance }).balance;
@@ -155,7 +156,7 @@ export async function editWallet(db: D1Database, identity: string | null, id: st
       SELECT ?, ?, w.id, w.revision + 1, ?, ?, ?, ?, ? FROM wallets w
       WHERE w.id = ? AND w.workspace_id = ? AND w.revision = ? AND w.archived = 0 AND ${ownerStillActive}
         AND NOT EXISTS (SELECT 1 FROM wallets other WHERE other.workspace_id = w.workspace_id AND other.name_key = ? AND other.id <> w.id)
-        AND (? = 0 OR NOT ${walletHasFinancialReferences})
+        AND (? = 0 OR (NOT ${walletHasFinancialReferences} AND NOT ${walletHasSavingsEarmarks}))
         AND (? = 0 OR (${walletMovementGuard}))
       ON CONFLICT DO NOTHING`)
       .bind(editId, key, payload, owner.id, new Date().toISOString(), openingChanged || currencyChanged ? current.currency : null,
@@ -240,6 +241,7 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
     throw new RequestError("wallet-not-found", 404);
   }
   requireReviewedRevision({ revision }, row.revision);
+  if (action !== "restore") requireNoSavingsEarmarks(row.hasSavingsEarmarks);
   if (action === "delete" && row.hasFinancialReferences) throw new RequestError("wallet-delete-referenced", 409);
   if (action !== "delete" && Boolean(row.archived) === (action === "archive")) throw new RequestError("conflict", 409);
   const candidates = rows.filter(wallet => !wallet.archived && wallet.currency === row.currency && wallet.id !== id);
@@ -255,7 +257,8 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
   const defaultGuard = action !== "archive" || !row.isDefault ? "" : replacement ?
     `AND EXISTS (SELECT 1 FROM wallets other WHERE ${eligibleReplacement} AND other.id = ? AND other.revision = ?)` :
     `AND NOT EXISTS (SELECT 1 FROM wallets other WHERE ${eligibleReplacement})`;
-  const eligibility = action === "delete" ? `AND NOT ${walletHasFinancialReferences}` : action === "archive" ? `AND ${walletMovementGuard} ${defaultGuard}` : "";
+  const eligibility = action === "delete" ? `AND NOT ${walletHasFinancialReferences} AND NOT ${walletHasSavingsEarmarks}` :
+    action === "archive" ? `AND NOT ${walletHasSavingsEarmarks} AND ${walletMovementGuard} ${defaultGuard}` : "";
   const operationId = crypto.randomUUID();
   // An operation's receipt authorizes its writes once. Replays can acknowledge it after a later restore or deletion.
   const applied = "EXISTS (SELECT 1 FROM wallet_lifecycle_submissions WHERE id = ?)";
@@ -275,6 +278,7 @@ export async function changeWalletLifecycle(db: D1Database, identity: string | n
   assertSameMembership(owner, await requireWorkspaceOwner(db, identity));
   const replayed = await receipt.first<LifecycleReceipt>();
   if (replayed) return result(replayed);
+  if (action !== "restore") await checkWalletEarmarks(db, owner.workspaceId, id);
   throw new RequestError("conflict", 409);
 }
 

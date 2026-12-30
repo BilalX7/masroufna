@@ -28,7 +28,7 @@ export type OpeningBalanceCorrection = {
 };
 
 export type Wallet = WalletInput & {
-  id: string; openingDate: string; balance: string; archived: boolean; revision: number; hasFinancialReferences: boolean;
+  id: string; openingDate: string; balance: string; archived: boolean; revision: number; hasFinancialReferences: boolean; hasSavingsEarmarks?: true;
   income?: Income[]; expenses?: Expense[]; transfers?: Transfer[]; adjustments?: Adjustment[]; openingBalanceCorrections?: OpeningBalanceCorrection[];
 };
 

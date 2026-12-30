@@ -87,7 +87,8 @@ function WalletDetails({ id, lang, canManage, isOwner, visible, version, onClose
         <div className="flex flex-wrap justify-between gap-2 py-3"><dt>{t.openingDate}</dt><dd className="font-semibold"><HistoryDate value={wallet.openingDate} lang={lang} /></dd></div>
       </dl>
       {isOwner && <div className="justify-self-start">
-        <WalletDeletionAction wallet={wallet} lang={lang} onDeleted={() => { onClose(); onChanged(); }} />
+        {wallet.hasSavingsEarmarks ? <p className="text-sm text-muted-foreground">{errorMessage("wallet-savings-earmarked", lang)}</p> :
+          <WalletDeletionAction wallet={wallet} lang={lang} onDeleted={() => { onClose(); onChanged(); }} />}
       </div>}
       {!!wallet.openingBalanceCorrections?.length && <HistoryPanel lang={lang} title={t.walletOpeningCorrections}
         entries={wallet.openingBalanceCorrections.map(({ previousBalance, previousCurrency, balance, currency, reason, ...entry }) => ({

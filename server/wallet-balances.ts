@@ -38,16 +38,17 @@ export const walletProjection = `w.id, w.name, w.currency, w.type, w.opening_bal
   ${applicableIncome} AS applicableIncome, ${applicablePayments} AS applicablePayments, ${applicableTransfers} AS applicableTransfers,
   ${applicableAdjustments} AS applicableAdjustments`;
 
-export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "income" | "expenses" | "transfers" | "adjustments" | "openingBalanceCorrections"> & {
-  isDefault: number; archived: number; hasFinancialReferences?: number; applicableIncome: string; applicablePayments: string;
+export type WalletRow = Omit<Wallet, "balance" | "isDefault" | "archived" | "hasFinancialReferences" | "hasSavingsEarmarks" | "income" | "expenses" | "transfers" | "adjustments" | "openingBalanceCorrections"> & {
+  isDefault: number; archived: number; hasFinancialReferences?: number; hasSavingsEarmarks?: number; applicableIncome: string; applicablePayments: string;
   applicableTransfers: string; applicableAdjustments: string;
 };
 
-export function walletFromRow({ applicableIncome, applicablePayments, applicableTransfers, applicableAdjustments, ...row }: WalletRow): Wallet {
+export function walletFromRow({ hasSavingsEarmarks, applicableIncome, applicablePayments, applicableTransfers, applicableAdjustments, ...row }: WalletRow): Wallet {
   return { ...row, balance: sumNativeAmounts([row.openingBalance, ...JSON.parse(applicableIncome) as string[],
     ...(JSON.parse(applicablePayments) as string[]).map(amount => `-${amount}`), ...JSON.parse(applicableTransfers) as string[],
     ...JSON.parse(applicableAdjustments) as string[]]),
-    isDefault: row.isDefault === 1, archived: row.archived === 1, hasFinancialReferences: row.hasFinancialReferences === 1 };
+    isDefault: row.isDefault === 1, archived: row.archived === 1, hasFinancialReferences: row.hasFinancialReferences === 1,
+    ...(hasSavingsEarmarks === 1 && { hasSavingsEarmarks: true }) };
 }
 
 export class NegativeWalletBalance extends RequestError {
