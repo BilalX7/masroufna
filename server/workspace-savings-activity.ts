@@ -1,5 +1,5 @@
 import { formatNativeMinorUnits, nativeMinorUnits } from "../shared/money.ts";
-import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsContribution, type SavingsContributionReview, type SavingsEarmark } from "../shared/savings-goals.ts";
+import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsActivityEntry, type SavingsContributionReview, type SavingsEarmark } from "../shared/savings-goals.ts";
 import type { Currency } from "../shared/expenses.ts";
 import { RequestError } from "./request-error.ts";
 import { netSavedAmount, walletEarmarkAmounts } from "./savings-earmarks.ts";
@@ -18,7 +18,7 @@ const activityQuery = `SELECT a.id, a.goal_id AS goalId, a.amount, a.kind, g.cur
   m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
   FROM savings_activity a JOIN household_members m ON m.id = a.recorded_by JOIN savings_goals g ON g.id = a.goal_id`;
 
-function asEntry(row: ActivityRow): SavingsContribution {
+function asEntry(row: ActivityRow): SavingsActivityEntry {
   return {
     id: row.id, amount: row.amount, currency: row.currency, recordedAt: row.recordedAt,
     wallet: { id: row.walletId, name: row.walletName },
@@ -51,7 +51,7 @@ function releaseWalletQuery(db: D1Database, actor: Membership, walletId: string,
 }
 
 function currentEarmarks(activity: SavingsActivity[], walletNames: Map<string, string>): SavingsEarmark[] {
-  const earmarks = new Map<string, { wallet: SavingsContribution["wallet"]; amount: bigint }>();
+  const earmarks = new Map<string, { wallet: SavingsActivityEntry["wallet"]; amount: bigint }>();
   for (const { wallet, kind, amount } of activity) {
     const minorUnits = nativeMinorUnits(amount);
     const change = kind === "release" ? -minorUnits : minorUnits;
@@ -70,7 +70,7 @@ export async function reviewSavingsActivity(db: D1Database, identity: string | n
     goalCurrency(db, actor, goalId),
     fundingWalletsQuery(db, actor),
     db.prepare(`${activityQuery} WHERE g.workspace_id = ? AND a.goal_id = ? AND EXISTS (${activeWorkspaceMember})
-      ORDER BY a.rowid DESC`).bind(actor.workspaceId, goalId, actor.workspaceId, actor.id),
+      ORDER BY a.recorded_at DESC, a.rowid DESC`).bind(actor.workspaceId, goalId, actor.workspaceId, actor.id),
   ]);
   const goal = goalResult.results[0] as { currency: Currency } | undefined;
   if (!goal) {
@@ -151,7 +151,7 @@ export async function recordSavingsActivity(db: D1Database, identity: string | n
     if (goal.currency !== currency) throw new RequestError("goal-currency-changed", 409);
     const wallet = walletResult.results[0] as ReleaseWallet | undefined;
     if (!wallet || wallet.currency !== goal.currency) throw new RequestError("wallet-unavailable", 409);
-    const guard = releasing ? releaseGuard(wallet) : contributionGuard(walletResult.results[0] as FundingWallet);
+    const guard = releasing ? releaseGuard(wallet) : contributionGuard(wallet as FundingWallet);
     if (nativeMinorUnits(amount) > guard.available) {
       throw new RequestError(releasing ? "release-exceeds-earmark" : "contribution-capacity", 409);
     }

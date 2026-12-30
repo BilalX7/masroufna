@@ -45,7 +45,7 @@ export function WalletForm({ lang, initial, editing, initialCurrency = "USD", pr
   const dialog = useModalDialog(() => { if (!submitting.current && !failure && !warning) onClose(); });
   const currencyChanged = current !== undefined && current.currency !== draft.currency;
   const openingChanged = current !== undefined && current.openingBalance !== parseOpeningBalance(draft.openingBalance);
-  const currencyLocked = current?.hasFinancialReferences || current?.hasSavingsEarmarks;
+  const currencyLocked = current?.hasFinancialReferences || current?.hasSavingsHistory;
   const currencyConflict = currencyChanged && currencyLocked;
 
   function set<K extends keyof WalletInput>(key: K, value: WalletInput[K]) {

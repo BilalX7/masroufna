@@ -27,7 +27,7 @@ export type SavingsGoal = SavingsGoalInput & {
 export type SavingsActivityKind = "contribution" | "release";
 export type SavingsActivityInput = { walletId: string; amount: string; currency: Currency };
 type ContributionWallet = { id: string; name: string };
-export type SavingsContribution = {
+export type SavingsActivityEntry = {
   id: string;
   wallet: ContributionWallet;
   amount: string;
@@ -35,12 +35,12 @@ export type SavingsContribution = {
   recordedAt: string;
   recordedBy: Member;
 };
-export type SavingsActivity = SavingsContribution & { kind: SavingsActivityKind };
+export type SavingsActivity = SavingsActivityEntry & { kind: SavingsActivityKind };
 export type SavingsEarmark = { wallet: ContributionWallet; amount: string };
 export type SavingsContributionReview = {
   currency: Currency;
   activity: SavingsActivity[];
-  contributions: SavingsContribution[];
+  contributions: SavingsActivityEntry[];
   earmarks: SavingsEarmark[];
   wallets: (ContributionWallet & { available: string })[];
 };
