@@ -1,5 +1,6 @@
 import { canManageExpenses, type Currency } from "../shared/expenses.ts";
 import { validateSavingsGoal, type SavingsGoal, type SavingsGoals, type SavingsShortfall } from "../shared/savings-goals.ts";
+import { nativeMinorUnits } from "../shared/money.ts";
 import { goalEarmarkAmounts, netSavedAmount, signedSavingsAmount } from "./savings-earmarks.ts";
 import { fundingWalletsQuery, walletSavingsCoverage, type FundingWallet } from "./workspace-savings-coverage.ts";
 import { requireReviewedRevision } from "./request-revision.ts";
@@ -54,7 +55,7 @@ export async function listSavingsGoals(db: D1Database, identity: string | null):
   const goalShortfalls = new Map<string, SavingsShortfall[]>();
   for (const { goalId, walletId, amounts } of earmarksResult.results as { goalId: string; walletId: string; amounts: string }[]) {
     const shortfall = walletShortfalls.get(walletId);
-    if (!shortfall || netSavedAmount(amounts) === "0") continue;
+    if (!shortfall || nativeMinorUnits(netSavedAmount(amounts)) <= 0n) continue;
     const warnings = goalShortfalls.get(goalId);
     if (warnings) warnings.push(shortfall);
     else goalShortfalls.set(goalId, [shortfall]);

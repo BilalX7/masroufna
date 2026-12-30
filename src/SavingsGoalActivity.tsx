@@ -3,9 +3,10 @@ import { Minus, Plus, X } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
 import { compareAmounts } from "../shared/money.ts";
 import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsActivityEntry, type SavingsContributionReview, type SavingsGoal } from "../shared/savings-goals.ts";
-import { api, failureCode, walletOverviewInvalidated } from "./api.ts";
+import { api, failureCode } from "./api.ts";
 import { copy, errorMessage, numberText, parentName, readableDateTime } from "./copy.ts";
 import { ActionErrorDialog } from "./components/ActionFeedback.tsx";
+import { subscribeToSavingsRefresh } from "./savings-refresh.ts";
 import { SavingsShortfalls } from "./components/SavingsShortfalls.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { ChoicePills } from "./components/ChoicePills.tsx";
@@ -46,19 +47,14 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     }, failure => {
       if (!controller.signal.aborted) setLoadError(failureCode(failure));
     });
-    function refresh() {
+    const unsubscribe = subscribeToSavingsRefresh(() => {
       if (pending.current) return;
       controller.abort();
-      if (document.visibilityState === "visible") setAttempt(value => value + 1);
-    }
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener(walletOverviewInvalidated, refresh);
+      setAttempt(value => value + 1);
+    });
     return () => {
       controller.abort();
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener(walletOverviewInvalidated, refresh);
+      unsubscribe();
     };
   }, [goal.id, attempt]);
 
