@@ -1,0 +1,25 @@
+import { savingsGoalsPath } from "../shared/savings-goals.ts";
+import { json, jsonBody, problem, sameOrigin } from "./http.ts";
+import { isRecordId } from "./request-id.ts";
+import { RequestError } from "./request-error.ts";
+import { createSavingsGoal, editSavingsGoal, listSavingsGoals } from "./workspace-savings-goals.ts";
+
+export async function savingsGoalsResponse(request: Request, url: URL, db: D1Database, identity: string | null) {
+  try {
+    if (url.pathname !== savingsGoalsPath) {
+      const id = url.pathname.slice(savingsGoalsPath.length + 1);
+      if (!isRecordId(id)) return problem("not-found", 404);
+      if (request.method !== "PATCH") return problem("request", 405);
+      if (!sameOrigin(request, url)) return problem("forbidden", 403);
+      return json(await editSavingsGoal(db, identity, id, await jsonBody(request)));
+    }
+    if (request.method === "GET") return json(await listSavingsGoals(db, identity));
+    if (request.method === "POST") {
+      if (!sameOrigin(request, url)) return problem("forbidden", 403);
+      return json(await createSavingsGoal(db, identity, await jsonBody(request), request.headers.get("Idempotency-Key")), 201);
+    }
+    return problem("request", 405);
+  } catch (error) {
+    return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
+  }
+}

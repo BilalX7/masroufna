@@ -1,6 +1,7 @@
 import type { PilotInviteError } from "./pilot-invitations.ts";
 
 export type ErrorCode = "sign-in" | "forbidden" | "not-found" | "expense-submission-used" | "income-submission-used" | "amount" | "currency" |
+  "goal-name" | "goal-deadline" |
   "debt-submission-deleted" | "debt-correction-below-repaid" | "debt-repayment-terms-locked" | "debt-repayment-date" | "debt-repayment-over-balance" | "debt-other-party" | "debt-direction" | "debt-due-date" | "budget-category-unavailable" | "category-budget-reference" |
   "wallet-currency-referenced" | "wallet-currency-review" | "wallet-opening-reason" |
   "wallet-archive-nonzero" | "wallet-replacement-required" | "wallet-replacement-unavailable" | "wallet-delete-referenced" | "wallet-submission-gone" |

@@ -7,6 +7,7 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { debtsPath, openDebtCountPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type OpenDebtCount, type RepaymentDeletionReview } from "../shared/debts.ts";
+import { isSavingsGoalsPath, savingsGoalPath, savingsGoalsPath, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -42,7 +43,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   if (submissionId) headers.set("Idempotency-Key", submissionId);
   const response = await fetch(path, { headers, method: body === undefined ? "GET" : method, body: JSON.stringify(body), signal });
   const workspaceRecordRequest = path.startsWith("/api/expenses") || path === incomePath || path.startsWith(`${incomePath}/`) || path.startsWith(`${incomePath}?`) ||
-    isDebtsPath(path) || path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
+    isDebtsPath(path) || isSavingsGoalsPath(path) || path === transactionsPath || path.startsWith(`${transactionsPath}?`) || isCategoriesPath(path) || path === workspaceExchangeRatePath ||
     path.startsWith(`${monthlyBudgetsPath}?`) || path === walletsPath || path.startsWith(`${walletsPath}/`) ||
     walletMovementPath(path) !== undefined;
   const membershipRequest = path === membersPath || path.startsWith(`${membersPath}/`) || path === workspaceInvitationsPath ||
@@ -152,6 +153,11 @@ export const api = {
     if (typeof summary.workspaceId !== "string" || !Number.isSafeInteger(summary.count) || summary.count < 0) throw new ApiError("unavailable");
     return summary;
   },
+  savingsGoals: (signal?: AbortSignal) => request<SavingsGoals>(savingsGoalsPath, undefined, undefined, signal),
+  createSavingsGoal: (draft: SavingsGoalInput, submissionId: string) =>
+    request<SavingsGoal>(savingsGoalsPath, draft, "POST", undefined, submissionId),
+  editSavingsGoal: (id: string, draft: SavingsGoalInput & { revision: number }) =>
+    request<SavingsGoal>(savingsGoalPath(id), draft, "PATCH"),
   debts: (signal?: AbortSignal) => debtRequest<Debt[]>(debtsPath, undefined, undefined, signal),
   debtDetails: (id: string) => debtRequest<Debt>(debtPath(id)),
   deleteDebt: (id: string, reviewed: DebtDeletionReview) => refreshOpenDebtCountAfter(deleteReviewedRecord(debtPath(id), reviewed)),

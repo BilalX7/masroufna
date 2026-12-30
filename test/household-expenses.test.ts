@@ -5157,3 +5157,91 @@ test("The Workspace open Debt count follows settlement, reopening and deletion a
   await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'viewer'").run();
   assert.equal((await count("viewer")).status, 403);
 });
+
+test("Workspace members can review exact Savings Goal targets before Wallet setup", async t => {
+  const request = localRequests(await testHousehold(t));
+  const submissionId = crypto.randomUUID();
+  const draft = { name: "  Family trip ", targetAmount: "١٬٢٥٠٫٠٥", currency: "USD", deadline: "2020-02-29" };
+  const save = (member: string, body = draft) => request("savings-goals", { member, method: "POST", body, submissionId });
+  assert.equal((await request("savings-goals")).status, 401);
+  assert.deepEqual(await (await request("savings-goals", { member: "viewer" })).json(), {
+    goals: [], fundingCurrencies: [], trackingActive: false,
+  });
+  assert.equal((await save("viewer")).status, 403);
+  for (const [body, error] of [
+    [{ targetAmount: "0" }, "amount"], [{ targetAmount: "-2" }, "amount"], [{ targetAmount: "5.001" }, "amount"],
+    [{ targetAmount: "1e3" }, "amount"], [{ targetAmount: 10 }, "amount"], [{ currency: "EUR" }, "currency"],
+    [{ name: " " }, "goal-name"], [{ deadline: "2026-02-29" }, "goal-deadline"],
+  ] as const) {
+    const response = await save("mom", { ...draft, ...body } as typeof draft);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error });
+  }
+  const creation = await save("dad");
+  assert.equal(creation.status, 201);
+  const goal = await creation.json() as { id: string };
+  assert.ok(goal.id);
+  assert.deepEqual(goal, {
+    id: goal.id, name: "Family trip", targetAmount: "1250.05", currency: "USD",
+    deadline: "2020-02-29", savedAmount: "0", revision: 0,
+  });
+  assert.deepEqual(await (await save("dad")).json(), goal);
+  assert.equal((await save("dad", { ...draft, name: "Another trip" })).status, 409);
+  const lbp = await request("savings-goals", { member: "mom", method: "POST", submissionId: crypto.randomUUID(),
+    body: { name: "New fridge", targetAmount: "999999999999.99", currency: "LBP" } });
+  assert.equal(lbp.status, 201);
+  const secondGoal = await lbp.json() as { targetAmount: string; deadline: string | null };
+  assert.equal(secondGoal.targetAmount, "999999999999.99");
+  assert.equal(secondGoal.deadline, null);
+  const overview = await (await request("savings-goals", { member: "viewer" })).json() as { goals: unknown[]; trackingActive: boolean };
+  assert.equal(overview.trackingActive, false);
+  assert.equal(overview.goals.length, 2);
+  assert.ok(overview.goals.some(entry => JSON.stringify(entry) === JSON.stringify(goal)));
+});
+
+test("Savings Goal edits preserve Workspace isolation and require current write access", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const goals = "savings-goals";
+  const create = (member: string) => request(goals, { member, method: "POST", submissionId: crypto.randomUUID(),
+    body: { name: "School fees", targetAmount: "200", currency: "USD", deadline: "2025-09-01" } });
+  const { id } = await (await create("mom")).json() as { id: string };
+  const path = `${goals}/${id}`;
+  const draft = { name: "Tuition", targetAmount: "20000000.25", currency: "LBP", deadline: null as string | null, revision: 0 };
+  const edit = (member: string, body = draft) => request(path, { member, method: "PATCH", body });
+
+  const token = "a1".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  assert.deepEqual(await (await request(goals, { member: "pilot-other" })).json(), {
+    goals: [], fundingCurrencies: [], trackingActive: false,
+  });
+  assert.equal((await create("pilot-other")).status, 201);
+  assert.equal((await edit("pilot-other")).status, 404);
+  assert.equal((await edit("viewer")).status, 403);
+  assert.equal((await edit("dad", { ...draft, targetAmount: "0" })).status, 400);
+  const edited = await edit("dad");
+  assert.equal(edited.status, 200);
+  const { revision: _, ...fields } = draft;
+  const expected = { id, ...fields, revision: 1, savedAmount: "0" };
+  assert.deepEqual(await edited.json(), expected);
+  assert.equal((await edit("mom")).status, 409);
+  const addedDeadline = await edit("mom", { ...draft, revision: 1, deadline: "2040-02-29" });
+  assert.equal(addedDeadline.status, 200);
+
+  const activation = await request("wallets/activate", { member: "mom", method: "POST", submissionId: crypto.randomUUID(),
+    body: [{ name: "USD Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true }] });
+  assert.equal(activation.status, 200);
+  assert.deepEqual(await (await request(goals, { member: "viewer" })).json(), {
+    goals: [{ ...expected, revision: 2, deadline: "2040-02-29" }], fundingCurrencies: ["USD"], trackingActive: true,
+  });
+  assert.equal((await create("dad")).status, 201);
+
+  await db.prepare("UPDATE household_members SET workspace_role = 'viewer' WHERE id = 'dad'").run();
+  assert.equal((await edit("dad", { ...draft, revision: 2 })).status, 403);
+  assert.equal((await request(goals, { member: "dad" })).status, 200);
+  await db.prepare("UPDATE household_members SET active = 0 WHERE id = 'dad'").run();
+  assert.equal((await request(goals, { member: "dad" })).status, 403);
+  assert.equal((await create("dad")).status, 403);
+  assert.equal((await edit("dad", { ...draft, revision: 2 })).status, 403);
+});

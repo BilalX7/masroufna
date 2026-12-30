@@ -3,6 +3,12 @@ import type { ErrorCode } from "../shared/request-errors.ts";
 
 export const copy = {
   en: {
+    goals: "Goals", goalsSubtitle: "What the family is saving towards", noGoals: "No savings goals yet",
+    newGoal: "New goal", editGoal: "Edit goal", editNamedGoal: "Edit goal {name}", saveGoal: "Save goal",
+    goalName: "Goal name", goalTarget: "Target amount", goalDeadline: "Deadline", goalOptionalDeadline: "Deadline (optional)",
+    goalSaved: "Saved", goalProgress: "Savings progress", goalFunding: "To fund a goal, you’ll need an active Wallet in the goal’s currency.",
+    manageGoalWallets: "Manage Wallets", goalCreated: "Goal created", goalUpdated: "Goal updated", goalSaveFailed: "Couldn’t save goal",
+    goalSaveUncertain: "The goal may have been saved. Review the latest goals before trying again.",
     debts: "Debts", openDebtCountDescription: "Open debts {count}", debtsSubtitle: "What we owe, and what others owe us",
     debtDirections: { "we-owe": "We owe", "owed-to-us": "Owed to us" },
     debtDirection: "Direction", debtView: "Debt view", noDebts: "No debts here",
@@ -265,6 +271,12 @@ export const copy = {
     deleteConflict: "This expense changed. Close this dialog and review it before deleting.",
   },
   ar: {
+    goals: "الأهداف", goalsSubtitle: "شو عم تجمع العيلة لإلو", noGoals: "ما في أهداف ادّخار بعد",
+    newGoal: "هدف جديد", editGoal: "تعديل الهدف", editNamedGoal: "تعديل الهدف {name}", saveGoal: "حفظ الهدف",
+    goalName: "اسم الهدف", goalTarget: "المبلغ المستهدف", goalDeadline: "الموعد المحدّد", goalOptionalDeadline: "الموعد المحدّد (اختياري)",
+    goalSaved: "المبلغ المدّخر", goalProgress: "تقدّم الادّخار", goalFunding: "لتمويل الهدف، بتحتاج لمحفظة نشطة بنفس عملة الهدف.",
+    manageGoalWallets: "إدارة المحافظ", goalCreated: "تم إنشاء الهدف", goalUpdated: "تم تعديل الهدف", goalSaveFailed: "تعذّر حفظ الهدف",
+    goalSaveUncertain: "يمكن يكون الهدف انحفظ. راجع آخر الأهداف قبل ما تجرّب مرّة تانية.",
     debts: "الديون", openDebtCountDescription: "عدد الديون المفتوحة {count}", debtsSubtitle: "شو علينا، وشو إلنا",
     debtDirections: { "we-owe": "علينا", "owed-to-us": "إلنا" },
     debtDirection: "الاتجاه", debtView: "عرض الديون", noDebts: "ما في ديون هون",
@@ -529,6 +541,8 @@ export const copy = {
 };
 
 const errors: Record<ErrorCode, Record<Language, string>> = {
+  "goal-name": { en: "Enter a goal name of up to 120 characters.", ar: "أدخل اسمًا للهدف لا يتجاوز ١٢٠ حرفًا." },
+  "goal-deadline": { en: "Enter a valid date.", ar: "أدخل تاريخًا صالحًا." },
   "debt-correction-below-repaid": { en: "Enter an amount at least as large as the recorded repayments.", ar: "أدخل مبلغ ما يقلّ عن مجموع الدفعات المسجّلة." },
   "debt-repayment-terms-locked": { en: "Currency and direction are locked once a repayment is recorded.", ar: "ما فيك تغيّر العملة أو الاتجاه بعد تسجيل دفعة." },
   "debt-submission-deleted": { en: "This record was deleted. Review Debts before starting a new entry.", ar: "هالسجلّ انحذف. راجع الديون قبل ما تبلّش سجلّ جديد." },

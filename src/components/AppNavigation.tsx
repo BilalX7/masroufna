@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Ellipsis, HandCoins, Home, Plus, Settings, Users, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Ellipsis, Goal, HandCoins, Home, Plus, Settings, Users, Wallet, type LucideIcon } from "lucide-react";
 import logo from "../../assets/brand/masroufna-logo.png";
 import type { Language } from "../../shared/expenses.ts";
 import type { TransactionType } from "../../shared/transactions.ts";
@@ -10,7 +10,7 @@ import { Button } from "./ui.tsx";
 
 export const transactionTabs = ["transactions", "history", "income"] as const;
 export type TransactionTab = typeof transactionTabs[number];
-export type Destination = "month" | TransactionTab | "members" | "settings" | "wallets" | "debts";
+export type Destination = "month" | TransactionTab | "members" | "settings" | "wallets" | "goals" | "debts";
 export type AddTarget = TransactionType | "choose";
 
 export function isTransactionTab(destination: Destination): destination is TransactionTab {
@@ -103,6 +103,7 @@ export function AppNavigation({ lang, workspaceId, current, onNavigate, onAdd, a
   const addTarget = current === "history" ? "expense" : current === "income" ? "income" : "choose";
   const addLabel = addTarget === "expense" ? t.addExpense : addTarget === "income" ? t.addIncome : t.addTransaction;
   const transactions = <NavigationItem label={t.transactions} icon={ArrowLeftRight} current={isTransactionTab(current)} onClick={() => navigate("transactions")} />;
+  const wallets = <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => navigate("wallets")} />;
   const debts = <NavigationItem debtCount={debtCount} label={t.debts} icon={HandCoins} current={current === "debts"} onClick={() => navigate("debts")} />;
   return <nav className="app-navigation" aria-label={t.navigation} data-can-add={Boolean(onAdd)} data-owner={isOwner}>
     <div className="mb-4 hidden items-center gap-2.5 px-2 py-3 text-base font-bold lg:flex">
@@ -119,8 +120,9 @@ export function AppNavigation({ lang, workspaceId, current, onNavigate, onAdd, a
       aria-label={addLabel} aria-haspopup="dialog" onClick={event => onAdd(addTarget, event.currentTarget)} disabled={addDisabled}>
       <Plus size={28} strokeWidth={1.8} aria-hidden="true" />
     </Button>}
-    <NavigationItem label={t.wallets} icon={Wallet} current={current === "wallets"} onClick={() => navigate("wallets")} />
+    <NavigationItem label={t.goals} icon={Goal} current={current === "goals"} onClick={() => navigate("goals")} />
     <div className="hidden lg:contents">
+      {wallets}
       {debts}
       {isOwner && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => navigate("members")} />}
       <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => navigate("settings")} />
@@ -130,7 +132,7 @@ export function AppNavigation({ lang, workspaceId, current, onNavigate, onAdd, a
     }}>
       <button ref={moreButton} type="button" className="app-navigation-item w-full" aria-expanded={moreOpen}
         aria-description={moreOpen ? undefined : debtCount?.description}
-        aria-controls={moreOpen ? "app-navigation-more" : undefined} aria-current={current === "debts" || current === "members" || current === "settings" ? "page" : undefined}
+        aria-controls={moreOpen ? "app-navigation-more" : undefined} aria-current={current === "wallets" || current === "debts" || current === "members" || current === "settings" ? "page" : undefined}
         onClick={() => setMoreOpen(open => !open)}>
         <span className="flex items-center gap-1">
           <Ellipsis size={20} strokeWidth={1.8} aria-hidden />
@@ -139,6 +141,7 @@ export function AppNavigation({ lang, workspaceId, current, onNavigate, onAdd, a
         {t.more}
       </button>
       {moreOpen && <div id="app-navigation-more" className="app-navigation-menu absolute end-0 bottom-full mb-3 grid min-w-36 gap-1 rounded-2xl border border-border bg-card p-2 shadow-lg">
+        {wallets}
         {debts}
         {isOwner && <NavigationItem label={t.members} icon={Users} current={current === "members"} onClick={() => navigate("members")} />}
         <NavigationItem label={t.settings} icon={Settings} current={current === "settings"} onClick={() => navigate("settings")} />

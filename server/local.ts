@@ -1,3 +1,5 @@
+import { isSavingsGoalsPath } from "../shared/savings-goals.ts";
+import { savingsGoalsResponse } from "./savings-goals-http.ts";
 import type { Member, Session } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotDemoAccounts, pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import { workspaceDemoAccounts } from "../shared/workspace-invitations.ts";
@@ -75,6 +77,7 @@ export default {
       if (isWalletMovementPath(url.pathname)) return walletMovementResponse(request, url, env.DB, identity);
       if (isWalletsPath(url.pathname)) return walletsResponse(request, env.DB, identity);
       if (url.pathname === workspaceExchangeRatePath) return workspaceExchangeRateResponse(request, env.DB, identity);
+      if (isSavingsGoalsPath(url.pathname)) return savingsGoalsResponse(request, url, env.DB, identity);
       if (isDebtsPath(url.pathname)) return debtsResponse(request, url, env.DB, identity);
       if (url.pathname === monthlyBudgetsPath) return monthlyBudgetResponse(request, url, env.DB, identity);
       if (isCategoriesPath(url.pathname)) return categoriesResponse(request, env.DB, identity);
