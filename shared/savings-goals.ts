@@ -27,14 +27,16 @@ export type SavingsGoals = {
   trackingActive: boolean;
 };
 
+export const goalFieldsByError = { "goal-name": "name", amount: "targetAmount", currency: "currency", "goal-deadline": "deadline" } as const;
+
 export function validateSavingsGoal(input: unknown) {
   const fields = (input && typeof input === "object" ? input : {}) as Partial<Record<keyof SavingsGoalInput, unknown>>;
   const name = typeof fields.name === "string" ? fields.name.trim() : "";
-  if (!name || name.length > maxGoalNameLength) return { error: "goal-name", field: "name" } as const;
+  if (!name || name.length > maxGoalNameLength) return { error: "goal-name" } as const;
   const { currency, deadline } = fields;
-  if (currency !== "USD" && currency !== "LBP") return { error: "currency", field: "currency" } as const;
+  if (currency !== "USD" && currency !== "LBP") return { error: "currency" } as const;
   const targetAmount = parseAmount(fields.targetAmount);
-  if (targetAmount === null) return { error: "amount", field: "targetAmount" } as const;
-  if (deadline != null && !isCalendarDate(deadline)) return { error: "goal-deadline", field: "deadline" } as const;
+  if (targetAmount === null) return { error: "amount" } as const;
+  if (deadline != null && !isCalendarDate(deadline)) return { error: "goal-deadline" } as const;
   return { value: { name, targetAmount, currency, deadline: deadline ?? null } } as const;
 }

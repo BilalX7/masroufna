@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Goal, Pencil, Plus, Wallet, X } from "lucide-react";
-import { maxGoalNameLength, validateSavingsGoal, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
+import { goalFieldsByError, maxGoalNameLength, validateSavingsGoal, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import type { Language } from "../shared/expenses.ts";
 import { budgetProgress } from "../shared/money.ts";
 import { api, failureCode } from "./api.ts";
@@ -41,7 +41,8 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
   function saved(goal: SavingsGoal) {
     setOverview(current => current && {
       ...current,
-      goals: draft?.goal ? current.goals.map(entry => entry.id === goal.id ? goal : entry) : [goal, ...current.goals],
+      goals: current.goals.some(entry => entry.id === goal.id)
+        ? current.goals.map(entry => entry.id === goal.id ? goal : entry) : [goal, ...current.goals],
     });
     setDraft(null);
     showSuccess({ title: draft?.goal ? t.goalUpdated : t.goalCreated, detail: <bdi>{goal.name}</bdi> });
@@ -51,7 +52,7 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
   const addGoal = () => setDraft({});
   const showFunding = overview && (overview.goals.length === 0 ? overview.fundingCurrencies.length < 2 :
     overview.goals.some(goal => !overview.fundingCurrencies.includes(goal.currency)));
-  const addButton = <Button className="rounded-full" onClick={addGoal} aria-haspopup="dialog"><Plus size={18} aria-hidden />{t.newGoal}</Button>;
+  const addButton = <Button className="rounded-full" onClick={addGoal} aria-haspopup="dialog"><Plus size={18} strokeWidth={1.8} aria-hidden />{t.newGoal}</Button>;
 
   return <section aria-labelledby="goals-title">
     <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-end sm:justify-between">
@@ -61,7 +62,7 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
       </div>
       {canManage && overview && overview.goals.length > 0 && <div>{addButton}</div>}
     </header>
-    {error != null && <div role="alert" className="history-card grid justify-items-start gap-3 p-5">
+    {error != null && <div role="alert" className="history-card grid justify-items-start gap-3 bg-coral-soft! p-5 text-destructive">
       <p>{errorMessage(error, lang)}</p>
       <Button variant="outline" className="rounded-full" onClick={reload}>{t.retry}</Button>
     </div>}
@@ -69,7 +70,7 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
     {overview?.goals.length === 0 && <div className="history-card flex flex-col items-center px-6 py-14 text-center">
       <div className="relative mb-5">
         <div className="absolute -inset-3 rounded-full bg-gold-soft blur-xl" />
-        <span className="relative grid size-20 place-items-center rounded-[1.75rem] bg-primary-soft text-primary">
+        <span className="relative grid size-20 place-items-center rounded-[1.75rem] bg-[var(--primary-soft)] text-primary">
           <Goal size={40} strokeWidth={1.8} aria-hidden />
         </span>
       </div>
@@ -83,11 +84,15 @@ export function SavingsGoalsScreen({ lang, canManage, isOwner, onOpenWallets }: 
     {showFunding && <aside className="history-card mt-4 flex flex-wrap items-center justify-between gap-3 p-5">
       <p className="text-sm text-muted-foreground">{t.goalFunding}</p>
       {isOwner && <Button variant="outline" className="rounded-full" onClick={onOpenWallets}>
-        <Wallet size={18} aria-hidden />{overview.trackingActive ? t.manageGoalWallets : t.setUpWallets}
+        <Wallet size={18} strokeWidth={1.8} aria-hidden />{overview.trackingActive ? t.manageGoalWallets : t.setUpWallets}
       </Button>}
     </aside>}
     {canManage && draft && <GoalForm lang={lang} goal={draft.goal} onClose={() => setDraft(null)}
-      onSaved={saved} onReview={() => { setDraft(null); reload(); requestAnimationFrame(() => heading.current?.focus()); }} />}
+      onSaved={saved} onReview={async () => {
+        const latest = await api.savingsGoals();
+        setOverview(latest);
+        return latest.goals;
+      }} />}
   </section>;
 }
 
@@ -97,7 +102,7 @@ function GoalCard({ goal, lang, onEdit }: { goal: SavingsGoal; lang: Language; o
     <div className="flex flex-wrap items-start justify-between gap-2">
       <h2 dir="auto" className="min-w-0 text-lg font-semibold [overflow-wrap:anywhere]">{goal.name}</h2>
       {onEdit && <Button variant="outline" className="rounded-full text-sm" aria-haspopup="dialog"
-        aria-label={t.editNamedGoal.replace("{name}", goal.name)} onClick={onEdit}><Pencil size={16} aria-hidden />{t.editGoal}</Button>}
+        aria-label={t.editNamedGoal.replace("{name}", goal.name)} onClick={onEdit}><Pencil size={16} strokeWidth={1.8} aria-hidden />{t.editGoal}</Button>}
     </div>
     <dl className="grid gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2"><dt className="text-sm text-muted-foreground">{t.goalSaved}</dt>
@@ -106,7 +111,9 @@ function GoalCard({ goal, lang, onEdit }: { goal: SavingsGoal; lang: Language; o
         <dd><Amount value={goal.targetAmount} currency={goal.currency} className="money font-semibold" /></dd></div>
       {goal.deadline && <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <dt className="text-sm text-muted-foreground">{t.goalDeadline}</dt>
-        <dd><time dir="ltr" className="money" dateTime={goal.deadline}>{readableDate(goal.deadline, lang)}</time></dd>
+        <dd><time dir="ltr" className="money" dateTime={goal.deadline}>
+          <bdi dir={lang === "ar" ? "rtl" : "ltr"}>{readableDate(goal.deadline, lang)}</bdi>
+        </time></dd>
       </div>}
     </dl>
     <progress className="goal-progress h-2 w-full overflow-hidden rounded-full" aria-label={t.goalProgress}
@@ -114,11 +121,10 @@ function GoalCard({ goal, lang, onEdit }: { goal: SavingsGoal; lang: Language; o
   </article>;
 }
 
-const goalFieldsByError = { "goal-name": "name", amount: "targetAmount", currency: "currency", "goal-deadline": "deadline" } as const;
 type GoalField = keyof SavingsGoalInput;
 
 function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
-  lang: Language; goal?: SavingsGoal; onClose: () => void; onSaved: (goal: SavingsGoal) => void; onReview: () => void;
+  lang: Language; goal?: SavingsGoal; onClose: () => void; onSaved: (goal: SavingsGoal) => void; onReview: () => Promise<SavingsGoal[]>;
 }) {
   const t = copy[lang];
   const id = useId();
@@ -128,6 +134,9 @@ function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
   const [fieldError, setFieldError] = useState<{ field: GoalField; code: unknown } | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [needsReview, setNeedsReview] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [reviewFailed, setReviewFailed] = useState(false);
+  const [reviewed, setReviewed] = useState<SavingsGoal[] | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [submissionId] = useState(() => crypto.randomUUID());
@@ -149,15 +158,18 @@ function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
     setFieldError({ field, code });
     const control = field === "name" ? name.current : field === "targetAmount" ? amount.current :
       field === "deadline" ? deadline.current : dialog.ref.current?.querySelector<HTMLInputElement>("input[name=currency]:checked");
-    control?.focus();
+    requestAnimationFrame(() => control?.focus());
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
     if (needsReview) { setFailure("unavailable"); return; }
+    if (deadline.current?.validity.badInput) { invalid("deadline", "goal-deadline"); return; }
+    setReviewed(null);
+    setReviewFailed(false);
     const result = validateSavingsGoal({ ...draft, deadline: draft.deadline || null });
-    if (result.error !== undefined) { invalid(result.field, result.error); return; }
+    if (result.error !== undefined) { invalid(goalFieldsByError[result.error], result.error); return; }
     setFieldError(null);
     inFlight.current = true;
     setBusy(true);
@@ -179,6 +191,20 @@ function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
     }
   }
 
+  async function reviewLatest() {
+    setChecking(true);
+    setReviewFailed(false);
+    try {
+      const latest = await onReview();
+      setReviewed(latest.filter(entry => goal ? entry.id === goal.id : entry.name === draft.name.trim()));
+      if (!goal || latest.some(entry => entry.id === goal.id && entry.revision === goal.revision)) setNeedsReview(false);
+    } catch {
+      setReviewFailed(true);
+    } finally {
+      setChecking(false);
+    }
+  }
+
   const fieldMessage = (field: GoalField) => fieldError?.field === field && <p id={`${id}-${field}-error`} role="alert" className="text-sm text-destructive">
     {errorMessage(fieldError.code, lang)}
   </p>;
@@ -190,7 +216,7 @@ function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
       <form onSubmit={submit} noValidate className="expense-dialog-body grid gap-4">
         <div className="flex items-center justify-between gap-2">
           <h2 id={`${id}-title`} className="text-xl font-bold">{goal ? t.editGoal : t.newGoal}</h2>
-          <Button variant="ghost" className="rounded-full p-2" aria-label={t.close} disabled={busy} onClick={close}><X size={20} aria-hidden /></Button>
+          <Button variant="ghost" className="rounded-full p-2" aria-label={t.close} disabled={busy} onClick={close}><X size={20} strokeWidth={1.8} aria-hidden /></Button>
         </div>
         <fieldset className="grid min-w-0 gap-4" disabled={busy}>
           <label className="grid gap-1.5 text-sm font-semibold">
@@ -221,9 +247,16 @@ function GoalForm({ lang, goal, onClose, onSaved, onReview }: {
     </dialog>
     {failure != null && <ActionErrorDialog lang={lang} title={t.goalSaveFailed}
       description={failure === "unavailable" ? t.goalSaveUncertain : failure === "conflict" ? t.currentRecordChanged : errorMessage(failure, lang)}
-      onDismiss={() => setFailure(null)} actions={<>
-        <Button variant="outline" onClick={() => setFailure(null)}>{t.backToDraft}</Button>
-        {(failure === "unavailable" || failure === "conflict") && <Button onClick={onReview}>{t.discardDraftAndView}</Button>}
-      </>} />}
+      pending={checking} onDismiss={() => setFailure(null)} actions={<>
+        <Button variant="outline" disabled={checking} onClick={() => setFailure(null)}>{t.backToDraft}</Button>
+        {(failure === "unavailable" || failure === "conflict") && !reviewed &&
+          <Button disabled={checking} onClick={reviewLatest}>{checking ? t.loading : t.reviewRecords}</Button>}
+      </>}>
+        {reviewFailed && <p role="alert" className="text-sm text-destructive">{t.goalReviewFailed}</p>}
+        {reviewed && <div className="grid max-h-56 gap-2 overflow-y-auto text-start">
+          <p className="text-sm font-semibold">{reviewed.length ? t.reviewedGoals : t.noMatchingGoals}</p>
+          {reviewed.map(entry => <GoalCard key={entry.id} goal={entry} lang={lang} />)}
+        </div>}
+      </ActionErrorDialog>}
   </>;
 }

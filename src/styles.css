@@ -196,8 +196,8 @@ button, input, select { font: inherit; }
     .budget-progress-fill { inline-size: 0; }
   }
   :is(.home-page, .history-page, .income-page, .transactions-page, .members-page, .settings-page, .wallets-page, .goals-page, .invitation-page) { animation: page-appear 300ms ease-out; }
-  :is(.members-page, .settings-page, .wallets-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
-  :is(.members-page, .settings-page, .wallets-page, .invitation) [data-slot="button"]:active { scale: .95; }
+  :is(.members-page, .settings-page, .wallets-page, .goals-page, .invitation) [data-slot="button"] { transition: background-color 200ms ease, scale 200ms ease; }
+  :is(.members-page, .settings-page, .wallets-page, .goals-page, .invitation) [data-slot="button"]:active { scale: .95; }
 }
 @keyframes page-appear {
   from { opacity: 0; translate: 0 .6rem; }
@@ -317,5 +317,5 @@ html:has(.expense-dialog[open]) { overflow: hidden; }
 
 .goal-progress { appearance: none; background: var(--muted); }
 .goal-progress::-webkit-progress-bar { background: var(--muted); }
-.goal-progress::-webkit-progress-value { background: var(--gold); }
-.goal-progress::-moz-progress-bar { background: var(--gold); }
+.goal-progress::-webkit-progress-value { background: var(--brand-gold); }
+.goal-progress::-moz-progress-bar { background: var(--brand-gold); }
