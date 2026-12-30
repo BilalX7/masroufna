@@ -54,7 +54,7 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
   }
   const data = response.headers.get("Content-Type")?.includes("application/json") ? await response.json() : null;
   const code = data && typeof data === "object" && "error" in data ? data.error : undefined;
-  if (!signal?.aborted && workspaceRecordRequest && (response.ok || response.status === 403 || code === "payer")) {
+  if (!signal?.aborted && workspaceRecordRequest && ((response.ok && path !== openDebtCountPath) || response.status === 403 || code === "payer")) {
     window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));
   }
   if (!signal?.aborted && membershipRequest && response.status === 403) window.dispatchEvent(new Event(workspaceAccessNeedsRefresh));

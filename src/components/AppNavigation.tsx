@@ -17,35 +17,47 @@ export function isTransactionTab(destination: Destination): destination is Trans
   return transactionTabs.some(tab => tab === destination);
 }
 
+const openDebtCountRefreshMs = 30_000;
+
 function useOpenDebtCount(workspaceId: string) {
   const [summary, setSummary] = useState<OpenDebtCount | null>(null);
   useEffect(() => {
     let pending: AbortController | undefined;
     function refresh() {
       pending?.abort();
+      if (document.visibilityState !== "visible") return;
       const request = new AbortController();
       pending = request;
       api.openDebtCount(request.signal).then(result => {
         if (!request.signal.aborted) setSummary(result.workspaceId === workspaceId ? result : null);
       }, () => {
         if (!request.signal.aborted) setSummary(null);
+      }).finally(() => {
+        if (pending === request) pending = undefined;
       });
     }
 
     refresh();
     window.addEventListener(openDebtCountInvalidated, refresh);
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    // Other Workspace members can change the count while this tab remains open.
+    const timer = window.setInterval(() => {
+      if (!pending && document.visibilityState === "visible") refresh();
+    }, openDebtCountRefreshMs);
     return () => {
       pending?.abort();
       window.removeEventListener(openDebtCountInvalidated, refresh);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.clearInterval(timer);
     };
   }, [workspaceId]);
   return summary?.workspaceId === workspaceId ? summary.count : 0;
 }
 
 function DebtCountBadge({ number }: { number: string }) {
-  return <span aria-hidden="true" dir="ltr" className="money grid min-h-5 min-w-5 shrink-0 place-items-center rounded-full bg-destructive px-1.5 text-xs leading-none font-semibold text-white">
+  return <span aria-hidden="true" dir="ltr" className="money grid min-h-5 min-w-5 shrink-0 place-items-center rounded-full bg-destructive px-1.5 text-xs leading-none font-semibold text-destructive-foreground">
     {number}
   </span>;
 }

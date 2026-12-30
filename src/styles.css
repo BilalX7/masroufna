@@ -12,6 +12,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-surface: var(--destructive-surface);
   --color-sage-soft: var(--sage-soft);
   --color-coral-soft: var(--coral-soft);
@@ -30,6 +31,7 @@
   --input: #708073;
   --ring: #146047;
   --destructive: #9b292a;
+  --destructive-foreground: oklch(0.985 0.008 80);
   --destructive-surface: #fef2f2;
   --accent: #89dfa4;
   --sage-soft: oklch(0.940 0.030 150);
