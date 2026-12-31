@@ -26,7 +26,7 @@ export const hostedAppPath = "/app";
 export const firstMonth = "0001-01";
 export const lastMonth = "9999-12";
 
-export const isHostedAppPath = (pathname: string) => pathname === hostedAppPath || pathname === `${hostedAppPath}/`;
+export const isHostedAppPath = (pathname: string) => pathname === hostedAppPath || pathname.startsWith(`${hostedAppPath}/`);
 
 export function isMonth(value: unknown): value is string {
   return typeof value === "string" && /^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value);

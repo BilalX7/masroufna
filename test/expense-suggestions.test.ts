@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { suggestExpense } from "../src/expense-suggestions.ts";
+import { suggestExpense } from "../src/features/expenses/expense-suggestions.ts";
 import { categories } from "../shared/expenses.ts";
 import type { CatalogCategory, CategoryCatalog } from "../shared/categories.ts";
 

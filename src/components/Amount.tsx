@@ -1,6 +1,6 @@
 import type { Currency, Language } from "../../shared/expenses.ts";
 import { maxExchangeRateDecimals, usdEquivalent } from "../../shared/money.ts";
-import { copy, numberText } from "../copy.ts";
+import { copy, numberText } from "../i18n/copy.ts";
 import { cn } from "../lib/utils.ts";
 
 export function Amount({ value, currency, minimumFractionDigits = 0, signDisplay, className, localizedCurrency }: {

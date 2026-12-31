@@ -1,6 +1,6 @@
 import { isSavingsGoalsPath } from "../shared/savings-goals.ts";
 import { savingsGoalsResponse } from "./savings-goals-http.ts";
-import type { Member, Session } from "../shared/expenses.ts";
+import { isHostedAppPath, type Member, type Session } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotDemoAccounts, pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import { workspaceDemoAccounts } from "../shared/workspace-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
@@ -36,6 +36,7 @@ async function signedOutSession(db: D1Database): Promise<Session> {
 export default {
   async fetch(request: Request, env: Env & { DB: D1Database }): Promise<Response> {
     const url = new URL(request.url);
+    if (isHostedAppPath(url.pathname)) return env.ASSETS.fetch(new Request(new URL("/", url), request));
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return problem("forbidden", 403);
     const cookieValue = request.headers.get("Cookie")?.split(";").map(value => value.trim())

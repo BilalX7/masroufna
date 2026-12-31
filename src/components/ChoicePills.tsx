@@ -1,5 +1,5 @@
 import type { Currency, Language } from "../../shared/expenses.ts";
-import { copy } from "../copy.ts";
+import { copy } from "../i18n/copy.ts";
 
 export function ChoicePills<Value extends string>({ label, name, value, choices, onChange, invalid, variant }: {
   label: string;

@@ -20,6 +20,15 @@ For a duplicate or mistaken entry, choose **Delete expense** and confirm. This p
 
 The local database and demo sign-in are for test data. The dev server binds to loopback. The hosted Worker uses Cloudflare Access and checks active Workspace Membership and its role on every Expense request.
 
+## Frontend structure
+
+- `src/app/` contains the app shell, route definitions, navigation, and sign-in.
+- `src/features/` groups screens, forms, and hooks by feature. Shared ledger behavior lives in `src/features/transactions/`, while Expense and Income entry have their own folders.
+- `src/components/` contains reusable UI such as buttons, amount displays, and action feedback.
+- `src/i18n/` contains English and Arabic copy and formatting. `src/lib/` contains the browser API client and general helpers.
+
+The browser entry point is `src/main.tsx`. The Worker remains in `server/`, and types and logic shared by the browser and Worker remain in `shared/`.
+
 ## Pilot Invitations
 
 Run `npm run db:local` before issuing a local invitation. Use the origin printed by Vite if its port differs from the example.
@@ -47,7 +56,7 @@ The microphone records up to 12 seconds and sends the clip through Masroufna’s
 
 ## Private release
 
-Confirm the account is on Workers Free and the owner approves the payment-details step for Zero Trust Free before provisioning. Enable email one-time PIN in Zero Trust. Configure one self-hosted Access application for the Worker hostname at `/app`, `/api`, and `/api/*`. Select **One-time PIN** as the application's only login method. Allow the two parents' exact email addresses and leave the landing page at `/` public. Keep the Access cookie path setting disabled so the same session covers the app and API. [Cloudflare Zero Trust setup](https://developers.cloudflare.com/cloudflare-one/setup/) · [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) · [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
+Confirm the account is on Workers Free and the owner approves the payment-details step for Zero Trust Free before provisioning. Enable email one-time PIN in Zero Trust. Configure one self-hosted Access application for the Worker hostname at `/app`, `/app/*`, `/api`, and `/api/*`. Select **One-time PIN** as the application's only login method. Allow the two parents' exact email addresses and leave the landing page at `/` public. Keep the Access cookie path setting disabled so the same session covers the app and API. [Cloudflare Zero Trust setup](https://developers.cloudflare.com/cloudflare-one/setup/) · [Cloudflare Access for Workers](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) · [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/)
 
 Use a dedicated hosted D1 database and apply the migrations in `db/migrations`. For a fresh database, create two active members under one household ID, with `workspace_role` set to `owner` and `editor` respectively. Use stable member IDs and identity IDs of the form `access:<lowercase email>`. Keep the email addresses in Cloudflare and D1.
 

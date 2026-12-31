@@ -1,6 +1,6 @@
 import { isSavingsGoalsPath } from "../shared/savings-goals.ts";
 import { savingsGoalsResponse } from "./savings-goals-http.ts";
-import { isHostedAppPath } from "../shared/expenses.ts";
+import { hostedAppPath, isHostedAppPath } from "../shared/expenses.ts";
 import { pilotAcceptancePath, pilotInvitationReviewPath } from "../shared/pilot-invitations.ts";
 import { transactionsPath } from "../shared/transactions.ts";
 import { isWalletMovementPath, walletMovementResponse } from "./http.ts";
@@ -25,7 +25,11 @@ export default {
 
     const identity = env.DB ? await accessIdentity(request, env.ACCESS_ISSUER, env.ACCESS_AUDIENCE) : null;
     if (appPage) {
-      if (!identity) return Response.redirect(new URL("/", url), 303);
+      if (!identity) {
+        const landing = new URL("/", url);
+        if (url.pathname !== hostedAppPath) landing.searchParams.set("returnTo", url.pathname + url.search);
+        return Response.redirect(landing, 303);
+      }
       const assets = await env.ASSETS.fetch(new Request(new URL("/", url), request));
       const response = new Response(assets.body, assets);
       response.headers.set("Cache-Control", "no-store");

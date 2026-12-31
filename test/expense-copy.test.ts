@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { historyResultCount, numberText, readableDate, readableDateTime } from "../src/copy.ts";
+import { historyResultCount, numberText, readableDate, readableDateTime } from "../src/i18n/copy.ts";
 
 test("Arabic expense amounts and dates display English digits without changing the date language", () => {
   assert.equal(numberText("90000"), "90,000");

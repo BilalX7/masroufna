@@ -21,7 +21,7 @@ export default defineConfig({
     compatibilityDate: "2026-11-01",
     workersDev: !!d1Id,
     previewUrls: false,
-    assets: { runWorkerFirst: ["/app", "/app/", "/api", "/api/*"] },
+    assets: { runWorkerFirst: ["/app", "/app/*", "/api", "/api/*"] },
     env: { ASSETS: { type: "assets" }, ...hosting },
   },
 });

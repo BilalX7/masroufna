@@ -2,7 +2,7 @@ import { AlertCircle, AlertTriangle, Check, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Language } from "../../shared/expenses.ts";
-import { copy } from "../copy.ts";
+import { copy } from "../i18n/copy.ts";
 import { useModalDialog } from "./useModalDialog.ts";
 import "./action-feedback.css";
 

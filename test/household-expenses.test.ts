@@ -8,7 +8,7 @@ import type { Expense, ExpenseDetails, ExpenseHistoryPage, MonthReview, Session 
 import type { Income, IncomeDetails } from "../shared/income.ts";
 import type { TransactionHistoryPage } from "../shared/transactions.ts";
 import { catalogCategoryName, type CatalogCategory, type CategoryCatalog } from "../shared/categories.ts";
-import { suggestExpense } from "../src/expense-suggestions.ts";
+import { suggestExpense } from "../src/features/expenses/expense-suggestions.ts";
 import { householdExpenses } from "../server/household-expenses.ts";
 import hostedWorker from "../server/index.ts";
 import localWorker from "../server/local.ts";
@@ -2730,7 +2730,14 @@ test("hosted requests use the verified identity's active Workspace Membership fo
   const { token, send, audience } = await hostedRequests(t, db, "masroufna-tests");
 
   assert.equal((await send("/")).status, 200);
-  assert.equal((await send("/app")).status, 303);
+  const appPaths = ["/app", "/app/goals", "/app/transactions", "/app/wallets/" + own.id];
+  for (const path of appPaths) {
+    const response = await send(path);
+    assert.equal(response.status, 303, path);
+    const landing = new URL(response.headers.get("Location")!);
+    assert.equal(landing.pathname, "/", path);
+    assert.equal(landing.searchParams.get("returnTo"), path === "/app" ? null : path, path);
+  }
   const november = "/api/expenses?month=2026-11";
   assert.equal((await send(november)).status, 401);
   assert.equal((await send("/api/transactions")).status, 401);
@@ -2744,9 +2751,11 @@ test("hosted requests use the verified identity's active Workspace Membership fo
   const [header, claims, signature] = approved.split(".");
   const invalidSignature = (signature[0] === "A" ? "B" : "A") + signature.slice(1);
   assert.equal((await send(november, `${header}.${claims}.${invalidSignature}`)).status, 401);
-  const app = await send("/app", approved);
-  assert.equal(app.status, 200);
-  assert.equal(app.headers.get("Cache-Control"), "no-store");
+  for (const path of appPaths) {
+    const app = await send(path, approved);
+    assert.equal(app.status, 200, path);
+    assert.equal(app.headers.get("Cache-Control"), "no-store", path);
+  }
   const session = await send("/api/session", approved);
   const membership = await session.json() as Session;
   assert.ok(membership.parent);
