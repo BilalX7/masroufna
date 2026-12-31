@@ -93,3 +93,4 @@ Ticket numbers follow the issue tracker within each feature.
 - [02 — Contribute from a Wallet and see progress](savings-goals/02-contribute-from-a-wallet-and-see-progress.md)
 - [03 — Release earmarked savings](savings-goals/03-release-earmarked-savings.md)
 - [04 — See when a Wallet cannot cover its earmarks](savings-goals/04-show-wallet-earmark-shortfalls.md)
+- [05 — Correct or delete savings activity](savings-goals/05-correct-or-delete-savings-activity.md)
