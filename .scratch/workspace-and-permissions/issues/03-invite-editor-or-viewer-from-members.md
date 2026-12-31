@@ -14,4 +14,4 @@
 
 ## Comments
 
-Implemented in `805296a` and reviewed against `e063b7e`. The review corrected the invitation expiry and heading typography, aligned the icons with Lovable, and reused the shared invitation route prefix. Local D1 tests and the English and Arabic browser walkthrough passed. Hosted sign-in rehearsal remains in Ticket 05. [Learning note](../../../docs/tickets/workspace-and-permissions/03-invite-editor-or-viewer-from-members.md)
+Implemented in `805296a` and reviewed against `e063b7e`. The review corrected the invitation expiry and heading typography, aligned the icons with Lovable, and reused the shared invitation route prefix. Local D1 tests and the English and Arabic browser walkthrough passed. Hosted sign-in rehearsal remains in Ticket 05. [Learning note](../../../docs/tickets/03-invite-editor-or-viewer-from-members.md)

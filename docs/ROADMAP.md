@@ -21,7 +21,7 @@ The five [Transaction Ledgers tickets](tickets/README.md) are complete. All subs
 | 3 | Wallets and Balances | Track actual USD and LBP balances, opening balances, Wallet-linked Transactions, transfers, currency exchange and balance adjustments. Define transfer rules before calculating balances. |
 | 4 | Monthly Budgets | Set overall and Category spending limits and compare actual spending with the selected month's budget. |
 | 5 | Recurring Bills and Planned Income | Schedule recurring obligations and expected receipts, track due dates and connect actual Payments or Income to their schedule. |
-| 6 | [Debts and Loans](../.scratch/debts-and-loans/spec.md) | Track amounts owed and receivable in USD or LBP, with one optional due date, partial repayments and remaining balances. |
+| 6 | Debts and Loans | Track amounts owed and receivable, repayment schedules, partial settlements and remaining obligations. |
 | 7 | Savings Goals | Set targets and deadlines, track contributions and progress, and define a protected emergency reserve. |
 | 8 | Available Money | Calculate the money the household can spend today after accounting for Wallet balances, existing commitments and its protected reserve. |
 | 9 | Financial Calendar | Show upcoming bills, expected Income, repayments and savings deadlines, with planned cash-flow projections based on scheduled amounts. |

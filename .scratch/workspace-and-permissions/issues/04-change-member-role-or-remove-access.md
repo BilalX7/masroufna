@@ -14,4 +14,4 @@
 
 ## Comments
 
-Implemented in `6acaab3` and reviewed against `2cef809`. The follow-up shares the Expense writer role policy and refreshes Payer choices when an open draft’s selection is no longer active. All 45 tests, TypeScript, the production build, and the English and Arabic browser walkthrough passed. [Learning note](../../../docs/tickets/workspace-and-permissions/04-change-member-role-or-remove-access.md)
+Implemented in `6acaab3` and reviewed against `2cef809`. The follow-up shares the Expense writer role policy and refreshes Payer choices when an open draft’s selection is no longer active. All 45 tests, TypeScript, the production build, and the English and Arabic browser walkthrough passed. [Learning note](../../../docs/tickets/04-change-member-role-or-remove-access.md)

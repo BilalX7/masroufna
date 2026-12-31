@@ -4,7 +4,7 @@
 
 A parent can open Add Expense from the desktop sidebar or the phone’s center plus button on Home or Expenses. Cancel returns to the same view. Save opens the new Expense for review, and Back returns to the originating view. In Expenses, the search and filters remain selected, and the list and totals refresh after saving.
 
-This note describes the working-tree changes after `df91a2c`, the most recent committed review of Ticket 01. Tickets 02 and 03 were already in the working tree when this work began. [Ticket 04](../../../.scratch/full-expenses-history/issues/04-add-expense-and-return-to-history.md) · [Feature spec](../../../.scratch/full-expenses-history/spec.md)
+This note describes the working-tree changes after `df91a2c`, the most recent committed review of Ticket 01. Tickets 02 and 03 were already in the working tree when this work began. [Ticket 04](../../.scratch/full-expenses-history/issues/04-add-expense-and-return-to-history.md) · [Feature spec](../../.scratch/full-expenses-history/spec.md)
 
 ## 2. Files changed
 
@@ -15,7 +15,7 @@ This note describes the working-tree changes after `df91a2c`, the most recent co
 | Screen styling | `src/styles.css` | Centers and raises the phone action, gives it room above the bottom bar, and uses the existing navigation green. |
 | Ticket | `.scratch/full-expenses-history/issues/04-add-expense-and-return-to-history.md` | Records the acceptance checks. |
 
-The popup uses the existing `ExpenseForm`, `POST /api/expenses`, and `householdExpenses.record` to save the Expense and Payment. [Expense form](../../../src/ExpenseForm.tsx) · [HTTP route](../../../server/http.ts) · [Household Expenses](../../../server/household-expenses.ts)
+The popup uses the existing `ExpenseForm`, `POST /api/expenses`, and `householdExpenses.record` to save the Expense and Payment. [Expense form](../../src/ExpenseForm.tsx) · [HTTP route](../../server/http.ts) · [Household Expenses](../../server/household-expenses.ts)
 
 ## 3. How the pieces connect
 
@@ -36,11 +36,11 @@ If the new Payment had been dated in November and matched the other filters, the
 
 | Chosen | Alternative considered | Reason |
 | --- | --- | --- |
-| Open the existing Add Expense form from both views | Give Expenses a second create form (**inferred** alternative) | The ticket explicitly calls for reusing the existing popup and create operation. [Ticket 04](../../../.scratch/full-expenses-history/issues/04-add-expense-and-return-to-history.md) |
+| Open the existing Add Expense form from both views | Give Expenses a second create form (**inferred** alternative) | The ticket explicitly calls for reusing the existing popup and create operation. [Ticket 04](../../.scratch/full-expenses-history/issues/04-add-expense-and-return-to-history.md) |
 | Keep the active screen mounted behind the modal | Navigate to an Add screen and reconstruct its former filters on return (**inferred** alternative) | Keeping the screen mounted preserves the current search, filters, and loaded results on cancel. The implementation rationale is inferred from the code and the preservation requirement. |
-| Show the saved Expense by ID before returning to the list | Return immediately to the filtered list | An Expense recorded outside the active filters needs a place where the parent can review it immediately. [Feature spec](../../../.scratch/full-expenses-history/spec.md) |
-| Center the plus button between the two currently implemented phone destinations | Include the prototype’s additional navigation destinations | The ticket covers Home, Expenses, and Add Expense. The design handoff specifies the raised center action. [Design handoff](../../design/DESIGN_HANDOFF.md#22-shell-architecture-srccomponentsappshelltsx) |
-| Reuse the existing atomic recording transaction | Save the Expense and Payment separately (**inferred** alternative) | The ADR requires linked writes to commit together. [Expense and Payment ADR](../../adr/0003-store-expenses-and-payments-separately.md) |
+| Show the saved Expense by ID before returning to the list | Return immediately to the filtered list | An Expense recorded outside the active filters needs a place where the parent can review it immediately. [Feature spec](../../.scratch/full-expenses-history/spec.md) |
+| Center the plus button between the two currently implemented phone destinations | Include the prototype’s additional navigation destinations | The ticket covers Home, Expenses, and Add Expense. The design handoff specifies the raised center action. [Design handoff](../design/DESIGN_HANDOFF.md#22-shell-architecture-srccomponentsappshelltsx) |
+| Reuse the existing atomic recording transaction | Save the Expense and Payment separately (**inferred** alternative) | The ADR requires linked writes to commit together. [Expense and Payment ADR](../adr/0003-store-expenses-and-payments-separately.md) |
 
 ## 5. Which tests prove which rule
 
@@ -68,11 +68,11 @@ The walkthrough ran in local Chromium. Hosted Access sign-in, native phone brows
 
 ## 8. Concepts to know
 
-**Modal and screen state** — The current screen determines what is behind the popup. A separate open flag lets Add Expense appear without replacing that screen. [App](../../../src/App.tsx)
+**Modal and screen state** — The current screen determines what is behind the popup. A separate open flag lets Add Expense appear without replacing that screen. [App](../../src/App.tsx)
 
-**Origin of a navigation** — The saved Expense detail stores `backTo` as Home or Expenses. That lets Back return to the parent’s prior view even when the new Expense falls outside the filters. [App](../../../src/App.tsx)
+**Origin of a navigation** — The saved Expense detail stores `backTo` as Home or Expenses. That lets Back return to the parent’s prior view even when the new Expense falls outside the filters. [App](../../src/App.tsx)
 
-**Refresh without a remount** — The history version changes after a save and triggers a fresh request. The same Expenses component instance still owns the chosen filters. [App](../../../src/App.tsx) · [Expenses history](../../../src/ExpensesHistory.tsx)
+**Refresh without a remount** — The history version changes after a save and triggers a fresh request. The same Expenses component instance still owns the chosen filters. [App](../../src/App.tsx) · [Expenses history](../../src/ExpensesHistory.tsx)
 
 ## 9. Quiz
 

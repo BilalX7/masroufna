@@ -2,9 +2,9 @@
 
 ## 1. What this ticket delivers
 
-The Workspace Owner can open **Manage access** from a Member’s row, switch them between Editor and Viewer, or confirm removal. The active roster reflects changes after saving. The server uses the member’s current access on each request, including requests from an open session. Continuing Members can still see the removed member’s Expense history and attribution. [Ticket 04](../../../.scratch/workspace-and-permissions/issues/04-change-member-role-or-remove-access.md) · [Workspace and permissions spec](../../../.scratch/workspace-and-permissions/spec.md)
+The Workspace Owner can open **Manage access** from a Member’s row, switch them between Editor and Viewer, or confirm removal. The active roster reflects changes after saving. The server uses the member’s current access on each request, including requests from an open session. Continuing Members can still see the removed member’s Expense history and attribution. [Ticket 04](../../.scratch/workspace-and-permissions/issues/04-change-member-role-or-remove-access.md) · [Workspace and permissions spec](../../.scratch/workspace-and-permissions/spec.md)
 
-The implementation commit is `6acaab3`, based on `2cef809` from Ticket 03. The follow-up commit records the review fixes and verification. The management dialog uses the existing Members surface, semantic colors, and native confirmation pattern. Confirming removal gives the Owner a chance to check the target member (**inferred**). [Ticket 03 learning note](03-invite-editor-or-viewer-from-members.md) · [Design handoff](../../design/DESIGN_HANDOFF.md)
+The implementation commit is `6acaab3`, based on `2cef809` from Ticket 03. The follow-up commit records the review fixes and verification. The management dialog uses the existing Members surface, semantic colors, and native confirmation pattern. Confirming removal gives the Owner a chance to check the target member (**inferred**). [Ticket 03 learning note](03-invite-editor-or-viewer-from-members.md) · [Design handoff](../design/DESIGN_HANDOFF.md)
 
 ## 2. Files changed
 
@@ -19,8 +19,8 @@ The implementation commit is `6acaab3`, based on `2cef809` from Ticket 03. The f
 ## 3. How the pieces connect
 
 1. The verified identity resolves to the Owner’s active Membership. The update scopes the target by that Workspace and limits changes to active Editor and Viewer roles. These conditions protect the sole Owner and keep an inactive Membership from being reactivated by a later role change.
-2. Removal sets the Membership’s active flag to zero. The ID remains available to Expenses, Payments, and Corrections. History can still resolve the original Recorder and filter to that member’s Expenses. [Expense and Payment storage ADR](../../adr/0003-store-expenses-and-payments-separately.md) · [Correction history ADR](../../adr/0004-preserve-values-on-correction.md)
-3. Expense record, Correction, and deletion check the writer in the same D1 batch as the write. A new Payer must be active when the write commits. A Correction can keep the Payer already stored on the Payment, including a former member. The existing revision check still protects confirmed deletion. [Payment amount and rate ADR](../../adr/0001-preserve-payment-amounts-and-rate.md) · [Confirmed deletion ADR](../../adr/0005-permanently-delete-expenses.md)
+2. Removal sets the Membership’s active flag to zero. The ID remains available to Expenses, Payments, and Corrections. History can still resolve the original Recorder and filter to that member’s Expenses. [Expense and Payment storage ADR](../adr/0003-store-expenses-and-payments-separately.md) · [Correction history ADR](../adr/0004-preserve-values-on-correction.md)
+3. Expense record, Correction, and deletion check the writer in the same D1 batch as the write. A new Payer must be active when the write commits. A Correction can keep the Payer already stored on the Payment, including a former member. The existing revision check still protects confirmed deletion. [Payment amount and rate ADR](../adr/0001-preserve-payment-amounts-and-rate.md) · [Confirmed deletion ADR](../adr/0005-permanently-delete-expenses.md)
 4. The browser refreshes the active role and Payer list while the app is open. A demoted Editor loses the write actions. A removed member leaves the private screens when access is checked. When a Payer is removed in another session while a form is open, a rejected write refreshes the choices and lets the person choose an active Payer.
 
 ## 4. Review

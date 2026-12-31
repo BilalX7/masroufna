@@ -19,6 +19,6 @@
 
 Implemented in `8b1b60d` and reviewed against `1f6dadd`. Review fixes matched the Lovable amount order, typography, brand mark, and empty and retry states. Going Back from details preserves the loaded pages. After a saved Correction or Void, returning refreshes the history.
 
-Verified with 24 automated tests, type checking, the production build, and English and Arabic Chromium walkthroughs at desktop and phone widths. The walkthroughs used fixture responses. The real local History API returned 401 before sign-in and a history page after demo-parent sign-in. [Learning note](../../../docs/tickets/full-expenses-history/01-open-private-expenses-history.md)
+Verified with 24 automated tests, type checking, the production build, and English and Arabic Chromium walkthroughs at desktop and phone widths. The walkthroughs used fixture responses. The real local History API returned 401 before sign-in and a history page after demo-parent sign-in. [Learning note](../../../docs/tickets/01-open-private-expenses-history.md)
 
 The UI follow-up aligned table cells and headings, switched displayed numbers to English digits, removed the Payment Rate and Status columns, and removed the Payment Rate row from Expense details. The **Remove expense** action uses the current Void operation. Permanent deletion was deferred.

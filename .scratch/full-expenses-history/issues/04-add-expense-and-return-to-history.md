@@ -16,4 +16,4 @@
 
 ## Comments
 
-Verified with local D1 and Chromium at desktop and phone widths in English and Arabic. [Learning note](../../../docs/tickets/full-expenses-history/04-add-expense-and-return-to-history.md)
+Verified with local D1 and Chromium at desktop and phone widths in English and Arabic. [Learning note](../../../docs/tickets/04-add-expense-and-return-to-history.md)
