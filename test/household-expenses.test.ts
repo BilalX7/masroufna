@@ -5520,17 +5520,25 @@ test("Savings Releases allow explicit Wallet moves and preserve activity after W
   assert.equal((await contribute(cash.id, "125")).status, 201);
   assert.equal((await move("50")).status, 201);
   assert.deepEqual((await details()).earmarks, [{ wallet: { id: cash.id, name: "Cash" }, amount: "125" }]);
-  assert.equal((await release(cash.id, "125", "dad")).status, 201);
+  const cashRelease = await release(cash.id, "125", "dad");
+  assert.equal(cashRelease.status, 201);
+  const cashReleaseEntry = await cashRelease.json() as import("../shared/savings-goals.ts").SavingsActivityEntry;
   assert.equal((await move("100")).status, 201);
   assert.equal((await contribute(bank.id, "125")).status, 201);
   assert.deepEqual((await details()).earmarks, [{ wallet: { id: bank.id, name: "Bank" }, amount: "125" }]);
   assert.equal((await changeArchive()).status, 200);
   assert.equal((await release(cash.id, "0.01")).status, 409);
+  const restoreArchivedEarmark = await write(`${path}/activity/${cashReleaseEntry.id}`,
+    { walletId: cash.id, amount: "124", currency: "USD", revision: 0 }, "dad", "PATCH");
+  assert.equal(restoreArchivedEarmark.status, 409);
+  assert.deepEqual(await restoreArchivedEarmark.json(), { error: "wallet-unavailable" });
 
   assert.equal((await contribute(spare.id, "50")).status, 201);
   const deletion = `wallets/${spare.id}/deletion`;
   assert.equal((await request(deletion, { member: "mom" })).status, 409);
-  assert.equal((await release(spare.id, "50")).status, 201);
+  const spareRelease = await release(spare.id, "50");
+  assert.equal(spareRelease.status, 201);
+  const spareReleaseEntry = await spareRelease.json() as import("../shared/savings-goals.ts").SavingsActivityEntry;
   const changeCurrency = await write(`wallets/${spare.id}`, {
     name: spare.name, currency: "LBP", openingBalance: "50", isDefault: false, type: "cash",
     revision: spare.revision, reviewedCurrency: true,
@@ -5542,6 +5550,9 @@ test("Savings Releases allow explicit Wallet moves and preserve activity after W
   const { reviewToken } = await preview.json() as import("../shared/wallets.ts").WalletDeletionPreview;
   assert.equal((await write(deletion, { reviewToken }, "mom", "DELETE")).status, 200);
   assert.equal((await request(`wallets/${spare.id}`, { member: "viewer" })).status, 404);
+  const restoreDeletedEarmark = await write(`${path}/activity/${spareReleaseEntry.id}`, { revision: 0 }, "mom", "DELETE");
+  assert.equal(restoreDeletedEarmark.status, 409);
+  assert.deepEqual(await restoreDeletedEarmark.json(), { error: "wallet-unavailable" });
   const history = await details();
   assert.deepEqual(history.activity.map(entry => [entry.kind, entry.wallet.id, entry.wallet.name]), [
     ["release", spare.id, "Spare"], ["contribution", spare.id, "Spare"], ["contribution", bank.id, "Bank"],
@@ -5729,8 +5740,8 @@ test("Savings Corrections preserve recorded order and show the release that bloc
   const first = await record("contributions", "100");
   const release = await record("releases", "80");
   const last = await record("contributions", "100");
-  const correct = (amount: string, revision = 0, member = "dad") =>
-    request(`${path}/activity/${first.id}`, { member, method: "PATCH", body: { ...draft(amount), revision } });
+  const correct = (amount: string, revision = 0, member = "dad", submissionId?: string) =>
+    request(`${path}/activity/${first.id}`, { member, method: "PATCH", body: { ...draft(amount), revision }, submissionId });
   const rejected = await correct("50");
   assert.equal(rejected.status, 409);
   assert.deepEqual(await rejected.json(), { error: "savings-release-conflict", release: {
@@ -5741,7 +5752,8 @@ test("Savings Corrections preserve recorded order and show the release that bloc
   await addPilotInvitation(db, token, "pilot-other@example.test");
   assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
   assert.equal((await correct("90", 0, "pilot-other")).status, 404);
-  assert.equal((await correct("90")).status, 200);
+  const correctionKey = crypto.randomUUID();
+  assert.equal((await correct("90", 0, "dad", correctionKey)).status, 200);
   assert.equal((await correct("95")).status, 409);
   const history = await request(`${path}/contributions`, { member: "viewer" });
   assert.equal(history.status, 200);
@@ -5755,6 +5767,15 @@ test("Savings Corrections preserve recorded order and show the release that bloc
   assert.equal(activity[2].corrections[0].correctedBy.id, "dad");
   assert.ok(Number.isFinite(Date.parse(activity[2].corrections[0].correctedAt)));
   assert.equal(earmarks[0].amount, "110");
+  assert.equal((await correct("95", 1, "mom", crypto.randomUUID())).status, 200);
+  const recovered = await request(`${path}/activity/${first.id}/submissions/${correctionKey}`, { member: "dad" });
+  assert.deepEqual(await recovered.json(), { saved: true });
+  const retry = await correct("90", 0, "dad", correctionKey);
+  assert.equal(retry.status, 200);
+  const latest = await retry.json() as import("../shared/savings-goals.ts").SavingsActivity;
+  assert.equal(latest.amount, "95");
+  assert.equal(latest.corrections.length, 2);
+  assert.equal((await correct("85", 0, "dad", correctionKey)).status, 409);
 });
 
 
@@ -5794,7 +5815,9 @@ test("Savings edits and deletions respect Wallet coverage and cannot resurrect d
   assert.deepEqual(await overCapacity.json(), { error: "savings-activity-capacity" });
   const movedRelease = await mutate(release, "PATCH", { ...draft("40", bank.id), revision: 0 });
   assert.equal(movedRelease.status, 409);
-  assert.equal((await movedRelease.json() as { error: string }).error, "savings-release-conflict");
+  const conflict = await movedRelease.json() as { error: string; release: { wallet: { id: string } } };
+  assert.equal(conflict.error, "savings-release-conflict");
+  assert.equal(conflict.release.wallet.id, cash.id);
   const releaseEdit = await mutate(release, "PATCH", { ...draft("30"), revision: 0 });
   assert.equal(releaseEdit.status, 200);
   const expense = await request("expenses", { member: "dad", method: "POST", submissionId: crypto.randomUUID(),
@@ -5819,7 +5842,10 @@ test("Savings edits and deletions respect Wallet coverage and cannot resurrect d
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { deleted: true });
   }
-  assert.equal((await post(`${path}/releases`, draft("40"), releaseKey)).status, 409);
+  assert.equal((await post(`${path}/releases`, draft("40"), releaseKey)).status, 410);
+  const deletedSubmission = await request(`${path}/releases/submissions/${releaseKey}`, { member: "mom" });
+  assert.equal(deletedSubmission.status, 410);
+  assert.deepEqual(await deletedSubmission.json(), { error: "savings-submission-deleted" });
   const after = await read(`${path}/contributions`) as import("../shared/savings-goals.ts").SavingsContributionReview;
   assert.deepEqual(after.activity.map(entry => entry.id), [contribution]);
   assert.equal(after.earmarks[0].amount, "80");

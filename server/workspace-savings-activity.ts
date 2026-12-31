@@ -2,10 +2,9 @@ import { formatNativeMinorUnits, nativeMinorUnits } from "../shared/money.ts";
 import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsActivityEntry, type SavingsContributionReview, type SavingsEarmark } from "../shared/savings-goals.ts";
 import type { Currency } from "../shared/expenses.ts";
 import { RequestError } from "./request-error.ts";
-import { netSavedAmount, walletEarmarkAmounts } from "./savings-earmarks.ts";
+import { netSavedAmount, signedSavingsMinorUnits, walletEarmarkAmounts } from "./savings-earmarks.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
-import { walletMovementGuard, walletMovementValues } from "./wallet-balances.ts";
-import { fundingWalletsQuery, walletSavingsCoverage, type FundingWallet } from "./workspace-savings-coverage.ts";
+import { fundingWalletSnapshot, fundingWalletValues, fundingWalletsQuery, walletSavingsCoverage, type FundingWallet } from "./workspace-savings-coverage.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 import { requireGoalWriter } from "./workspace-savings-goals.ts";
 
@@ -51,8 +50,7 @@ function releaseWalletQuery(db: D1Database, actor: Membership, walletId: string,
 function currentEarmarks(activity: SavingsActivity[], walletNames: Map<string, string>): SavingsEarmark[] {
   const earmarks = new Map<string, { wallet: SavingsActivityEntry["wallet"]; amount: bigint }>();
   for (const { wallet, kind, amount } of activity) {
-    const minorUnits = nativeMinorUnits(amount);
-    const change = kind === "release" ? -minorUnits : minorUnits;
+    const change = signedSavingsMinorUnits(kind, amount);
     const previous = earmarks.get(wallet.id);
     if (previous) previous.amount += change;
     else earmarks.set(wallet.id, { wallet: { ...wallet, name: walletNames.get(wallet.id) ?? wallet.name }, amount: change });
@@ -100,9 +98,13 @@ function activityReceipt(db: D1Database, actor: Membership, id: string) {
 export async function reviewActivitySubmission(db: D1Database, identity: string | null, goalId: string, key: string, kind: SavingsActivityKind) {
   const actor = await requireGoalWriter(db, identity);
   const id = await submissionRecordId(submissionKind(kind), actor, key);
-  const [goal, result] = await db.batch([goalCurrency(db, actor, goalId), activityReceipt(db, actor, id)]);
+  const [goal, result, deleted] = await db.batch([
+    goalCurrency(db, actor, goalId), activityReceipt(db, actor, id),
+    db.prepare("SELECT 1 FROM deleted_savings_activity WHERE id = ? AND goal_id = ? AND workspace_id = ?").bind(id, goalId, actor.workspaceId),
+  ]);
   assertSameMembership(actor, await requireGoalWriter(db, identity));
   if (!goal.results.length) throw new RequestError("not-found", 404);
+  if (deleted.results.length) throw new RequestError("savings-submission-deleted", 410);
   const row = result.results[0] as ActivityRow | undefined;
   return { [kind]: row?.goalId === goalId ? asEntry(row) : null };
 }
@@ -110,8 +112,8 @@ export async function reviewActivitySubmission(db: D1Database, identity: string 
 function contributionGuard(wallet: FundingWallet) {
   return {
     sql: `EXISTS (SELECT 1 FROM workspaces WHERE id = g.workspace_id AND wallet_tracking_active = 1)
-      AND w.revision = ? AND ${walletMovementGuard} AND ${walletEarmarkAmounts()} = ?`,
-    values: [wallet.revision, ...walletMovementValues(wallet), wallet.earmarked],
+      AND ${fundingWalletSnapshot}`,
+    values: fundingWalletValues(wallet),
     available: walletSavingsCoverage(wallet).available,
   };
 }
@@ -169,7 +171,7 @@ export async function recordSavingsActivity(db: D1Database, identity: string | n
       .bind(id, amount, actor.id, kind, originalInput, goalId, actor.workspaceId, currency, walletId, ...guard.values,
         actor.workspaceId, actor.id, id).first<{ recordedAt: string; walletName: string }>();
     if (!saved && await db.prepare("SELECT 1 FROM deleted_savings_activity WHERE id = ?").bind(id).first()) {
-      throw new RequestError(releasing ? "release-submission-used" : "contribution-submission-used", 409);
+      throw new RequestError("savings-submission-deleted", 410);
     }
     if (saved) return asEntry({ id, goalId, amount, kind, currency, ...saved, walletId,
       recorderId: actor.id, recorderName: actor.name, recorderNameAr: actor.nameAr });

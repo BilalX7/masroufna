@@ -7,7 +7,7 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { debtsPath, openDebtCountPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type OpenDebtCount, type RepaymentDeletionReview } from "../shared/debts.ts";
-import { isSavingsGoalsPath, savingsActivityPath, savingsContributionsPath, savingsReleasesPath, savingsGoalPath, savingsGoalsPath, type SavingsActivity, type SavingsActivityEntry, type SavingsActivityKind, type SavingsActivityInput, type SavingsContributionReview, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
+import { isSavingsGoalsPath, savingsActivityPath, savingsCorrectionSubmissionPath, savingsContributionsPath, savingsReleasesPath, savingsGoalPath, savingsGoalsPath, type SavingsActivity, type SavingsActivityEntry, type SavingsActivityKind, type SavingsActivityInput, type SavingsContributionReview, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -155,8 +155,10 @@ export const api = {
     return summary;
   },
   savingsGoals: (signal?: AbortSignal) => request<SavingsGoals>(savingsGoalsPath, undefined, undefined, signal),
-  correctSavingsActivity: (goalId: string, activityId: string, draft: SavingsActivityInput & { revision: number }) =>
-    request<SavingsActivity>(savingsActivityPath(goalId, activityId), draft, "PATCH"),
+  correctSavingsActivity: (goalId: string, activityId: string, draft: SavingsActivityInput & { revision: number }, key: string) =>
+    request<SavingsActivity>(savingsActivityPath(goalId, activityId), draft, "PATCH", undefined, key),
+  reviewSavingsCorrection: (goalId: string, activityId: string, key: string) =>
+    request<{ saved: boolean }>(savingsCorrectionSubmissionPath(goalId, activityId, key)),
   deleteSavingsActivity: (goalId: string, activityId: string, revision: number) =>
     deleteReviewedRecord(savingsActivityPath(goalId, activityId), { revision }),
   savingsActivity: (id: string, signal?: AbortSignal) =>

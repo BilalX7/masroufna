@@ -14,6 +14,7 @@ CREATE TABLE savings_activity_corrections (
   corrected_by TEXT NOT NULL REFERENCES household_members(id),
   corrected_at TEXT NOT NULL,
   previous_values TEXT NOT NULL CHECK (json_valid(previous_values)),
+  request_input TEXT,
   UNIQUE (activity_id, revision)
 );
 

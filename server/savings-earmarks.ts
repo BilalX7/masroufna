@@ -1,7 +1,12 @@
-import { sumNativeAmounts } from "../shared/money.ts";
+import { nativeMinorUnits, sumNativeAmounts } from "../shared/money.ts";
+import type { SavingsActivityKind } from "../shared/savings-goals.ts";
 import { RequestError } from "./request-error.ts";
 
 export const signedSavingsAmount = "CASE kind WHEN 'release' THEN '-' || amount ELSE amount END";
+
+export function signedSavingsMinorUnits(kind: SavingsActivityKind, amount: string) {
+  return (kind === "release" ? -1n : 1n) * nativeMinorUnits(amount);
+}
 
 export const walletHasSavingsHistory = "EXISTS (SELECT 1 FROM savings_activity WHERE wallet_id = w.id)";
 export const goalEarmarkAmounts = `(SELECT json_group_array(${signedSavingsAmount}) FROM savings_activity WHERE goal_id = savings_goals.id)`;

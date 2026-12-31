@@ -8,6 +8,8 @@ export const isSavingsGoalsPath = (path: string) => path === savingsGoalsPath ||
 export const savingsContributionsPath = (id: string) => `${savingsGoalPath(id)}/contributions`;
 export const savingsReleasesPath = (id: string) => `${savingsGoalPath(id)}/releases`;
 export const savingsActivityPath = (goalId: string, activityId: string) => `${savingsGoalPath(goalId)}/activity/${activityId}`;
+export const savingsCorrectionSubmissionPath = (goalId: string, activityId: string, key: string) =>
+  `${savingsActivityPath(goalId, activityId)}/submissions/${key}`;
 export const maxGoalNameLength = 120;
 
 export type SavingsGoalInput = {

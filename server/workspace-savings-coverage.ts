@@ -1,10 +1,13 @@
 import { formatNativeMinorUnits, nativeMinorUnits } from "../shared/money.ts";
 import type { SavingsShortfall } from "../shared/savings-goals.ts";
 import { netSavedAmount, walletEarmarkAmounts, walletHasSavingsHistory } from "./savings-earmarks.ts";
-import { walletFromRow, walletProjection, type WalletRow } from "./wallet-balances.ts";
+import { walletFromRow, walletMovementGuard, walletMovementValues, walletProjection, type WalletRow } from "./wallet-balances.ts";
 import { activeWorkspaceMember, type Membership } from "./workspace-memberships.ts";
 
 export type FundingWallet = WalletRow & { earmarked: string };
+
+export const fundingWalletSnapshot = `w.revision = ? AND ${walletMovementGuard} AND ${walletEarmarkAmounts()} = ?`;
+export const fundingWalletValues = (wallet: FundingWallet) => [wallet.revision, ...walletMovementValues(wallet), wallet.earmarked];
 
 export function fundingWalletsQuery(db: D1Database, actor: Membership, { walletId, withSavingsHistory = false }: {
   walletId?: string; withSavingsHistory?: boolean;

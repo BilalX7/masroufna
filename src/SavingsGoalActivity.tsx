@@ -20,10 +20,12 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
 }) {
   const t = copy[lang];
   const title = useId();
+  const historyHeading = useRef<HTMLHeadingElement>(null);
   const submissionStorage = (kind: SavingsActivityKind) => `masroufna-pending-${kind}:${scope}:${goal.id}`;
   const [kind, setKind] = useState<SavingsActivityKind>(() => canManage && sessionStorage.getItem(submissionStorage("release")) ? "release" : "contribution");
   const storageKey = submissionStorage(kind);
   const [pendingSubmission] = useState(() => canManage ? sessionStorage.getItem(storageKey) : null);
+  const [viewingRelease, setViewingRelease] = useState<string | null>(null);
   const [correction, setCorrection] = useState<SavingsActivity | null>(null);
   const [activity, setActivity] = useState<SavingsContributionReview | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -94,6 +96,11 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     if (!pending.current) onClose();
   }
 
+  function viewRelease(id: string) {
+    setViewingRelease(id);
+    requestAnimationFrame(() => document.getElementById(`${title}-entry-${id}`)?.focus());
+  }
+
   function saved(entry: SavingsActivityEntry) {
     sessionStorage.removeItem(storageKey);
     onSaved({ ...entry, kind });
@@ -122,7 +129,7 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
       const code = failureCode(failure);
       if (code === "unavailable") wasUncertain.current = true;
       else if (!wasUncertain.current) sessionStorage.removeItem(storageKey);
-      setNeedsReview(code === "unavailable" || code === submissionUsed);
+      setNeedsReview(code === "unavailable" || code === submissionUsed || code === "savings-submission-deleted");
       setSaveError(code);
     } finally {
       pending.current = false;
@@ -137,8 +144,15 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     setReviewError(null);
     try {
       if (needsReview) {
-        const entry = await api.reviewSavingsActivity(goal.id, kind, submissionId);
-        if (entry) { saved(entry); return; }
+        try {
+          const entry = await api.reviewSavingsActivity(goal.id, kind, submissionId);
+          if (entry) { saved(entry); return; }
+        } catch (failure) {
+          if (failureCode(failure) !== "savings-submission-deleted") throw failure;
+          sessionStorage.removeItem(storageKey);
+          wasUncertain.current = false;
+          setSubmissionId(crypto.randomUUID());
+        }
       }
       const latest = await api.savingsActivity(goal.id);
       if (latest.currency !== activity?.currency || (releasing && !latest.earmarks.some(({ wallet }) => wallet.id === walletId))) setWalletId("");
@@ -229,10 +243,13 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
             </dl>
           </section>}
           <section className="grid gap-2" aria-labelledby={`${title}-history`}>
-            <h3 id={`${title}-history`} className="font-semibold">{t.goalActivityHistory}</h3>
+            <h3 id={`${title}-history`} ref={historyHeading} tabIndex={-1} className="font-semibold">{t.goalActivityHistory}</h3>
+            {viewingRelease && correction && <Button variant="outline" className="justify-self-start rounded-full"
+              onClick={() => setViewingRelease(null)}>{t.backToDraft}</Button>}
             {activity.activity.length === 0 ? <p className="text-sm text-muted-foreground">{t.goalNoActivity}</p> :
               <ul className="grid divide-y divide-border rounded-2xl border border-border px-3 text-sm">
-                {activity.activity.map(entry => <li key={entry.id} className="grid gap-1 py-3">
+                {activity.activity.map(entry => <li key={entry.id} id={`${title}-entry-${entry.id}`} tabIndex={-1}
+                  className={`grid gap-1 py-3 ${viewingRelease === entry.id ? "bg-gold-soft" : ""}`}>
                   <div className="flex flex-wrap justify-between gap-x-2">
                     <div className="grid min-w-0 gap-0.5">
                       <span className="font-semibold">{entry.kind === "release" ? t.goalReleaseEntry : t.goalContributionEntry}</span>
@@ -247,10 +264,11 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
                   <SavingsActivityCorrections entry={entry} lang={lang} />
                   {canManage && <div className="flex flex-wrap justify-end gap-1">
                     <Button variant="ghost" className="size-11 p-0" aria-label={t.goalEditActivity} title={t.goalEditActivity}
-                      aria-haspopup="dialog" disabled={busy} onClick={() => setCorrection(entry)}>
+                      aria-haspopup="dialog" disabled={busy || Boolean(correction)} onClick={() => { setViewingRelease(null); setCorrection(entry); }}>
                       <Pencil size={17} strokeWidth={1.8} aria-hidden />
                     </Button>
-                    <DeleteSavingsActivity goalId={goal.id} entry={entry} lang={lang} disabled={busy} onRefresh={invalidateWalletOverview} />
+                    <DeleteSavingsActivity goalId={goal.id} entry={entry} lang={lang} disabled={busy || Boolean(correction)} onViewRelease={viewRelease}
+                      onDeleted={() => { invalidateWalletOverview(); historyHeading.current?.focus(); }} onRefresh={invalidateWalletOverview} />
                   </div>}
                 </li>)}
               </ul>}
@@ -259,7 +277,8 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
       </div>
     </dialog>
     {canManage && correction && activity && <CorrectSavingsActivity goalId={goal.id} initialEntry={correction}
-      wallets={activity.wallets} lang={lang} onClose={() => setCorrection(null)} onRefresh={invalidateWalletOverview} />}
+      wallets={activity.wallets} lang={lang} visible={!viewingRelease} onViewRelease={viewRelease}
+      onClose={() => setCorrection(null)} onRefresh={invalidateWalletOverview} />}
     {saveError != null && <ActionErrorDialog lang={lang} title={failedLabel}
       description={saveError === "unavailable" ? uncertainLabel : errorMessage(saveError, lang)}
       pending={busy} onDismiss={() => setSaveError(null)} actions={<>
