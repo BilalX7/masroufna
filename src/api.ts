@@ -7,7 +7,7 @@ import { membersPath, workspaceAcceptancePath, workspaceInvitationReviewPath, wo
 
 import { workspaceExchangeRatePath, type WorkspaceExchangeRate } from "../shared/workspace-exchange-rate.ts";
 import { debtsPath, openDebtCountPath, debtSubmissionsPath, debtPath, debtRepaymentsPath, isDebtsPath, type Debt, type DebtDeletionReview, type DebtInput, type DebtRepayment, type DebtRepaymentInput, type OpenDebtCount, type RepaymentDeletionReview } from "../shared/debts.ts";
-import { isSavingsGoalsPath, savingsContributionsPath, savingsReleasesPath, savingsGoalPath, savingsGoalsPath, type SavingsActivityEntry, type SavingsActivityKind, type SavingsActivityInput, type SavingsContributionReview, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
+import { isSavingsGoalsPath, savingsActivityPath, savingsContributionsPath, savingsReleasesPath, savingsGoalPath, savingsGoalsPath, type SavingsActivity, type SavingsActivityEntry, type SavingsActivityKind, type SavingsActivityInput, type SavingsContributionReview, type SavingsGoal, type SavingsGoalInput, type SavingsGoals } from "../shared/savings-goals.ts";
 import { monthlyBudgetsPath, type MonthlyBudget, type PreviousBudgetOffer } from "../shared/monthly-budgets.ts";
 import { exchangesPath, transfersPath, type Transfer, type TransferDetails, type TransferInput, type WalletMovementKind } from "../shared/transfers.ts";
 import { adjustmentsPath, type Adjustment, type AdjustmentCorrectionInput, type AdjustmentDetails, type AdjustmentInput } from "../shared/adjustments.ts";
@@ -18,7 +18,7 @@ import { parseExchangeRate } from "../shared/money.ts";
 
 export class ApiError extends Error {
   constructor(readonly code: unknown, readonly balances?: ProjectedWalletBalance[], readonly preview?: unknown,
-    readonly categoryIds?: string[]) { super("The request did not succeed."); }
+    readonly categoryIds?: string[], readonly release?: unknown) { super("The request did not succeed."); }
 }
 
 export function balanceWarning(error: unknown) {
@@ -64,7 +64,8 @@ async function request<T>(path: string, body?: object, method: "POST" | "PATCH" 
     const preview = data && typeof data === "object" && "preview" in data ? data.preview : undefined;
     const categoryIds = data && typeof data === "object" && "categoryIds" in data && Array.isArray(data.categoryIds)
       && data.categoryIds.every((id: unknown) => typeof id === "string") ? data.categoryIds as string[] : undefined;
-    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances, preview, categoryIds);
+    throw new ApiError(code ?? (response.status === 403 ? "forbidden" : "unavailable"), balances, preview, categoryIds,
+      data && typeof data === "object" && "release" in data ? data.release : undefined);
   }
   if (data === null) throw new ApiError("unavailable");
   return data as T;
@@ -154,6 +155,10 @@ export const api = {
     return summary;
   },
   savingsGoals: (signal?: AbortSignal) => request<SavingsGoals>(savingsGoalsPath, undefined, undefined, signal),
+  correctSavingsActivity: (goalId: string, activityId: string, draft: SavingsActivityInput & { revision: number }) =>
+    request<SavingsActivity>(savingsActivityPath(goalId, activityId), draft, "PATCH"),
+  deleteSavingsActivity: (goalId: string, activityId: string, revision: number) =>
+    deleteReviewedRecord(savingsActivityPath(goalId, activityId), { revision }),
   savingsActivity: (id: string, signal?: AbortSignal) =>
     request<SavingsContributionReview>(savingsContributionsPath(id), undefined, undefined, signal),
   recordSavingsActivity: (id: string, kind: SavingsActivityKind, draft: SavingsActivityInput, key: string) =>

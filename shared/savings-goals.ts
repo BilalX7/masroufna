@@ -7,6 +7,7 @@ export const savingsGoalPath = (id: string) => `${savingsGoalsPath}/${id}`;
 export const isSavingsGoalsPath = (path: string) => path === savingsGoalsPath || path.startsWith(`${savingsGoalsPath}/`);
 export const savingsContributionsPath = (id: string) => `${savingsGoalPath(id)}/contributions`;
 export const savingsReleasesPath = (id: string) => `${savingsGoalPath(id)}/releases`;
+export const savingsActivityPath = (goalId: string, activityId: string) => `${savingsGoalPath(goalId)}/activity/${activityId}`;
 export const maxGoalNameLength = 120;
 
 export type SavingsGoalInput = {
@@ -36,7 +37,18 @@ export type SavingsActivityEntry = {
   recordedAt: string;
   recordedBy: Member;
 };
-export type SavingsActivity = SavingsActivityEntry & { kind: SavingsActivityKind };
+export type SavingsActivityCorrection = {
+  id: string;
+  correctedBy: Member;
+  correctedAt: string;
+  previousValues: { amount?: string; wallet?: ContributionWallet };
+};
+export type SavingsActivity = SavingsActivityEntry & {
+  kind: SavingsActivityKind;
+  revision: number;
+  corrections: SavingsActivityCorrection[];
+};
+export type SavingsReleaseConflict = Pick<SavingsActivityEntry, "id" | "wallet" | "amount" | "currency" | "recordedAt">;
 export type SavingsEarmark = { wallet: ContributionWallet; amount: string };
 export type SavingsShortfall = SavingsEarmark & { currency: Currency };
 export type SavingsContributionReview = {

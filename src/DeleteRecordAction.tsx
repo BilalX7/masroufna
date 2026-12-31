@@ -11,11 +11,12 @@ import { useActionFeedback } from "./components/ActionFeedback.tsx";
 
 const actionMotion = "motion-safe:transition-transform motion-safe:active:scale-95";
 
-export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = false, triggerLabel, labels, summary, note, onConfirm, onDeleted, onRefresh, feedback }: {
+export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = false, triggerLabel, labels, summary, note, onConfirm, onDeleted, onRefresh, feedback, failureDetail }: {
   lang: Language; iconOnly?: boolean; disabled?: boolean; triggerLabel?: string;
   labels: { action: string; title: string; effect: string; conflict: string; notFound?: string; refresh?: string; forbidden?: string };
   summary: ReactNode; note: string | null;
   onConfirm: (confirmedBalances?: ProjectedWalletBalance[]) => Promise<Result>; onDeleted: (result: Result) => void; onRefresh: () => void;
+  failureDetail?: { knownCodes: string[]; render: (failure: unknown) => ReactNode };
   feedback?: { successTitle: string; reviewKey: number | string; lookup: () => Promise<number | string> };
 }) {
   const t = copy[lang];
@@ -28,6 +29,7 @@ export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = 
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const { showSuccess, dismissSuccess } = useActionFeedback();
+  const [detail, setDetail] = useState<ReactNode>(null);
   const [error, setError] = useState<unknown>(null);
   const [uncertain, setUncertain] = useState(false);
   const [reviewError, setReviewError] = useState<unknown>(null);
@@ -44,6 +46,7 @@ export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = 
 
   function open() {
     setError(null);
+    setDetail(null);
     setWarning(null);
     setUncertain(false);
     setReviewError(null);
@@ -80,7 +83,8 @@ export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = 
         setWarning(null);
         const code = failureCode(failure);
         setError(code);
-        setUncertain(!["conflict", "not-found", "forbidden", "sign-in", "request"].includes(String(code)));
+        setDetail(failureDetail?.render(failure));
+        setUncertain(![...(failureDetail?.knownCodes ?? []), "conflict", "not-found", "forbidden", "sign-in", "request"].includes(String(code)));
       }
     } finally {
       submitting.current = false;
@@ -140,6 +144,7 @@ export function DeleteRecordAction<Result>({ lang, iconOnly = false, disabled = 
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl bg-muted px-3 py-2">
         {reviewed?.summary ?? summary}
       </div>
+      {operationError && detail}
       <form className="mt-4 grid gap-4" noValidate onSubmit={confirm}>
         {reviewedNote && <p dir="auto" className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{reviewedNote}</p>}
         {!feedback && error != null && <p role="alert" className="text-sm text-destructive">

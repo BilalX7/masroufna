@@ -1,4 +1,5 @@
 import { recordSavingsActivity, reviewActivitySubmission, reviewSavingsActivity } from "./workspace-savings-activity.ts";
+import { changeSavingsActivity, ConflictingSavingsRelease } from "./workspace-savings-corrections.ts";
 import { savingsGoalsPath } from "../shared/savings-goals.ts";
 import { json, jsonBody, problem, sameOrigin } from "./http.ts";
 import { isRecordId } from "./request-id.ts";
@@ -10,6 +11,12 @@ export async function savingsGoalsResponse(request: Request, url: URL, db: D1Dat
     if (url.pathname !== savingsGoalsPath) {
       const [id, activity, submissions, key, ...extra] = url.pathname.slice(savingsGoalsPath.length + 1).split("/");
       if (!isRecordId(id) || extra.length) return problem("not-found", 404);
+      if (activity === "activity") {
+        if (!submissions || !isRecordId(submissions) || key !== undefined) return problem("not-found", 404);
+        if (request.method !== "PATCH" && request.method !== "DELETE") return problem("request", 405);
+        if (!sameOrigin(request, url)) return problem("forbidden", 403);
+        return json(await changeSavingsActivity(db, identity, id, submissions, await jsonBody(request), request.method === "DELETE"));
+      }
       if (activity === "contributions" || activity === "releases") {
         const kind = activity === "contributions" ? "contribution" : "release";
         if (submissions === "submissions" && key && request.method === "GET") {
@@ -33,6 +40,7 @@ export async function savingsGoalsResponse(request: Request, url: URL, db: D1Dat
     }
     return problem("request", 405);
   } catch (error) {
+    if (error instanceof ConflictingSavingsRelease) return json({ error: error.code, release: error.release }, error.status);
     return error instanceof RequestError ? problem(error.code, error.status) : problem("unavailable", 500);
   }
 }

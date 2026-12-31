@@ -8,13 +8,13 @@ import { RequestError } from "./request-error.ts";
 import { submissionRecordId } from "./submission-record-ids.ts";
 import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, writerStillActive, type Membership } from "./workspace-memberships.ts";
 
-const goalFields = "id, name, target_amount AS targetAmount, currency, deadline, revision";
-type GoalRow = Omit<SavingsGoal, "savedAmount" | "currencyLocked" | "shortfalls"> & { earmarkAmounts?: string };
+const goalFields = "id, name, target_amount AS targetAmount, currency, deadline, revision, currency_locked AS currencyLockedFlag";
+type GoalRow = Omit<SavingsGoal, "savedAmount" | "currencyLocked" | "shortfalls"> & { earmarkAmounts?: string; currencyLockedFlag: number };
 
-function asGoal({ earmarkAmounts = "[]", ...row }: GoalRow): SavingsGoal {
+function asGoal({ earmarkAmounts = "[]", currencyLockedFlag, ...row }: GoalRow): SavingsGoal {
   return {
     ...row, savedAmount: netSavedAmount(earmarkAmounts),
-    ...(earmarkAmounts !== "[]" && { currencyLocked: true }),
+    ...(currencyLockedFlag === 1 && { currencyLocked: true }),
   };
 }
 
@@ -107,7 +107,7 @@ export async function editSavingsGoal(db: D1Database, identity: string | null, i
   if (goal.currency !== current.currency && asGoal(current).currencyLocked) throw new RequestError("goal-currency-locked", 409);
   const updated = await db.prepare(`UPDATE savings_goals AS g SET name = ?, target_amount = ?, currency = ?, deadline = ?, revision = revision + 1
     WHERE workspace_id = ? AND id = ? AND revision = ? AND ${writerStillActive}
-      AND (? = g.currency OR NOT EXISTS (SELECT 1 FROM savings_activity WHERE goal_id = g.id))
+      AND (? = g.currency OR g.currency_locked = 0)
     RETURNING ${goalFields}, ${goalEarmarkAmounts} AS earmarkAmounts`)
     .bind(goal.name, goal.targetAmount, goal.currency, goal.deadline, actor.workspaceId, id,
       revision, actor.workspaceId, actor.id, goal.currency).first<GoalRow>();

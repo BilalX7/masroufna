@@ -10,20 +10,31 @@ import { activeWorkspaceMember, assertSameMembership, requireActiveMembership, w
 import { requireGoalWriter } from "./workspace-savings-goals.ts";
 
 type ReleaseWallet = Pick<FundingWallet, "currency" | "earmarked">;
-type ActivityRow = {
+type EntryRow = {
   id: string; goalId: string; amount: string; kind: SavingsActivityKind; currency: Currency; recordedAt: string; walletId: string; walletName: string;
   recorderId: string; recorderName: string; recorderNameAr: string;
 };
-const activityQuery = `SELECT a.id, a.goal_id AS goalId, a.amount, a.kind, g.currency, a.recorded_at AS recordedAt, a.wallet_id AS walletId, a.wallet_name AS walletName,
-  m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr
+export type ActivityRow = EntryRow & { revision: number; activityVersion: number; corrections: string; originalInput: string };
+export const activityQuery = `SELECT a.id, a.goal_id AS goalId, a.amount, a.kind, g.currency, a.recorded_at AS recordedAt, a.wallet_id AS walletId, a.wallet_name AS walletName,
+  m.id AS recorderId, m.name AS recorderName, m.name_ar AS recorderNameAr,
+  a.revision, g.activity_version AS activityVersion, a.original_input AS originalInput,
+  (SELECT json_group_array(json_object('id', c.id, 'correctedAt', c.corrected_at,
+    'correctedBy', json_object('id', editor.id, 'name', editor.name, 'nameAr', editor.name_ar),
+    'previousValues', json(c.previous_values)) ORDER BY c.revision DESC)
+   FROM savings_activity_corrections c JOIN household_members editor ON editor.id = c.corrected_by
+   WHERE c.activity_id = a.id) AS corrections
   FROM savings_activity a JOIN household_members m ON m.id = a.recorded_by JOIN savings_goals g ON g.id = a.goal_id`;
 
-function asEntry(row: ActivityRow): SavingsActivityEntry {
+function asEntry(row: EntryRow): SavingsActivityEntry {
   return {
     id: row.id, amount: row.amount, currency: row.currency, recordedAt: row.recordedAt,
     wallet: { id: row.walletId, name: row.walletName },
     recordedBy: { id: row.recorderId, name: row.recorderName, nameAr: row.recorderNameAr },
   };
+}
+
+export function asActivity(row: ActivityRow): SavingsActivity {
+  return { ...asEntry(row), kind: row.kind, revision: row.revision, corrections: JSON.parse(row.corrections) };
 }
 
 function goalCurrency(db: D1Database, actor: Membership, goalId: string) {
@@ -57,7 +68,7 @@ export async function reviewSavingsActivity(db: D1Database, identity: string | n
     goalCurrency(db, actor, goalId),
     fundingWalletsQuery(db, actor),
     db.prepare(`${activityQuery} WHERE g.workspace_id = ? AND a.goal_id = ? AND EXISTS (${activeWorkspaceMember})
-      ORDER BY a.recorded_at DESC, a.rowid DESC`).bind(actor.workspaceId, goalId, actor.workspaceId, actor.id),
+      ORDER BY a.rowid DESC`).bind(actor.workspaceId, goalId, actor.workspaceId, actor.id),
   ]);
   const goal = goalResult.results[0] as { currency: Currency } | undefined;
   if (!goal) {
@@ -65,14 +76,14 @@ export async function reviewSavingsActivity(db: D1Database, identity: string | n
     throw new RequestError("not-found", 404);
   }
   const wallets = (walletsResult.results as FundingWallet[]).filter(wallet => wallet.currency === goal.currency);
-  const activity = (historyResult.results as ActivityRow[]).map(row => ({ ...asEntry(row), kind: row.kind }));
+  const activity = (historyResult.results as ActivityRow[]).map(asActivity);
   const earmarks = currentEarmarks(activity, new Map(wallets.map(wallet => [wallet.id, wallet.name])));
   const backingWallets = new Set(earmarks.map(({ wallet }) => wallet.id));
   const coverage = wallets.map(wallet => ({ wallet, ...walletSavingsCoverage(wallet) }));
   return {
     currency: goal.currency,
     activity,
-    contributions: activity.filter(entry => entry.kind === "contribution").map(({ kind: _, ...entry }) => entry),
+    contributions: (historyResult.results as ActivityRow[]).filter(row => row.kind === "contribution").map(asEntry),
     earmarks,
     shortfalls: coverage.flatMap(({ wallet, shortfall }) => shortfall && backingWallets.has(wallet.id) ? [shortfall] : []),
     wallets: coverage.map(({ wallet, available }) => ({ id: wallet.id, name: wallet.name, available: formatNativeMinorUnits(available) })),
@@ -121,6 +132,7 @@ export async function recordSavingsActivity(db: D1Database, identity: string | n
   const { walletId, amount, currency } = parsed.value;
   const id = await submissionRecordId(submissionKind(kind), actor, key);
   const releasing = kind === "release";
+  const originalInput = JSON.stringify([walletId, amount]);
 
   // Reload after a competing write so the next attempt checks the latest eligible amount.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -132,7 +144,7 @@ export async function recordSavingsActivity(db: D1Database, identity: string | n
     const goal = goalResult.results[0] as { currency: Currency } | undefined;
     const existing = receiptResult.results[0] as ActivityRow | undefined;
     if (existing) {
-      if (existing.goalId !== goalId || existing.walletId !== walletId || existing.amount !== amount || existing.currency !== currency) {
+      if (existing.goalId !== goalId || existing.originalInput !== originalInput || existing.currency !== currency) {
         throw new RequestError(releasing ? "release-submission-used" : "contribution-submission-used", 409);
       }
       return asEntry(existing);
@@ -147,14 +159,18 @@ export async function recordSavingsActivity(db: D1Database, identity: string | n
       throw new RequestError(releasing ? "release-exceeds-earmark" : "contribution-capacity", 409);
     }
 
-    const saved = await db.prepare(`INSERT INTO savings_activity (id, goal_id, wallet_id, wallet_name, amount, recorded_by, recorded_at, kind)
-      SELECT ?, g.id, w.id, w.name, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?
+    const saved = await db.prepare(`INSERT INTO savings_activity (id, goal_id, wallet_id, wallet_name, amount, recorded_by, recorded_at, kind, original_input)
+      SELECT ?, g.id, w.id, w.name, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?
       FROM savings_goals g JOIN wallets w ON w.workspace_id = g.workspace_id
       WHERE g.id = ? AND g.workspace_id = ? AND g.currency = ? AND g.currency = w.currency AND w.id = ?
         AND w.archived = 0 AND ${guard.sql} AND ${writerStillActive}
+        AND NOT EXISTS (SELECT 1 FROM deleted_savings_activity WHERE id = ?)
       ON CONFLICT(id) DO NOTHING RETURNING recorded_at AS recordedAt, wallet_name AS walletName`)
-      .bind(id, amount, actor.id, kind, goalId, actor.workspaceId, currency, walletId, ...guard.values,
-        actor.workspaceId, actor.id).first<{ recordedAt: string; walletName: string }>();
+      .bind(id, amount, actor.id, kind, originalInput, goalId, actor.workspaceId, currency, walletId, ...guard.values,
+        actor.workspaceId, actor.id, id).first<{ recordedAt: string; walletName: string }>();
+    if (!saved && await db.prepare("SELECT 1 FROM deleted_savings_activity WHERE id = ?").bind(id).first()) {
+      throw new RequestError(releasing ? "release-submission-used" : "contribution-submission-used", 409);
+    }
     if (saved) return asEntry({ id, goalId, amount, kind, currency, ...saved, walletId,
       recorderId: actor.id, recorderName: actor.name, recorderNameAr: actor.nameAr });
   }

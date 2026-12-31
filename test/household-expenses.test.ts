@@ -5574,7 +5574,7 @@ test("Savings Releases migration preserves existing contribution history and pro
   assert.equal(response.status, 200);
   const { activity } = await response.json() as import("../shared/savings-goals.ts").SavingsContributionReview;
   assert.deepEqual(activity, [{
-    id: entryId, kind: "contribution", amount: "100.25", recordedAt, currency: "USD",
+    id: entryId, kind: "contribution", revision: 0, corrections: [], amount: "100.25", recordedAt, currency: "USD",
     wallet: { id: walletId, name: "Historical cash" }, recordedBy: { id: "dad", name: "Dad", nameAr: "بابا" },
   }]);
   const overview = await request("savings-goals", { member: "viewer" });
@@ -5704,4 +5704,124 @@ test("Wallet shortfalls follow Transfers, Balance Adjustments, Corrections and r
     walletId: bank.id, amount: "76", currency: "USD", receivedOn: bank.openingDate, category: "income-salary", includedInOpeningBalance: false,
   })).status, 201);
   await check({}, "124.75");
+});
+
+test("Savings Corrections preserve recorded order and show the release that blocks a change", async t => {
+  const db = await testHousehold(t);
+  const request = localRequests(db);
+  const post = (path: string, body: object) =>
+    request(path, { member: "mom", method: "POST", body, submissionId: crypto.randomUUID() });
+  const setup = await post("wallets/activate", [
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "250", isDefault: true },
+  ]);
+  assert.equal(setup.status, 200);
+  const { wallets: [cash] } = await setup.json() as import("../shared/wallets.ts").WalletOverview;
+  const created = await post("savings-goals", { name: "Trip", currency: "USD", targetAmount: "300" });
+  assert.equal(created.status, 201);
+  const { id } = await created.json() as import("../shared/savings-goals.ts").SavingsGoal;
+  const path = `savings-goals/${id}`;
+  const draft = (amount: string) => ({ walletId: cash.id, amount, currency: "USD" });
+  const record = async (kind: string, amount: string) => {
+    const response = await post(`${path}/${kind}`, draft(amount));
+    assert.equal(response.status, 201);
+    return response.json() as Promise<import("../shared/savings-goals.ts").SavingsActivityEntry>;
+  };
+  const first = await record("contributions", "100");
+  const release = await record("releases", "80");
+  const last = await record("contributions", "100");
+  const correct = (amount: string, revision = 0, member = "dad") =>
+    request(`${path}/activity/${first.id}`, { member, method: "PATCH", body: { ...draft(amount), revision } });
+  const rejected = await correct("50");
+  assert.equal(rejected.status, 409);
+  assert.deepEqual(await rejected.json(), { error: "savings-release-conflict", release: {
+    id: release.id, wallet: release.wallet, amount: "80", currency: "USD", recordedAt: release.recordedAt,
+  } });
+  assert.equal((await correct("90", 0, "viewer")).status, 403);
+  const token = "a1".repeat(32);
+  await addPilotInvitation(db, token, "pilot-other@example.test");
+  assert.equal((await request("pilot-invitations/accept", { member: "pilot-other", method: "POST", body: { token } })).status, 200);
+  assert.equal((await correct("90", 0, "pilot-other")).status, 404);
+  assert.equal((await correct("90")).status, 200);
+  assert.equal((await correct("95")).status, 409);
+  const history = await request(`${path}/contributions`, { member: "viewer" });
+  assert.equal(history.status, 200);
+  const { activity, earmarks } = await history.json() as import("../shared/savings-goals.ts").SavingsContributionReview;
+  assert.deepEqual(activity.map(entry => entry.id), [last.id, release.id, first.id]);
+  assert.equal(activity[2].amount, "90");
+  assert.equal(activity[2].recordedAt, first.recordedAt);
+  assert.deepEqual(activity[2].recordedBy, first.recordedBy);
+  assert.equal(activity[2].revision, 1);
+  assert.deepEqual(activity[2].corrections[0].previousValues, { amount: "100" });
+  assert.equal(activity[2].corrections[0].correctedBy.id, "dad");
+  assert.ok(Number.isFinite(Date.parse(activity[2].corrections[0].correctedAt)));
+  assert.equal(earmarks[0].amount, "110");
+});
+
+
+test("Savings edits and deletions respect Wallet coverage and cannot resurrect deleted activity", async t => {
+  const request = localRequests(await testHousehold(t));
+  const post = (path: string, body: object, submissionId: string = crypto.randomUUID()) =>
+    request(path, { member: "mom", method: "POST", body, submissionId });
+  const overview = await post("wallets/activate", [
+    { name: "Cash", currency: "USD", type: "cash", openingBalance: "100", isDefault: true },
+    { name: "Bank", currency: "USD", type: "bank", openingBalance: "25", isDefault: false },
+  ]);
+  assert.equal(overview.status, 200);
+  const { wallets: [bank, cash] } = await overview.json() as import("../shared/wallets.ts").WalletOverview;
+  const create = await post("savings-goals", { name: "Trip", currency: "USD", targetAmount: "100" });
+  assert.equal(create.status, 201);
+  const goal = await create.json() as import("../shared/savings-goals.ts").SavingsGoal;
+  const path = `savings-goals/${goal.id}`;
+  const draft = (amount: string, walletId = cash.id) => ({ walletId, amount, currency: "USD" });
+  const record = async (kind: string, amount: string, key?: string) => {
+    const response = await post(`${path}/${kind}`, draft(amount), key);
+    assert.equal(response.status, 201);
+    return (await response.json() as import("../shared/savings-goals.ts").SavingsActivityEntry).id;
+  };
+  const contribution = await record("contributions", "100");
+  const releaseKey = crypto.randomUUID();
+  const release = await record("releases", "40", releaseKey);
+  const reports = ["wallets", "transactions", "income?month=2026-12", "expenses?month=2026-12", "monthly-budgets?month=2026-12"];
+  const read = async (path: string) => {
+    const response = await request(path, { member: "viewer" });
+    assert.equal(response.status, 200, path);
+    return response.json();
+  };
+  const mutate = (id: string, method: "PATCH" | "DELETE", body: object, member = "dad") =>
+    request(`${path}/activity/${id}`, { member, method, body });
+  const overCapacity = await mutate(contribution, "PATCH", { ...draft("141"), revision: 0 });
+  assert.equal(overCapacity.status, 409);
+  assert.deepEqual(await overCapacity.json(), { error: "savings-activity-capacity" });
+  const movedRelease = await mutate(release, "PATCH", { ...draft("40", bank.id), revision: 0 });
+  assert.equal(movedRelease.status, 409);
+  assert.equal((await movedRelease.json() as { error: string }).error, "savings-release-conflict");
+  const releaseEdit = await mutate(release, "PATCH", { ...draft("30"), revision: 0 });
+  assert.equal(releaseEdit.status, 200);
+  const expense = await request("expenses", { member: "dad", method: "POST", submissionId: crypto.randomUUID(),
+    body: { currency: "USD", paidOn: cash.openingDate, category: "groceries", payerId: "dad", amount: "20", walletId: cash.id, includedInOpeningBalance: false } });
+  assert.equal(expense.status, 201);
+  const blocked = await mutate(release, "DELETE", { revision: 1 });
+  assert.equal(blocked.status, 409);
+  assert.deepEqual(await blocked.json(), { error: "savings-activity-capacity" });
+  const before = await Promise.all(reports.map(read));
+
+  assert.equal((await mutate(contribution, "PATCH", { ...draft("80"), revision: 0 })).status, 200);
+  assert.equal((await mutate(release, "DELETE", { revision: 0 })).status, 409);
+  assert.equal((await mutate(release, "DELETE", {}, "viewer")).status, 403);
+  assert.equal((await mutate(release, "DELETE", {})).status, 400);
+  const existing = await read(`${path}/contributions`) as import("../shared/savings-goals.ts").SavingsContributionReview;
+  assert.equal(existing.activity.find(entry => entry.id === release)?.corrections.length, 1);
+  const deletions = await Promise.all([
+    mutate(release, "DELETE", { revision: 1 }),
+    mutate(release, "DELETE", { revision: 1 }),
+  ]);
+  for (const response of deletions) {
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { deleted: true });
+  }
+  assert.equal((await post(`${path}/releases`, draft("40"), releaseKey)).status, 409);
+  const after = await read(`${path}/contributions`) as import("../shared/savings-goals.ts").SavingsContributionReview;
+  assert.deepEqual(after.activity.map(entry => entry.id), [contribution]);
+  assert.equal(after.earmarks[0].amount, "80");
+  assert.deepEqual(await Promise.all(reports.map(read)), before);
 });

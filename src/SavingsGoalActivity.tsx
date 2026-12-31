@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { Minus, Pencil, Plus, X } from "lucide-react";
 import type { Language } from "../shared/expenses.ts";
 import { compareAmounts } from "../shared/money.ts";
 import { validateSavingsActivity, type SavingsActivity, type SavingsActivityKind, type SavingsActivityEntry, type SavingsContributionReview, type SavingsGoal } from "../shared/savings-goals.ts";
-import { api, failureCode } from "./api.ts";
-import { copy, errorMessage, numberText, parentName, readableDateTime } from "./copy.ts";
+import { api, failureCode, invalidateWalletOverview } from "./api.ts";
+import { copy, errorMessage, numberText, parentName } from "./copy.ts";
 import { ActionErrorDialog } from "./components/ActionFeedback.tsx";
 import { subscribeToSavingsRefresh } from "./savings-refresh.ts";
+import { CorrectSavingsActivity, DeleteSavingsActivity, SavingsActivityCorrections, SavingsActivityDate } from "./SavingsActivityHistoryActions.tsx";
 import { SavingsShortfalls } from "./components/SavingsShortfalls.tsx";
 import { Amount } from "./components/Amount.tsx";
 import { ChoicePills } from "./components/ChoicePills.tsx";
@@ -15,7 +16,7 @@ import { Button, Input, Select } from "./components/ui.tsx";
 
 export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onSaved }: {
   scope: string; goal: SavingsGoal; lang: Language; canManage: boolean;
-  onClose: () => void; onSaved: (entry: SavingsActivity) => void;
+  onClose: () => void; onSaved: (entry: SavingsActivityEntry & Pick<SavingsActivity, "kind">) => void;
 }) {
   const t = copy[lang];
   const title = useId();
@@ -23,6 +24,7 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
   const [kind, setKind] = useState<SavingsActivityKind>(() => canManage && sessionStorage.getItem(submissionStorage("release")) ? "release" : "contribution");
   const storageKey = submissionStorage(kind);
   const [pendingSubmission] = useState(() => canManage ? sessionStorage.getItem(storageKey) : null);
+  const [correction, setCorrection] = useState<SavingsActivity | null>(null);
   const [activity, setActivity] = useState<SavingsContributionReview | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
@@ -240,16 +242,24 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
                     <bdi>{parentName(entry.recordedBy, lang)}</bdi>
-                    <time dir="ltr" className="money" dateTime={entry.recordedAt}>
-                      <bdi dir={lang === "ar" ? "rtl" : "ltr"}>{readableDateTime(entry.recordedAt, lang)}</bdi>
-                    </time>
+                    <SavingsActivityDate value={entry.recordedAt} lang={lang} />
                   </div>
+                  <SavingsActivityCorrections entry={entry} lang={lang} />
+                  {canManage && <div className="flex flex-wrap justify-end gap-1">
+                    <Button variant="ghost" className="size-11 p-0" aria-label={t.goalEditActivity} title={t.goalEditActivity}
+                      aria-haspopup="dialog" disabled={busy} onClick={() => setCorrection(entry)}>
+                      <Pencil size={17} strokeWidth={1.8} aria-hidden />
+                    </Button>
+                    <DeleteSavingsActivity goalId={goal.id} entry={entry} lang={lang} disabled={busy} onRefresh={invalidateWalletOverview} />
+                  </div>}
                 </li>)}
               </ul>}
           </section>
         </>}
       </div>
     </dialog>
+    {canManage && correction && activity && <CorrectSavingsActivity goalId={goal.id} initialEntry={correction}
+      wallets={activity.wallets} lang={lang} onClose={() => setCorrection(null)} onRefresh={invalidateWalletOverview} />}
     {saveError != null && <ActionErrorDialog lang={lang} title={failedLabel}
       description={saveError === "unavailable" ? uncertainLabel : errorMessage(saveError, lang)}
       pending={busy} onDismiss={() => setSaveError(null)} actions={<>
