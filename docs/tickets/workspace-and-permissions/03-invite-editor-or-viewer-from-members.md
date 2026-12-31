@@ -2,9 +2,9 @@
 
 ## 1. What this ticket delivers
 
-The Workspace Owner can see current Members and pending Workspace Invitations, issue a link to a specific email address, and withdraw a pending link. The recipient signs in with the invited email and joins the Owner’s Workspace. An Editor can record Expenses. A Viewer can see shared Expenses and their history with read-only access. [Ticket 03](../../.scratch/workspace-and-permissions/issues/03-invite-editor-or-viewer-from-members.md) · [Workspace and permissions spec](../../.scratch/workspace-and-permissions/spec.md)
+The Workspace Owner can see current Members and pending Workspace Invitations, issue a link to a specific email address, and withdraw a pending link. The recipient signs in with the invited email and joins the Owner’s Workspace. An Editor can record Expenses. A Viewer can see shared Expenses and their history with read-only access. [Ticket 03](../../../.scratch/workspace-and-permissions/issues/03-invite-editor-or-viewer-from-members.md) · [Workspace and permissions spec](../../../.scratch/workspace-and-permissions/spec.md)
 
-The implementation commit is `805296a`, based on `e063b7e` from Ticket 02. The follow-up commit records the review fixes and verification. Members is a new screen that uses Lovable’s shell, typography, card surfaces, and navigation patterns. Invitation acceptance reuses the Pilot Invitation layout. [Design handoff](../design/DESIGN_HANDOFF.md) · [Ticket 02 learning note](02-accept-pilot-invitation-and-record-expense.md)
+The implementation commit is `805296a`, based on `e063b7e` from Ticket 02. The follow-up commit records the review fixes and verification. Members is a new screen that uses Lovable’s shell, typography, card surfaces, and navigation patterns. Invitation acceptance reuses the Pilot Invitation layout. [Design handoff](../../design/DESIGN_HANDOFF.md) · [Ticket 02 learning note](02-accept-pilot-invitation-and-record-expense.md)
 
 ## 2. Files changed
 
@@ -21,9 +21,9 @@ The implementation commit is `805296a`, based on `e063b7e` from Ticket 02. The f
 1. The Worker looks up the caller’s active Membership and derives the issuing Workspace from that Membership. Creating or withdrawing a link requires its Owner role. The pending list contains the recipient, role, and expiry. The generated token is returned at creation and D1 keeps its hash.
 2. The shared link carries the token in the URL fragment. The browser stores it in the same tab through sign-in, removes it from the address bar, and submits it when the recipient accepts. The Worker matches it to the email in the verified sign-in identity.
 3. D1 evaluates expiry at write time and inserts the Membership and claims the invitation in one batch. The existing unique active sign-in index enforces one Workspace per account. If an accepted recipient tries again, the Worker returns their current role while the Membership associated with the invitation is still active.
-4. The Expense endpoints load the active Membership on each request. Editors use the usual Expense and Payment writes. Viewers can read the records and preserved Correction history. [Expense storage ADR](../adr/0003-store-expenses-and-payments-separately.md) · [Correction history ADR](../adr/0004-preserve-values-on-correction.md)
+4. The Expense endpoints load the active Membership on each request. Editors use the usual Expense and Payment writes. Viewers can read the records and preserved Correction history. [Expense storage ADR](../../adr/0003-store-expenses-and-payments-separately.md) · [Correction history ADR](../../adr/0004-preserve-values-on-correction.md)
 
-The seven-day lifetime matches Pilot Invitations (**inferred**). The Owner copies the link from the creation confirmation, when the raw token is available. Hosted recipients must also be allowed by the Cloudflare Access policy. [Workspace Invitation instructions](../../README.md#workspace-invitations) · [Hosted pilot ticket](../../.scratch/workspace-and-permissions/issues/05-verify-hosted-pilot-with-sample-records.md)
+The seven-day lifetime matches Pilot Invitations (**inferred**). The Owner copies the link from the creation confirmation, when the raw token is available. Hosted recipients must also be allowed by the Cloudflare Access policy. [Workspace Invitation instructions](../../../README.md#workspace-invitations) · [Hosted pilot ticket](../../../.scratch/workspace-and-permissions/issues/05-verify-hosted-pilot-with-sample-records.md)
 
 ## 4. Review
 

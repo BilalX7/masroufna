@@ -14,7 +14,7 @@ This repo uses a single-context layout. Before exploring the codebase, read `doc
 
 ### Ticket learning notes
 
-After each ticket is complete and reviewed, save a learning note for the user at `docs/tickets/<NN>-<short-title>.md`. Follow the [Ticket 01 example](docs/tickets/01-open-and-record-expense.md) and use the ticket's diff, commits, spec, and relevant ADRs. Mark undocumented rationale as `reason not recorded` or `inferred`.
+After each ticket is complete and reviewed, save a learning note for the user at `docs/tickets/<feature-slug>/<NN>-<short-title>.md`. Use the feature slug from the issue tracker and add the note to the [ticket notes index](docs/tickets/README.md). Follow the [Ticket 01 example](docs/tickets/expense-entry/01-open-and-record-expense.md) and use the ticket's diff, commits, spec, and relevant ADRs. Mark undocumented rationale as `reason not recorded` or `inferred`.
 
 ### Lovable Design Reference
 
@@ -27,6 +27,7 @@ This directory is a read-only design reference, not part of the production appli
 - Never initiate a full frontend migration.
 - Before implementing UI for an approved feature, consult `docs/design/DESIGN_HANDOFF.md`, the relevant files in `docs/design/lovable-reference/`, and the matching screenshots in `docs/design/screenshots/`. Use the published prototype to inspect interactions and responsive states as needed.
 - Match the approved reference for visual identity, layout, typography, colors, spacing, component styling, responsive behavior, and in-scope interactions.
+- Use the Masroufna logo in `assets/brand/masroufna-logo.png` as the production brand asset. Follow the production action feedback requirements in `docs/design/DESIGN_HANDOFF.md` for success, failure, and warning states.
 - Selectively reuse or adapt visual components that fit the production architecture. Add shared design tokens and reusable components incrementally as the approved feature requires them.
 - Follow the existing requirements, domain model, architectural decisions, and tests for functionality. Treat prototype business logic, mock data, authentication, backend logic, and simulated AI as illustrative. Discuss any conflict between the functional requirements and the reference design with the user before deciding how to proceed.
 - Preserve the existing Matt Pocock skills-based workflow for requirements clarification, planning, architecture, implementation, testing, review, and refactoring. Implement only the current, explicitly approved feature and follow the existing roadmap.

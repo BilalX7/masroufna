@@ -17,5 +17,5 @@
 
 ## Comments
 
-Verified with local D1 integration tests and Chromium in both languages at desktop and phone widths. [Learning note](../../../docs/tickets/02-find-expenses-and-see-matching-totals.md)
+Verified with local D1 integration tests and Chromium in both languages at desktop and phone widths. [Learning note](../../../docs/tickets/full-expenses-history/02-find-expenses-and-see-matching-totals.md)
 

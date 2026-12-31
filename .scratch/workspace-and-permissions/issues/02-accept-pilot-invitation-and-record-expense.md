@@ -14,4 +14,4 @@
 
 ## Comments
 
-Implemented in `4baf186` and reviewed against `6849c6e`. The review moved the expiry check to D1 write time, shared the Membership rules across the two flows, and matched the invitation screen to the Lovable layout and motion. Verified the operator workflow on local D1 and walked through the invitation, recovery, and first Expense on desktop and mobile in both languages. Hosted sign-in rehearsal remains in Ticket 05. [Learning note](../../../docs/tickets/02-accept-pilot-invitation-and-record-expense.md)
+Implemented in `4baf186` and reviewed against `6849c6e`. The review moved the expiry check to D1 write time, shared the Membership rules across the two flows, and matched the invitation screen to the Lovable layout and motion. Verified the operator workflow on local D1 and walked through the invitation, recovery, and first Expense on desktop and mobile in both languages. Hosted sign-in rehearsal remains in Ticket 05. [Learning note](../../../docs/tickets/workspace-and-permissions/02-accept-pilot-invitation-and-record-expense.md)

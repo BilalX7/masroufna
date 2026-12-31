@@ -4,7 +4,7 @@
 
 A parent can tap the pencil on an Expenses row, change the saved values, and return directly to Expenses. An expandable section in the edit form shows who first recorded it and the previous values from Corrections. The trash icon opens a confirmation with the Expense’s identifying fields. Confirming permanently deletes the Expense, its Payment, and its linked history from the live database.
 
-This note describes the working-tree changes made against `df91a2c`, the latest committed review of Ticket 01. [Ticket 03](../../.scratch/full-expenses-history/issues/03-correct-and-void-from-expenses.md) · [Expenses History spec](../../.scratch/full-expenses-history/spec.md)
+This note describes the working-tree changes made against `df91a2c`, the latest committed review of Ticket 01. [Ticket 03](../../../.scratch/full-expenses-history/issues/03-correct-and-void-from-expenses.md) · [Expenses History spec](../../../.scratch/full-expenses-history/spec.md)
 
 ## 2. Files changed
 
@@ -47,9 +47,9 @@ Phone trash icon → confirmation shows Groceries, $25, and its Payment Date
 
 | Chosen | Alternative considered | Recorded reason |
 | --- | --- | --- |
-| Direct pencil and trash icons, with Recorder and prior values in the edit form | The Lovable three-dot menu or a separate details screen before editing | The approved follow-up makes both actions available from the list and keeps the audit information accessible while editing. [Ticket 03](../../.scratch/full-expenses-history/issues/03-correct-and-void-from-expenses.md) |
-| Confirmed permanent deletion | Void retaining the Expense and a removal reason | The parent requested that mistaken or duplicate entries be removed from live records. [Deletion ADR](../adr/0005-permanently-delete-expenses.md) |
-| One transaction with a revision predicate on the linked and parent records | Separate independent writes or deletion by ID alone (**inferred** alternatives) | The Expense and Payment are stored separately and must change atomically. The ticket also requires a stale confirmation to fail. [Expense and Payment ADR](../adr/0003-store-expenses-and-payments-separately.md) · [Ticket 03](../../.scratch/full-expenses-history/issues/03-correct-and-void-from-expenses.md) |
+| Direct pencil and trash icons, with Recorder and prior values in the edit form | The Lovable three-dot menu or a separate details screen before editing | The approved follow-up makes both actions available from the list and keeps the audit information accessible while editing. [Ticket 03](../../../.scratch/full-expenses-history/issues/03-correct-and-void-from-expenses.md) |
+| Confirmed permanent deletion | Void retaining the Expense and a removal reason | The parent requested that mistaken or duplicate entries be removed from live records. [Deletion ADR](../../adr/0005-permanently-delete-expenses.md) |
+| One transaction with a revision predicate on the linked and parent records | Separate independent writes or deletion by ID alone (**inferred** alternatives) | The Expense and Payment are stored separately and must change atomically. The ticket also requires a stale confirmation to fail. [Expense and Payment ADR](../../adr/0003-store-expenses-and-payments-separately.md) · [Ticket 03](../../../.scratch/full-expenses-history/issues/03-correct-and-void-from-expenses.md) |
 | Use explicit D1 batch deletes with the existing schema | Add foreign-key cascading deletes in a migration (**inferred** alternative) | Reason not recorded. |
 
 ## 5. Which tests prove which rule
@@ -67,7 +67,7 @@ The hosted deletion flow, restore behavior for older backups, and filter preserv
 ## 6. How this affects the next tickets
 
 - Ticket 02 can refresh the history reads after a change while the history screen remains mounted. It owns the search toolbar, matching count, and summary.
-- Wallets will need an explicit rule for what happens to a wallet link when its Payment is deleted. The existing ADR gives the Payment a stable identity for that future association. [Expense and Payment ADR](../adr/0003-store-expenses-and-payments-separately.md)
+- Wallets will need an explicit rule for what happens to a wallet link when its Payment is deleted. The existing ADR gives the Payment a stable identity for that future association. [Expense and Payment ADR](../../adr/0003-store-expenses-and-payments-separately.md)
 - Voice produces a draft for Add Expense before saving. After saving, that Expense follows the same Edit and Delete rules as other Expenses.
 - An advisor reading current spending will see totals that exclude deleted Payments. Any future cached snapshot would need a refresh rule of its own.
 
@@ -79,13 +79,13 @@ The hosted deletion flow, restore behavior for older backups, and filter preserv
 
 ## 8. Concepts to know
 
-**Revision check** — A revision is the version number of a saved Expense. Correction increments it, and Delete must match the value the parent confirmed. [Household Expenses](../../server/household-expenses.ts)
+**Revision check** — A revision is the version number of a saved Expense. Correction increments it, and Delete must match the value the parent confirmed. [Household Expenses](../../../server/household-expenses.ts)
 
-**Atomic batch** — The child rows and parent Expense are deleted inside one transaction. If any statement fails, D1 rolls back the others. [Household Expenses](../../server/household-expenses.ts)
+**Atomic batch** — The child rows and parent Expense are deleted inside one transaction. If any statement fails, D1 rolls back the others. [Household Expenses](../../../server/household-expenses.ts)
 
-**Household scope** — The verified session determines which household a parent belongs to. Every deletion statement uses that scope along with the Expense ID and revision. [HTTP route](../../server/http.ts) · [Household Expenses](../../server/household-expenses.ts)
+**Household scope** — The verified session determines which household a parent belongs to. Every deletion statement uses that scope along with the Expense ID and revision. [HTTP route](../../../server/http.ts) · [Household Expenses](../../../server/household-expenses.ts)
 
-**Native dialog** — `showModal()` places the confirmation over the page and directs keyboard focus into it. The Cancel button closes it without submitting the form. [Delete confirmation](../../src/DeleteExpenseAction.tsx)
+**Native dialog** — `showModal()` places the confirmation over the page and directs keyboard focus into it. The Cancel button closes it without submitting the form. [Delete confirmation](../../../src/DeleteExpenseAction.tsx)
 
 ## 9. Quiz
 

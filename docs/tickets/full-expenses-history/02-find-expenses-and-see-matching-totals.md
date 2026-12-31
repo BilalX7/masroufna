@@ -4,7 +4,7 @@
 
 A parent can open Expenses, search saved Notes, and narrow the list by Category, Payment Date month, Recorder, or status. The count and totals cover the whole filtered set, including older Expenses the parent can reach with **Load more**. The selected filters stay in place when the parent edits, deletes, or opens an older Voided Expense.
 
-This note describes the working-tree changes after `df91a2c`, the latest committed review of Ticket 01. The row actions introduced in Ticket 03 were already in the working tree. [Ticket 02](../../.scratch/full-expenses-history/issues/02-find-expenses-and-see-matching-totals.md) · [Feature spec](../../.scratch/full-expenses-history/spec.md)
+This note describes the working-tree changes after `df91a2c`, the latest committed review of Ticket 01. The row actions introduced in Ticket 03 were already in the working tree. [Ticket 02](../../../.scratch/full-expenses-history/issues/02-find-expenses-and-see-matching-totals.md) · [Feature spec](../../../.scratch/full-expenses-history/spec.md)
 
 ## 2. Files changed
 
@@ -41,9 +41,9 @@ Tap November → Expenses sends GET /api/expenses/history?month=2026-11
 
 | Chosen | Alternative considered | Reason |
 | --- | --- | --- |
-| Filter by Payment Date month and original Recorder | The months a bill covers or the Payer | The spec defines month by when the Payment happened and the person filter by who entered it. [Feature spec](../../.scratch/full-expenses-history/spec.md) |
-| Use saved Payment Rates and round the Converted Total after adding all matches | Add the rounded values displayed on each row or use today’s rate | Historical conversions stay reproducible, and one final rounding keeps fractional cents from accumulating as row-level rounding errors. [Payment Rate ADR](../adr/0001-preserve-payment-amounts-and-rate.md) · [Feature spec](../../.scratch/full-expenses-history/spec.md) |
-| Count Voided matches and exclude them from spending | Hide all Voided entries or count their Payments as spending | Parents can still find retained legacy entries while the total represents active Payments. [Feature spec](../../.scratch/full-expenses-history/spec.md) · [Deletion ADR](../adr/0005-permanently-delete-expenses.md) |
+| Filter by Payment Date month and original Recorder | The months a bill covers or the Payer | The spec defines month by when the Payment happened and the person filter by who entered it. [Feature spec](../../../.scratch/full-expenses-history/spec.md) |
+| Use saved Payment Rates and round the Converted Total after adding all matches | Add the rounded values displayed on each row or use today’s rate | Historical conversions stay reproducible, and one final rounding keeps fractional cents from accumulating as row-level rounding errors. [Payment Rate ADR](../../adr/0001-preserve-payment-amounts-and-rate.md) · [Feature spec](../../../.scratch/full-expenses-history/spec.md) |
+| Count Voided matches and exclude them from spending | Hide all Voided entries or count their Payments as spending | Parents can still find retained legacy entries while the total represents active Payments. [Feature spec](../../../.scratch/full-expenses-history/spec.md) · [Deletion ADR](../../adr/0005-permanently-delete-expenses.md) |
 | Apply structured filters in D1, then match Notes in JavaScript | Do the Note comparison with a SQL collation (**inferred** alternative) | The implementation uses Unicode lowercase conversion so accented searches such as `DÉCEMBRE` match `Décembre`. |
 | Keep the search and selected values in the mounted Expenses page | Store filters permanently or in the page URL (**inferred** alternatives) | The spec requires the view to preserve them when returning from a row action. The reason for choosing this state location over other options was not recorded. |
 
@@ -64,7 +64,7 @@ Verification covered local D1 and Chromium. Large-history performance, hosted de
 - Ticket 04 can keep the same filter state when it opens Add Expense from the Expenses page and returns after save or cancel.
 - A future wallet feature can use the original currency figures for actual cash movements. The Converted Total represents spending across currencies and does not describe a wallet balance.
 - Voice can help fill the Add Expense form. Searching history uses the saved Note, if the parent entered one.
-- An advisor can use the same recorded Payments and conversion rules, though affordability also depends on commitments, reserves, and assumptions. [Advisor ADR](../adr/0002-calculate-advisor-affordability.md)
+- An advisor can use the same recorded Payments and conversion rules, though affordability also depends on commitments, reserves, and assumptions. [Advisor ADR](../../adr/0002-calculate-advisor-affordability.md)
 
 ## 7. Risks and shortcuts
 
@@ -74,13 +74,13 @@ Verification covered local D1 and Chromium. Large-history performance, hosted de
 
 ## 8. Concepts to know
 
-**Cursor pagination** — The cursor contains the Payment Date, creation time, and ID of the last displayed Expense. The next request returns only matching rows that sort after that position. [Household Expenses](../../server/household-expenses.ts)
+**Cursor pagination** — The cursor contains the Payment Date, creation time, and ID of the last displayed Expense. The next request returns only matching rows that sort after that position. [Household Expenses](../../../server/household-expenses.ts)
 
-**Case-insensitive substring** — The worker lowercases the saved Note and search text and uses `includes`. This lets a phrase match anywhere inside the Note and treats characters such as `%` as literal text. [Household Expenses](../../server/household-expenses.ts)
+**Case-insensitive substring** — The worker lowercases the saved Note and search text and uses `includes`. This lets a phrase match anywhere inside the Note and treats characters such as `%` as literal text. [Household Expenses](../../../server/household-expenses.ts)
 
-**Exact money arithmetic** — Original amounts are accumulated as integer minor units. LBP conversions keep their fractional value until the final USD cent rounding. [Payment totals](../../shared/money.ts)
+**Exact money arithmetic** — Original amounts are accumulated as integer minor units. LBP conversions keep their fractional value until the final USD cent rounding. [Payment totals](../../../shared/money.ts)
 
-**Debounce and cancellation** — Typing waits briefly before starting a request. When a new request replaces the old one, the old response cannot overwrite the newer results. [Expenses screen](../../src/ExpensesHistory.tsx)
+**Debounce and cancellation** — Typing waits briefly before starting a request. When a new request replaces the old one, the old response cannot overwrite the newer results. [Expenses screen](../../../src/ExpensesHistory.tsx)
 
 ## 9. Quiz
 

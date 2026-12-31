@@ -2,7 +2,7 @@
 
 ## 1. What this ticket delivers
 
-An Owner or Editor can open **Income**, record a positive USD amount with an Income Date and optional Note, and find the entry in the month it was received. A Viewer can open the same monthly list and entry details. The form defaults to today in Beirut, and the Worker records the signed-in Membership as the Recorder. The implementation is in `e3ecbc3` and the review fixes are in `a1e482e`. [Ticket 01](../../.scratch/income-recording/issues/01-record-and-find-usd-income.md) · [Income Recording spec](../../.scratch/income-recording/spec.md)
+An Owner or Editor can open **Income**, record a positive USD amount with an Income Date and optional Note, and find the entry in the month it was received. A Viewer can open the same monthly list and entry details. The form defaults to today in Beirut, and the Worker records the signed-in Membership as the Recorder. The implementation is in `e3ecbc3` and the review fixes are in `a1e482e`. [Ticket 01](../../../.scratch/income-recording/issues/01-record-and-find-usd-income.md) · [Income Recording spec](../../../.scratch/income-recording/spec.md)
 
 ## 2. Files changed
 
@@ -29,16 +29,16 @@ IncomeForm validates the amount and Income Date
   -> Back returns to the November list
 ```
 
-The list filters by the saved Income Date and sorts newest first. If dates tie, recording time and entry ID keep the order consistent. The Worker scopes both list and detail queries to the authenticated Workspace. Recorder names come from the saved Membership row, which retains its attribution when the member loses access. [Workspace Income module](../../server/workspace-income.ts) · [Income screen](../../src/IncomeScreen.tsx)
+The list filters by the saved Income Date and sorts newest first. If dates tie, recording time and entry ID keep the order consistent. The Worker scopes both list and detail queries to the authenticated Workspace. Recorder names come from the saved Membership row, which retains its attribution when the member loses access. [Workspace Income module](../../../server/workspace-income.ts) · [Income screen](../../../src/IncomeScreen.tsx)
 
 ## 4. Decisions made
 
 | Decision | Rationale |
 | --- | --- |
-| Preserve the original amount and currency. | The spec follows the original-value rule from Expenses. A USD entry has no Income Rate, and the API represents that with `null`. [Original value ADR](../adr/0001-preserve-payment-amounts-and-rate.md) |
-| Use a Workspace-scoped Income table with a receipt-date index. | The Workspace and receipt month are the two filters for the ledger. The choice of a composite index and the tie-break order are inferred from that query. [Migration](../../db/migrations/0008-income.sql) |
+| Preserve the original amount and currency. | The spec follows the original-value rule from Expenses. A USD entry has no Income Rate, and the API represents that with `null`. [Original value ADR](../../adr/0001-preserve-payment-amounts-and-rate.md) |
+| Use a Workspace-scoped Income table with a receipt-date index. | The Workspace and receipt month are the two filters for the ledger. The choice of a composite index and the tie-break order are inferred from that query. [Migration](../../../db/migrations/0008-income.sql) |
 | Reuse the positive-decimal amount parser and the existing Writer role rules. | Income uses the app's two-decimal amount input and permits the same Owner and Editor roles to record. The Worker checks access again in the insert statement so a concurrent Membership change can take effect before the write. |
-| Adapt the existing ledger, month selector, and form patterns. | The production shell supplies navigation and the shared controls. The desktop ledger uses a table, and the phone ledger uses a stacked list. [Design handoff](../design/DESIGN_HANDOFF.md) · [Published prototype](https://masroufna.lovable.app/) |
+| Adapt the existing ledger, month selector, and form patterns. | The production shell supplies navigation and the shared controls. The desktop ledger uses a table, and the phone ledger uses a stacked list. [Design handoff](../../design/DESIGN_HANDOFF.md) · [Published prototype](https://masroufna.lovable.app/) |
 
 ## 5. Review and verification
 
@@ -55,11 +55,11 @@ Review identified a possible date and amount overlap on a narrow phone. The foll
 - All 48 tests, TypeScript checks, and the production build passed after the review fixes.
 - Worker tests covered Owner and Editor recording, Viewer reads and rejected writes, isolation between Workspaces, role changes and removal, retained Recorder attribution, and the Beirut midnight boundary.
 - A local Chromium walkthrough used a fresh migrated D1 database and checked December and November, invalid inputs, saving, reopening, details, and returning to the selected month. It covered English and Arabic at 1440px desktop widths and at 390px and 320px phone widths. A Viewer opened details without a recording action, and an Editor recorded the largest accepted amount at 320px.
-- Rendered screens were compared with the desktop ledger, dashboard month selector, and form screenshots, plus the published prototype's phone ledger and dialog. [Design screenshots](../design/screenshots/)
+- Rendered screens were compared with the desktop ledger, dashboard month selector, and form screenshots, plus the published prototype's phone ledger and dialog. [Design screenshots](../../design/screenshots/)
 
 ## 6. What this changes for later work
 
-The Income entry has its own stable ID, original amount, Income Date, and Recorder. Later Income tickets extend that entry with LBP and its confirmed Income Rate, then with Correction history and confirmed deletion. The Expense ADRs describe the precedents for storing prior values and deleting related records together. [Correction history ADR](../adr/0004-preserve-values-on-correction.md) · [Deletion ADR](../adr/0005-permanently-delete-expenses.md)
+The Income entry has its own stable ID, original amount, Income Date, and Recorder. Later Income tickets extend that entry with LBP and its confirmed Income Rate, then with Correction history and confirmed deletion. The Expense ADRs describe the precedents for storing prior values and deleting related records together. [Correction history ADR](../../adr/0004-preserve-values-on-correction.md) · [Deletion ADR](../../adr/0005-permanently-delete-expenses.md)
 
 ## 7. Risks, shortcuts, and uncertainties
 

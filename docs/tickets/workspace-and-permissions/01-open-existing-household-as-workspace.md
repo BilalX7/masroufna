@@ -2,9 +2,9 @@
 
 ## 1. What this ticket delivers
 
-Mom and Dad can sign in to the same demo Workspace and continue managing its Expenses as Owner and Editor. The Demo Viewer can read the same Expenses, Correction history, and spending totals. The Owner and Editor can record, correct, and delete Expenses under the existing rules, including choosing an active Viewer as Payer. [Ticket 01](../../.scratch/workspace-and-permissions/issues/01-open-existing-household-as-workspace.md) · [Workspace and permissions spec](../../.scratch/workspace-and-permissions/spec.md)
+Mom and Dad can sign in to the same demo Workspace and continue managing its Expenses as Owner and Editor. The Demo Viewer can read the same Expenses, Correction history, and spending totals. The Owner and Editor can record, correct, and delete Expenses under the existing rules, including choosing an active Viewer as Payer. [Ticket 01](../../../.scratch/workspace-and-permissions/issues/01-open-existing-household-as-workspace.md) · [Workspace and permissions spec](../../../.scratch/workspace-and-permissions/spec.md)
 
-Commit `512390b` records the Expense history, confirmed deletion, and design work that was already present when this ticket began. Use that commit as the base for reading the Workspace ticket diff. [Confirmed deletion ADR](../adr/0005-permanently-delete-expenses.md)
+Commit `512390b` records the Expense history, confirmed deletion, and design work that was already present when this ticket began. Use that commit as the base for reading the Workspace ticket diff. [Confirmed deletion ADR](../../adr/0005-permanently-delete-expenses.md)
 
 ## 2. Files changed
 
@@ -25,12 +25,12 @@ Commit `512390b` records the Expense history, confirmed deletion, and design wor
 3. The read paths use the same Expense, Payment, Correction, and legacy Void records. The Viewer receives totals and can open details from the ledger or monthly view.
 4. The write paths require Owner or Editor. For a new Payer, the server checks active Membership in that same Workspace. A Correction can keep its original historical Payer while another field changes.
 
-The migration test shows why keeping the existing IDs matters. It opens $20 in USD and LBP 895,000 at the originally confirmed rate of 89,500, preserves the Correction and Void, and returns the same $30.00 converted total. The historical Payer and Recorder are still visible. [Original Payment values ADR](../adr/0001-preserve-payment-amounts-and-rate.md) · [Separate Expense and Payment ADR](../adr/0003-store-expenses-and-payments-separately.md) · [Correction history ADR](../adr/0004-preserve-values-on-correction.md)
+The migration test shows why keeping the existing IDs matters. It opens $20 in USD and LBP 895,000 at the originally confirmed rate of 89,500, preserves the Correction and Void, and returns the same $30.00 converted total. The historical Payer and Recorder are still visible. [Original Payment values ADR](../../adr/0001-preserve-payment-amounts-and-rate.md) · [Separate Expense and Payment ADR](../../adr/0003-store-expenses-and-payments-separately.md) · [Correction history ADR](../../adr/0004-preserve-values-on-correction.md)
 
 ## 4. Decisions and review
 
 - The existing household ID serves as the Workspace ID. The reason for retaining the storage name is inferred from the requirement to preserve identifiers and avoid rewriting financial history.
-- Mom was selected explicitly as the demo Owner (**reason not recorded**). Hosted operators choose the actual Owner using the two existing member IDs before switching the Worker. [Release setup](../../README.md)
+- Mom was selected explicitly as the demo Owner (**reason not recorded**). Hosted operators choose the actual Owner using the two existing member IDs before switching the Worker. [Release setup](../../../README.md)
 
 ### Standards review
 
@@ -42,4 +42,4 @@ The review identified two gaps and found the changes stayed within scope. The da
 
 ## 5. Verification
 
-Passed `npm run typecheck`, `npm test` with 31 tests, and `npm run build`. Chromium exercised all three roles at 390 px and 1440 px in English LTR and Arabic RTL, using an isolated local D1 database. The walkthrough checked Payer options for the Owner and Editor and opened Expense details and Correction history as a Viewer. The ledger, sidebar, and bottom navigation were compared with the approved Lovable screenshots and the mobile prototype. [Lovable design handoff](../design/DESIGN_HANDOFF.md)
+Passed `npm run typecheck`, `npm test` with 31 tests, and `npm run build`. Chromium exercised all three roles at 390 px and 1440 px in English LTR and Arabic RTL, using an isolated local D1 database. The walkthrough checked Payer options for the Owner and Editor and opened Expense details and Correction history as a Viewer. The ledger, sidebar, and bottom navigation were compared with the approved Lovable screenshots and the mobile prototype. [Lovable design handoff](../../design/DESIGN_HANDOFF.md)
