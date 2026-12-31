@@ -62,6 +62,12 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
     };
   }, [goal.id, attempt]);
 
+  useEffect(() => {
+    if (!viewingRelease) return;
+    const frame = requestAnimationFrame(() => document.getElementById(`${title}-entry-${viewingRelease}`)?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [title, viewingRelease]);
+
   const releasing = kind === "release";
   const choices = releasing
     ? activity?.earmarks.map(({ wallet, amount }) => ({ ...wallet, available: amount })) ?? []
@@ -94,11 +100,6 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
 
   function close() {
     if (!pending.current) onClose();
-  }
-
-  function viewRelease(id: string) {
-    setViewingRelease(id);
-    requestAnimationFrame(() => document.getElementById(`${title}-entry-${id}`)?.focus());
   }
 
   function saved(entry: SavingsActivityEntry) {
@@ -267,7 +268,7 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
                       aria-haspopup="dialog" disabled={busy || Boolean(correction)} onClick={() => { setViewingRelease(null); setCorrection(entry); }}>
                       <Pencil size={17} strokeWidth={1.8} aria-hidden />
                     </Button>
-                    <DeleteSavingsActivity goalId={goal.id} entry={entry} lang={lang} disabled={busy || Boolean(correction)} onViewRelease={viewRelease}
+                    <DeleteSavingsActivity goalId={goal.id} entry={entry} lang={lang} disabled={busy || Boolean(correction)} onViewRelease={setViewingRelease}
                       onDeleted={() => { invalidateWalletOverview(); historyHeading.current?.focus(); }} onRefresh={invalidateWalletOverview} />
                   </div>}
                 </li>)}
@@ -277,7 +278,7 @@ export function SavingsGoalActivity({ scope, goal, lang, canManage, onClose, onS
       </div>
     </dialog>
     {canManage && correction && activity && <CorrectSavingsActivity goalId={goal.id} initialEntry={correction}
-      wallets={activity.wallets} lang={lang} visible={!viewingRelease} onViewRelease={viewRelease}
+      wallets={activity.wallets} lang={lang} visible={!viewingRelease} onViewRelease={setViewingRelease}
       onClose={() => setCorrection(null)} onRefresh={invalidateWalletOverview} />}
     {saveError != null && <ActionErrorDialog lang={lang} title={failedLabel}
       description={saveError === "unavailable" ? uncertainLabel : errorMessage(saveError, lang)}
